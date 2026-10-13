@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+Project: **Excalidraw clone** with real-time collaboration and AI text-to-diagram.
+Monorepo with a Next.js frontend, an HTTP server and a WebSocket server. Canvas rendering uses Konva.js.
+
+Read these before big changes (they are the source of truth):
+
+- `docs/PRD.md` (what we build and why)
+- `docs/LLD.md` (how we build it: schema, endpoints, WS messages, Konva approach)
+- `docs/PLAN.md` (phases and task order)
+
+If code and docs disagree, stop and ask. If a decision changes, update the doc and this file in the same change.
+
+## Stack
+
+- TypeScript everywhere (strict). pnpm workspaces + Turborepo.
+- `apps/web`: Next.js (App Router), react-konva, Zustand.
+- `apps/http-server`: Express REST API.
+- `apps/ws-server`: `ws` WebSocket server plus a small internal HTTP listener.
+- `packages/common`: zod schemas, element types, merge rule, geometry helpers, SVG serializer. Pure TS, no Node or DOM APIs.
+- `packages/db`: Prisma schema and client (PostgreSQL).
+- `packages/config`: shared tsconfig and eslint presets.
+- Tests: Vitest (unit tests only). Lint: ESLint + Prettier.
+- AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.8-flash`).
+
+## Commands
+
+```
+pnpm dev            # start all apps
+pnpm build
+pnpm typecheck
+pnpm lint
+pnpm test           # run before saying a task is done
+pnpm db:generate    # prisma generate
+pnpm db:migrate     # prisma migrate dev
+```
+
+A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
+
+## Product rules (decided, do not change without asking)
+
+- Guests: plain local canvas only (localStorage). No AI, no cloud save, no collaboration, cannot open share links.
+- Signed-in users: cloud save, collaboration, AI (15 prompts per day, resets 00:00 UTC).
+- Sharing is link-based only (no email invites in v1). Opening a link requires an account.
+- Clean shapes only in v1 (no hand-drawn style).
+- All deletes are **hard deletes**. No trash, no soft-delete columns. Account deletion removes everything at once (Prisma cascade).
+- AI prompts are **never stored and never logged**. Only prompt text goes to Gemini.
+
+## Architecture rules
+
+- Element data is the single source of truth. Konva nodes are derived from it and never hold state.
+- All element changes go through `commit(changedElements)` in the web store. It updates the store, pushes history, then hands changes to the `SyncAdapter` (`LocalAdapter` for guests, `WsAdapter` for signed-in users). The editor never talks to the WebSocket directly.
+- Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt`.
+- Deletes are tombstones (`isDeleted: true`) for sync. Do not remove elements from arrays on delete.
+- Merge rule is `shouldAccept` in `packages/common` and is used by both client and server. Do not re-implement it.
+- Undo and redo create **new versions** (never rewind versions) so they sync normally.
+- Coordinates in data and in WS messages are **scene coordinates**. Convert with `screenToScene` only at the edge.
+- Shared zod schemas in `packages/common` validate every HTTP body, every WS message, and every imported JSON file. Types come from `z.infer`.
+- Text inside shapes is a `text` field on the shape, not a separate element.
+
+## HTTP and WebSocket rules
+
+- Base path `/api/v1`. Error shape: `{ "error": { "code", "message", "details?" } }` using the codes in LLD 5.4.
+- Every canvas route uses `requireAuth` then `requireRole(minRole)`. A non-member gets `404`, not `403`.
+- Roles on the server are the truth. Hiding buttons in the UI is not a permission check.
+- WS auth: client gets a 60 second ticket from `POST /auth/ws-ticket`, connects with `/ws?ticket=...`, then sends `join_room`. Role is read from the database at join time.
+- WS limits: payload 512 KB, 200 elements per message, 5,000 elements per canvas, 30 `elements_update` per second per connection.
+- Cookies: httpOnly session cookie named `token`. Never put tokens in localStorage.
+
+## Konva and frontend rules
+
+- Load the editor with `dynamic(..., { ssr: false })`. Set `resolve.alias.canvas = false` in the Next config.
+- Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
+- Memoize each element component by `id` and `version`. Render only elements inside the viewport (culling).
+- Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
+- Target: 60 fps with 1,000 elements.
+- PNG export uses an off-screen Konva stage. SVG export uses our own serializer in `packages/common`, with shared geometry helpers so it matches the canvas.
+
+## Code style
+
+- Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
+- Small files and small functions. Pure logic goes in `packages/common` with tests.
+- Validate env vars with zod at server start. Never read `process.env` outside a config module.
+- No secrets in the repo. Keep `.env.example` up to date.
+- Logging with `pino`. Never log passwords, tokens or prompt text.
+
+## How to work
+
+1. Make a short plan first and wait for approval on anything bigger than one file.
+2. Work in small slices. One task, one commit.
+3. For logic in `packages/common`, write the tests first.
+4. Touch only the files the task needs. Do not reformat or refactor unrelated code.
+5. Run `pnpm typecheck && pnpm lint && pnpm test` before finishing.
+6. For canvas or real-time work, tell me what to check by hand in the browser.
+7. If an API or library behavior is uncertain (Konva, Next.js, Prisma, Gemini), check the official docs and the pinned version instead of guessing.
+
+## Never do
+
+- Never skip a role check or loosen CORS to make something work.
+- Never store tokens or user data in localStorage (guest canvas data is the only allowed use).
+- Never add soft delete, trash, or prompt history.
+- Never change the element schema or WS message formats without updating `common`, LLD and tests together.
+- Never commit `.env` files or API keys.
+
+## Current phase
+
+Phase 0: Foundation (see `docs/PLAN.md`). Update this line as phases finish.

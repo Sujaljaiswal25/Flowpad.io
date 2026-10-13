@@ -1,0 +1,566 @@
+# Technical Design (LLD): Excalidraw Clone
+
+**Version:** 0.1 (Draft) · **Date:** October 13, 2026 · **Based on:** PRD v0.2
+
+## 1. Purpose and Scope
+
+This document turns the PRD into an implementable design for three apps in one monorepo: a Next.js frontend, an HTTP server and a WebSocket server. It covers shared data contracts, the Prisma schema, HTTP endpoints, WebSocket messages, the Konva rendering approach, export, security and testing.
+
+**Decisions inherited from the PRD**
+
+- Real-time sync is element-level last-write-wins using `version` and `versionNonce`.
+- PostgreSQL with Prisma. All deletes are hard deletes (no trash). AI prompts are never stored.
+- AI text-to-diagram uses the Gemini API (`gemini-3.8-flash`), for signed-in users only, 15 prompts per day.
+- Guests get a plain local canvas. Saving, AI, collaboration and opening a shared link need an account.
+- Clean shapes only in v1. Link-based sharing only. Own SVG serializer. Unit tests only.
+
+**Assumptions made in this document** (each is easy to swap): Express for the HTTP server, `ws` for WebSocket, Zustand for client state, `react-konva` for rendering, `@dagrejs/dagre` for auto-layout, Vitest for tests, argon2id for password hashing.
+
+## 2. Monorepo Layout
+
+```
+/apps
+  /web           Next.js (App Router) + react-konva
+  /http-server   Express REST API
+  /ws-server     ws server + small internal HTTP endpoint
+/packages
+  /common        zod schemas, element types, merge rules, geometry helpers, SVG serializer
+  /db            Prisma schema, generated client, migrations
+  /config        shared tsconfig and eslint presets
+```
+
+- Turborepo with pnpm workspaces. Pipeline order: `db generate`, then `build`, then `test`.
+- `common` is pure TypeScript with no Node or DOM dependency, so it runs in all three apps and in unit tests.
+- `db` exports one PrismaClient used by both servers. They share the same PostgreSQL database.
+
+## 3. Shared Contracts (packages/common)
+
+### 3.1 Canvas element
+
+```ts
+type ElementType = 'rectangle' | 'diamond' | 'ellipse' | 'line' | 'arrow' | 'freedraw' | 'text' | 'image';
+
+interface Binding { elementId: string; anchor: [number, number]; } // 0..1 inside the bound element's box
+
+interface CanvasElement {
+  id: string;
+  type: ElementType;
+  x: number; y: number; width: number; height: number;
+  angle: number;                       // radians, around the box center
+  strokeColor: string; fillColor: string; strokeWidth: number;
+  strokeStyle: 'solid' | 'dashed' | 'dotted';
+  opacity: number;                     // 0..100
+  roundness: number | null;            // corner radius for rectangle
+  groupIds: string[];
+  zIndex: number;                      // fractional allowed
+  locked: boolean;
+  // text (text elements, text inside shapes, arrow labels)
+  text?: string; fontSize?: number; fontFamily?: string; textAlign?: 'left' | 'center' | 'right';
+  // line, arrow, freedraw: points are relative to x,y
+  points?: [number, number][];
+  startBinding?: Binding | null; endBinding?: Binding | null;
+  startArrowhead?: 'arrow' | 'triangle' | null; endArrowhead?: 'arrow' | 'triangle' | null;
+  src?: string;                        // image data URI
+  // sync metadata
+  version: number; versionNonce: number; isDeleted: boolean; updatedAt: number;
+}
+```
+
+**Rules**
+
+- `x, y` is the top-left of the unrotated box. Rotation is around the center.
+- Text inside a shape is a field on the shape (`text`), not a separate element. Arrow labels are drawn at the arrow midpoint. This avoids container binding (PRD ED-14).
+- Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt = Date.now()`.
+- Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
+- New elements get `zIndex = max + 1`. Reordering sets a value between two neighbours, so only one element changes.
+
+### 3.2 Merge rule (used by client and server)
+
+```ts
+export function shouldAccept(local: CanvasElement | undefined, incoming: CanvasElement): boolean {
+  if (!local) return true;
+  if (incoming.version !== local.version) return incoming.version > local.version;
+  return incoming.versionNonce < local.versionNonce;   // deterministic tie-break
+}
+```
+
+### 3.3 DiagramSpec (what Gemini must return)
+
+```ts
+interface DiagramSpec {
+  direction: 'TB' | 'LR';
+  nodes: { id: string; label: string; shape: 'rectangle' | 'diamond' | 'ellipse' }[];  // max 40, label max 60 chars
+  edges: { from: string; to: string; label?: string }[];                               // max 80
+}
+```
+
+All request bodies, responses and WebSocket messages are zod schemas in `common`. Both sides import them and use `z.infer` types.
+
+## 4. Database Design (Prisma)
+
+```prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  avatar       String?
+  createdAt    DateTime @default(now())
+
+  canvases    Canvas[]
+  memberships CanvasMember[]
+  usage       UsageCounter[]
+}
+
+model Canvas {
+  id        String   @id @default(cuid())
+  title     String   @default("Untitled")
+  ownerId   String
+  elements  Json     @default("[]")
+  thumbnail String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner      User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members    CanvasMember[]
+  shareLinks ShareLink[]
+
+  @@index([ownerId])
+}
+
+model CanvasMember {
+  canvasId String
+  userId   String
+  role     Role
+  joinedAt DateTime @default(now())
+
+  canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([canvasId, userId])
+  @@index([userId])
+}
+
+model ShareLink {
+  id        String    @id @default(cuid())
+  canvasId  String
+  role      Role      // EDITOR or VIEWER only, enforced in code
+  token     String    @unique
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+
+  @@index([canvasId])
+}
+
+model UsageCounter {
+  userId        String
+  date          DateTime @db.Date   // UTC day
+  aiPromptCount Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, date])
+}
+```
+
+**Design notes**
+
+- **Hard delete via cascade.** Deleting a user removes owned canvases, their members and links, the user's memberships and usage rows. There are no soft-delete fields.
+- **The owner is also a `CanvasMember`** with role `OWNER`, created in the same transaction as the canvas. Listing a user's canvases is then a single query on `CanvasMember`.
+- **Elements live in one JSON column.** The WS server keeps the live scene in memory and writes the whole array on save. This is simple and fine for v1 (a 1,000 element canvas is roughly under 1 MB). If it hurts later, move to one row per element.
+- **Share links replace the PRD's Invite entity** and add a role per link. "Link access off" simply means no `ShareLink` rows exist. Joining through a link creates a `CanvasMember` row, so revoking a link stops new joins but does not remove people who already joined (the owner removes them from the members list).
+- Tokens are 32 random bytes, base64url. The link is `WEB_ORIGIN/join/<token>`.
+
+## 5. HTTP Server
+
+### 5.1 Structure and middleware
+
+```
+src/
+  index.ts            app setup, CORS, cookie parser, error handler
+  routes/             auth.ts, canvases.ts, members.ts, shareLinks.ts, ai.ts, users.ts
+  middleware/         requireAuth, requireRole(minRole), validate(zodSchema), rateLimit
+  services/           canvasService, aiService, layoutService, wsNotifier
+  lib/                jwt, password, gemini
+```
+
+- `requireAuth` reads the JWT cookie and sets `req.user`.
+- `requireRole(min)` loads the user's `CanvasMember` row and compares roles (OWNER > EDITOR > VIEWER). A non-member gets `404`, not `403`, so canvas ids cannot be probed.
+- `validate` parses the body or params with the shared zod schema and returns `400 VALIDATION_ERROR`.
+- IP rate limit on `/auth/*` (10 requests per minute). Body size limit 1 MB.
+
+### 5.2 Authentication
+
+- Passwords are hashed with argon2id. Minimum 8 characters.
+- Session is one JWT (HS256, payload `sub`, `iat`, `exp`) valid for 7 days, stored in an httpOnly cookie named `token` (`Secure` in production, `SameSite=Lax`). No refresh token in v1. If needed later, add a `tokenVersion` column on `User` to revoke sessions.
+- WebSocket auth: browsers cannot set headers on a WebSocket, and the API and WS may sit on different origins. So the client calls `POST /auth/ws-ticket`, which returns a JWT valid for 60 seconds with `typ: 'ws'`. The client connects to `/ws?ticket=...`.
+
+### 5.3 Endpoints
+
+Base path `/api/v1`. "Min role" is the lowest canvas role allowed.
+
+| Method and path | Auth | Min role | Body and response |
+| --- | --- | --- | --- |
+| `POST /auth/signup` | no | - | `{name, email, password}` returns 201 `{user}` and sets cookie |
+| `POST /auth/signin` | no | - | `{email, password}` returns `{user}` and sets cookie |
+| `POST /auth/signout` | yes | - | returns 204 and clears cookie |
+| `GET /auth/me` | yes | - | returns `{user}` |
+| `POST /auth/ws-ticket` | yes | - | returns `{ticket}` (60 s) |
+| `DELETE /users/me` | yes | - | `{password}` returns 204. Hard deletes the account (5.6) |
+| `POST /canvases` | yes | - | `{title?}` returns 201 `{canvas}` |
+| `GET /canvases` | yes | - | returns `{canvases: [{id, title, thumbnail, role, updatedAt}]}` |
+| `GET /canvases/:id` | yes | VIEWER | returns `{canvas, role}` (canvas includes elements) |
+| `PATCH /canvases/:id` | yes | OWNER | `{title}` returns `{canvas}` |
+| `PUT /canvases/:id/thumbnail` | yes | EDITOR | `{dataUrl}` (max 100 KB) returns 204 |
+| `DELETE /canvases/:id` | yes | OWNER | returns 204. Hard delete, then notifies WS server |
+| `GET /canvases/:id/members` | yes | VIEWER | returns `{members: [{userId, name, avatar, role}]}` |
+| `PATCH /canvases/:id/members/:userId` | yes | OWNER | `{role: EDITOR or VIEWER}` returns `{member}` |
+| `DELETE /canvases/:id/members/:userId` | yes | OWNER, or self | returns 204 (removes member, or leave) |
+| `POST /canvases/:id/share-links` | yes | OWNER | `{role, expiresAt?}` returns 201 `{id, token, url, role}` |
+| `GET /canvases/:id/share-links` | yes | OWNER | returns `{links}` |
+| `DELETE /canvases/:id/share-links/:linkId` | yes | OWNER | returns 204 (revokes link) |
+| `POST /share/:token/join` | yes | - | returns `{canvasId, role}`. Creates membership, or upgrades it, never downgrades |
+| `GET /ai/usage` | yes | - | returns `{used, limit, resetsAt}` |
+| `POST /canvases/:id/ai/generate` | yes | EDITOR | `{prompt}` (1 to 500 chars) returns `{elements, usage}` |
+
+An unauthenticated call to `/share/:token/join` returns 401, and the frontend sends the user to sign in and back to `/join/:token`.
+
+### 5.4 Error format
+
+All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `VALIDATION_ERROR` | 400 | Body or params fail the schema |
+| `UNAUTHENTICATED` | 401 | Missing or invalid cookie or ticket |
+| `FORBIDDEN` | 403 | Role too low (for example a viewer editing) |
+| `NOT_FOUND` | 404 | Missing resource, or the user is not a member |
+| `EMAIL_TAKEN` | 409 | Sign-up with an existing email |
+| `INVALID_LINK` | 410 | Share link revoked or expired |
+| `DAILY_LIMIT_REACHED` | 429 | 15 AI prompts used today. Message: "You have reached your daily limit." |
+| `RATE_LIMITED` | 429 | IP rate limit hit |
+| `AI_FAILED` | 502 | Gemini failed or returned invalid output twice |
+
+### 5.5 AI generation flow
+
+1. `requireAuth`, `requireRole(EDITOR)`, validate the prompt.
+2. **Reserve a slot.** In one transaction, upsert today's `UsageCounter` row with `aiPromptCount + 1`. If the new count is above `AI_DAILY_LIMIT`, undo it and return `429 DAILY_LIMIT_REACHED`.
+3. Call Gemini (`GEMINI_MODEL`) with a system instruction ("return only a diagram spec") and structured JSON output using the `DiagramSpec` schema. Timeout 20 seconds.
+4. Validate with zod. If invalid, retry once with the validation error appended. If still invalid or the call fails, give the slot back and return `502 AI_FAILED`.
+5. **Auto-layout** with dagre. Node size is estimated as `chars x fontSize x 0.6` plus padding, at least 120 x 60. Direction comes from the spec (`TB` default, `LR` for pipelines). `nodesep` 50, `ranksep` 70.
+6. **Convert to elements.** Each node becomes a shape with `text`. Each edge becomes an arrow with `startBinding` and `endBinding` and points taken from dagre's edge points (made relative to the arrow's x,y). Elements get new ids, `zIndex`, and `version: 1`.
+7. Return `{elements, usage: {used, limit}}`. The client inserts them at the viewport center as one history entry and syncs them like any other edit.
+
+The prompt is never stored and never logged. Only the prompt text goes to Gemini.
+
+### 5.6 Account deletion
+
+1. Verify the password.
+2. Collect the user's owned canvas ids and membership canvas ids.
+3. `prisma.user.delete` (cascade does the rest).
+4. Notify the WS server: `canvas-deleted` for owned canvases, `members-changed` with `removed` for the others.
+5. Clear the cookie.
+
+## 6. WebSocket Server
+
+### 6.1 Connection
+
+- Endpoint `/ws?ticket=<jwt>`. The server checks the `Origin` header against `WEB_ORIGIN`, then verifies the ticket (signature, expiry, `typ: 'ws'`, and a one-time `jti` kept in memory). Failure closes with `4401`.
+- After connecting, the client must send `join_room` within 10 seconds. Role is read from `CanvasMember` at join time (not trusted from the client).
+- Heartbeat: server pings every 30 seconds and terminates connections that miss a pong. `maxPayload` is 512 KB.
+
+### 6.2 Message envelope
+
+Every message is JSON `{ "type": string, "payload": object }`, validated with a zod discriminated union from `common`. Invalid messages get an `error` message. Elements are always sent as arrays of full element objects (only the changed ones), never as diffs.
+
+### 6.3 Client to server
+
+| Type | Payload | Rule |
+| --- | --- | --- |
+| `join_room` | `{canvasId}` | Must be a member. One room per connection |
+| `leave_room` | `{}` | Leaves the room |
+| `elements_update` | `{elements: CanvasElement[]}` | EDITOR or OWNER only. Max 200 elements per message |
+| `cursor_move` | `{x, y}` | Scene coordinates. Allowed for viewers. Client throttles to about 20 per second |
+
+### 6.4 Server to client
+
+| Type | Payload | When |
+| --- | --- | --- |
+| `room_state` | `{canvasId, role, elements, users}` | Reply to `join_room` (full scene) |
+| `elements_update` | `{from, elements}` | Other users' accepted changes. `from` is a user id, or `server` when it corrects a stale sender |
+| `cursor_update` | `{userId, x, y}` | Another user's pointer |
+| `user_joined` | `{userId, name, color}` | Presence |
+| `user_left` | `{userId}` | Presence |
+| `saved` | `{at}` | After each successful save to the database. Drives the "All changes saved" label |
+| `role_changed` | `{role}` | Owner changed this user's role |
+| `error` | `{code, message}` | Validation, permission or limit problems |
+
+**Examples**
+
+```json
+{ "type": "join_room", "payload": { "canvasId": "cm9x1abc" } }
+
+{ "type": "room_state", "payload": { "canvasId": "cm9x1abc", "role": "EDITOR",
+  "elements": [ { "id": "e1", "type": "rectangle", "version": 3, "versionNonce": 884213 } ],
+  "users": [ { "userId": "u1", "name": "Asha", "color": "#e8590c" } ] } }
+
+{ "type": "error", "payload": { "code": "FORBIDDEN", "message": "Viewers cannot edit" } }
+```
+
+**Close codes:** `4401` bad or expired ticket, `4403` not a member or removed, `4404` canvas not found or deleted, `4408` no `join_room` in time, `4429` too many violations.
+
+### 6.5 Rooms and persistence
+
+```ts
+interface Room {
+  canvasId: string;
+  elements: Map<string, CanvasElement>;   // live scene
+  clients: Map<WebSocket, { userId: string; name: string; color: string; role: Role }>;
+  dirty: boolean;
+  flushTimer?: NodeJS.Timeout;
+}
+```
+
+1. **First join:** load `Canvas.elements` from the database into a new `Room`.
+2. **Edit:** merge (6.6), mark `dirty`, schedule a flush.
+3. **Flush:** debounce 2 seconds after the last change, at most 10 seconds between flushes. Writes the whole elements array, prunes old tombstones, then sends `saved` to the room.
+4. **Last client leaves:** flush, then drop the room after 30 seconds of being empty.
+5. **Shutdown (SIGTERM):** flush all dirty rooms before exiting.
+6. A canvas can hold at most 5,000 elements. Updates that would exceed it return `error` code `CANVAS_FULL`.
+
+v1 runs as a single WS instance. Scaling out later needs Redis pub/sub between instances and a room owner per canvas.
+
+### 6.6 Handling `elements_update`
+
+```ts
+for (const incoming of msg.payload.elements) {
+  const local = room.elements.get(incoming.id);
+  if (shouldAccept(local, incoming)) {
+    room.elements.set(incoming.id, incoming);
+    accepted.push(incoming);
+  } else {
+    rejected.push(local!);            // sender is stale
+  }
+}
+if (accepted.length) { broadcastExcept(sender, { type: 'elements_update', payload: { from: userId, elements: accepted } }); markDirty(room); }
+if (rejected.length) send(sender, { type: 'elements_update', payload: { from: 'server', elements: rejected } });
+```
+
+Sender permission is checked first: a `VIEWER` gets `error FORBIDDEN` and the message is dropped. The sender never receives an echo of accepted changes.
+
+### 6.7 Limits and reconnection
+
+- Per connection: up to 30 `elements_update` messages per second. Cursor messages above 30 per second are dropped silently. More than 3 violations in 10 seconds closes with `4429`.
+- **Client reconnect:** exponential backoff (1 s, 2 s, 4 s, up to 15 s, with jitter). Each attempt fetches a new ticket. While offline, local edits are kept in a map by element id (latest wins).
+- **After reconnect:** the client sends `join_room`, receives `room_state`, merges it with `shouldAccept`, then resends every local element that is newer than the server copy. This also covers a server restart.
+
+### 6.8 Internal endpoints (HTTP server to WS server)
+
+A small HTTP listener on `WS_INTERNAL_PORT`, protected by the header `x-internal-secret`.
+
+| Endpoint | Body | Effect |
+| --- | --- | --- |
+| `POST /internal/members-changed` | `{canvasId, userId, role?, removed?}` | Role change sends `role_changed`. Removal sends `error`, then closes with `4403` |
+| `POST /internal/canvas-deleted` | `{canvasId}` | Closes all clients with `4404` and drops the room without saving |
+
+The HTTP server calls these after its database change commits. Failures are logged but do not fail the request, because the WS server re-checks membership on every join. Replace with Redis pub/sub when scaling out.
+
+## 7. Frontend (Next.js)
+
+### 7.1 Routes
+
+| Route | Purpose | Access |
+| --- | --- | --- |
+| `/` | Landing page with "Start drawing" | Public |
+| `/draw` | Guest canvas (local only, no AI) | Public |
+| `/signin`, `/signup` | Auth screens | Public |
+| `/dashboard` | List, create, rename and delete canvases | Signed in |
+| `/canvas/[id]` | Collaborative editor with AI panel | Signed in |
+| `/join/[token]` | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
+
+Next.js `middleware.ts` checks for the `token` cookie on protected routes and redirects to `/signin?next=...`. The server still enforces everything; the middleware is only for UX.
+
+### 7.2 Client state and sync
+
+- **Zustand store** holds: `elements` (Map by id), `selectedIds`, `tool`, `viewport {x, y, scale}`, `draft` (element being drawn), `activeIds` (elements being dragged or edited locally), history stacks, and presence.
+- A **SyncAdapter** interface hides where changes go: `LocalAdapter` (guest: autosave to `localStorage`, no network) and `WsAdapter` (signed in: sends `elements_update` and `cursor_move`, applies remote messages, exposes a status of `connecting`, `saving`, `saved` or `offline`).
+- The editor never talks to the WebSocket directly. It calls `commit(changedElements)`, which updates the store, pushes history, and hands the changes to the adapter.
+
+## 8. Konva Rendering Approach
+
+### 8.1 Principle
+
+Element data is the single source of truth. Konva nodes are derived from it and never hold state of their own. This keeps sync, export, history and AI generation independent of Konva.
+
+Konva needs the browser canvas, so the editor component is loaded with `dynamic(() => import('./Editor'), { ssr: false })`, and `next.config.js` sets `resolve.alias.canvas = false` to stop Konva's Node build from being bundled.
+
+### 8.2 Layers
+
+| Layer | Contains | Notes |
+| --- | --- | --- |
+| Scene layer | All committed elements | Each element is a memoized React component keyed by id. Re-renders only if its `version` changed |
+| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer |
+| Overlay layer | Remote cursors, snap guides | `listening={false}` so it never steals events |
+
+The dot grid is a CSS background on the container (scaled with zoom), not Konva nodes.
+
+### 8.3 Viewport and coordinates
+
+- The Stage is not draggable. Pan and zoom write `viewport` to the store, and the Stage reads `x`, `y`, `scaleX`, `scaleY` from it.
+- `screenToScene(p) = ((p.x - vp.x) / vp.scale, (p.y - vp.y) / vp.scale)`. All element data and WebSocket cursor positions use scene coordinates.
+- Zoom keeps the point under the pointer fixed: `newX = pointer.x - sceneX * newScale`. Scale is clamped to 0.1 to 10.
+- Pan: Space plus drag, middle mouse, or the hand tool. Wheel zooms with Ctrl or Cmd, otherwise pans.
+
+### 8.4 Element to Konva mapping
+
+Each element is a `Konva.Group` placed at the box center with `offsetX = width/2`, `offsetY = height/2` and `rotation = angle`, so rotation works around the center.
+
+| Element | Konva nodes inside the group |
+| --- | --- |
+| rectangle | `Rect` (cornerRadius from `roundness`) plus optional `Text` |
+| ellipse | `Ellipse` (radii from width and height) plus optional `Text` |
+| diamond | closed `Line` through the 4 edge midpoints plus optional `Text` |
+| line | `Line` from `points` |
+| arrow | `Arrow` or `Line` plus arrowhead shapes, optional label `Text` at the midpoint |
+| freedraw | `Line` from `points` with `tension: 0.4` |
+| text | `Text` with `wrap: 'none'` |
+| image | `Image` from `src` (decoded once and cached) |
+
+Style fields map directly: `stroke`, `fill`, `strokeWidth`, `dash` (dashed `[8, 6]`, dotted `[2, 6]`), `opacity / 100`. Lines and arrows get `hitStrokeWidth: 12` so they are easy to click.
+
+### 8.5 Tools and interaction
+
+A small state machine in the store handles pointer events on the Stage:
+
+1. **Draw tools** (rectangle, ellipse, diamond, line, arrow, freedraw): `pointerdown` creates `draft` at the scene point, `pointermove` updates it (Shift keeps ratio or snaps angle), `pointerup` commits it (`version: 1`) and returns to the selection tool unless the tool is locked.
+2. **Freedraw:** points closer than 1.5 px (in scene units) to the previous point are skipped, and the final path is simplified on commit.
+3. **Select tool:** click uses Konva hit detection. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
+4. **Move:** during `dragmove` only the Konva node moves. Position changes are committed to the store throttled to every 50 ms (so collaborators see live movement) and once more on `dragend`.
+5. **Resize and rotate:** one `Konva.Transformer` attached to the selected nodes. On `transformend`, read the node's scale and rotation, convert them to new `width`, `height`, `angle`, reset scale to 1, then commit. Multi-select applies the same transform to every element.
+6. **Eraser:** deleting elements the pointer passes over, committed as tombstones on `pointerup`.
+7. **Locked elements** get `listening={false}` and cannot be selected.
+
+### 8.6 Arrow binding
+
+- When an arrow endpoint is released within 10 screen pixels of a shape outline, store `{elementId, anchor}` where `anchor` is the nearest outline point, normalized to the shape's box.
+- When shapes move or resize, `commit` looks up arrows whose binding points at a changed element, recomputes those endpoints, and includes the updated arrows in the same commit (their versions bump, so they sync).
+- During a drag, the same recompute runs locally for a live preview.
+
+### 8.7 Text editing
+
+Double-click opens an HTML `<textarea>` placed over the element and styled to match (position and size use the viewport transform, font size multiplied by scale). On blur or Escape the value is committed and the element is resized to fit. Konva has no native text input, so this overlay is the standard approach.
+
+### 8.8 Performance (target 60 fps with 1,000 elements)
+
+- Elements are rendered only if their bounding box intersects the viewport plus a margin (culling), recomputed on pan and zoom.
+- Per-element memoization and per-id store selectors, so updating one element does not re-render the others.
+- `perfectDrawEnabled={false}` on shapes, `listening={false}` on anything non-interactive, and `layer.batchDraw()` instead of immediate redraws.
+- Remote updates are applied in batches per animation frame.
+- Interaction layer separation means dragging or drawing redraws only a few nodes.
+
+### 8.9 History and remote edits
+
+- **Local history:** each user action stores `{before: CanvasElement[], after: CanvasElement[]}` (max 100). Undo re-applies `before` as **new versions** (`version + 1`, new nonce), so undo syncs like any other edit and never rewinds other people's work. Redo does the same with `after`.
+- **Remote updates** go through `shouldAccept`. Elements currently in `activeIds` (being dragged, drawn or edited locally) ignore remote changes until released, because the local commit will carry a higher version anyway.
+- **AI insert and paste** produce one history entry for the whole batch.
+
+## 9. Export and Import
+
+All export runs on the client, so no export endpoints exist.
+
+**PNG.** Build an off-screen `Konva.Stage` with one layer, render the chosen elements (all, or the selection) through the same element-to-node factory in scene coordinates, add an optional background rect and padding, call `stage.toBlob({ pixelRatio: 1, 2 or 3 })`, then destroy the stage. This leaves out cursors and the Transformer, and ignores the current viewport.
+
+**JSON.** `{ type: 'excalclone', version: 1, exportedAt, elements, appState: { viewBackgroundColor } }`. Import validates with zod. The dialog offers "Replace canvas" or "Add to canvas". Adding assigns new element ids to avoid collisions.
+
+**SVG (own serializer).** A pure function `elementsToSvg(elements, { padding, background, scale }): string` in `common`. It uses the same geometry helpers as the Konva renderer (`getElementBounds`, `getArrowheadPoints`, `getDiamondPoints`) so both outputs match.
+
+| Element | SVG output |
+| --- | --- |
+| rectangle | `<rect>` with `rx` from `roundness` |
+| ellipse | `<ellipse>` |
+| diamond | `<polygon>` with 4 points |
+| line, freedraw | `<polyline>` or smoothed `<path>` |
+| arrow | `<path>` for the line plus explicit arrowhead `<path>`/`<polygon>` (no `<marker>`, so output matches Konva) |
+| text | `<text>` with one `<tspan>` per line, fixed line height, XML-escaped |
+| image | `<image>` with the data URI |
+
+Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray` for dashed and dotted, `viewBox` from the combined bounds plus padding, and a background `<rect>` when requested. Fonts use a fallback stack and are not embedded in v1. Tombstones (`isDeleted`) are skipped.
+
+## 10. Security and Limits
+
+| Area | Rule |
+| --- | --- |
+| CORS | HTTP server allows only `WEB_ORIGIN`, with credentials |
+| CSRF | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests |
+| Cross-site hosting | If web and API end up on different sites, cookie needs `SameSite=None; Secure`. Revisit when hosting is decided |
+| Authorization | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection |
+| Input | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas |
+| Rate limits | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7) |
+| Logging | `pino`. Never log passwords, tokens or prompt text |
+| Secrets | Only in environment variables, never in the repo |
+
+## 11. Environment Variables
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | http, ws | PostgreSQL connection |
+| `JWT_SECRET` | http, ws | Sign and verify session and ticket JWTs |
+| `WEB_ORIGIN` | http, ws | Allowed origin and share link base |
+| `INTERNAL_SECRET` | http, ws | Protects internal endpoints |
+| `WS_INTERNAL_URL` | http | Where the HTTP server calls the WS internal endpoint |
+| `WS_INTERNAL_PORT` | ws | Port for the internal listener |
+| `GEMINI_API_KEY` | http | Free-tier Gemini key |
+| `GEMINI_MODEL` | http | `gemini-3.8-flash` |
+| `AI_DAILY_LIMIT` | http | `15` |
+| `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web | Server addresses |
+
+## 12. Testing Plan (unit tests with Vitest)
+
+| Area | What is tested |
+| --- | --- |
+| `common` schemas | Valid and invalid elements, DiagramSpec, WS messages, API bodies |
+| Merge rule | Higher version wins, nonce tie-break, tombstones, order independence (same result in any order) |
+| AI conversion | DiagramSpec to elements, no overlapping nodes after layout, arrows bound to the right nodes |
+| SVG serializer | One snapshot per element type, rotation, dashed style, text escaping, bounds and padding |
+| Geometry helpers | Rotated bounding boxes, nearest outline point, arrow endpoint recompute |
+| Permissions | `requireRole` ordering, WS role checks for viewers |
+| Daily limit | Reserve, refund on failure, reset on a new UTC day |
+| History | Undo creates new versions and does not touch other users' changes |
+
+Canvas rendering and real-time sync are checked by hand with two browser windows before each release.
+
+## 13. Suggested Build Order
+
+1. **Setup:** monorepo, `common`, `db` with first migration, CI running tests.
+2. **Auth and dashboard:** signup, signin, `/auth/me`, canvas CRUD, protected routes.
+3. **Core editor (guest mode first):** Stage, layers, viewport, tools, selection and transform, styling, history, `LocalAdapter`.
+4. **Export:** JSON, PNG, then the SVG serializer.
+5. **WS server and sync:** rooms, merge, persistence, `WsAdapter`, cursors, presence, reconnect.
+6. **Sharing:** share links, join flow, members list, internal notify endpoints.
+7. **AI:** Gemini call, layout, conversion, prompt panel, daily limit.
+8. **Polish:** performance pass (culling, batching), shortcuts dialog, dark theme, account deletion.
+
+## 14. Open Items
+
+- **Text width on the server:** the layout uses an estimate (0.6 x font size per character). If boxes look too tight or wide, move layout to the client where Konva can measure real text.
+- **Whole-array saves:** fine for v1, but plan a per-element table if canvases grow large.
+- **Single WS instance:** horizontal scaling needs Redis. Not needed for v1.
+- **Hosting:** undecided, and it affects cookie settings (section 10).
+- **Gemini model ID:** confirm `gemini-3.8-flash` in Google AI Studio before the first AI call.
