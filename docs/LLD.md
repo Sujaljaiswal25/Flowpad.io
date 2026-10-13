@@ -520,6 +520,8 @@ Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
+| `HTTP_PORT` | http | Port for the HTTP server (default `4000`) |
+| `WS_PORT` | ws | Port for the public WebSocket server (default `8080`) |
 | `DATABASE_URL` | http, ws | PostgreSQL connection |
 | `JWT_SECRET` | http, ws | Sign and verify session and ticket JWTs |
 | `WEB_ORIGIN` | http, ws | Allowed origin and share link base |

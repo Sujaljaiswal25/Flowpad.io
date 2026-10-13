@@ -31,6 +31,12 @@ pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test           # run before saying a task is done
+pnpm format         # prettier --write on ts, tsx and md files
+```
+
+Planned for task 0.5 (Prisma), not available yet:
+
+```
 pnpm db:generate    # prisma generate
 pnpm db:migrate     # prisma migrate dev
 ```
