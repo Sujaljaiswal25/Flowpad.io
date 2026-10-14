@@ -43,4 +43,31 @@ export const nextJsConfig = [
       "no-restricted-exports": "off",
     },
   },
+  {
+    // Only NEXT_PUBLIC_* variables may be used in the web app, read as
+    // process.env.NEXT_PUBLIC_X so Next.js can inline them.
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!=/^NEXT_PUBLIC_/]",
+          message: "Only NEXT_PUBLIC_* variables may be used in the web app.",
+        },
+      ],
+    },
+  },
+  {
+    // The web config module is the only place that reads process.env.
+    files: ["lib/config.ts"],
+    rules: {
+      "no-restricted-properties": "off",
+    },
+  },
+  {
+    files: ["next.config.js"],
+    rules: {
+      "no-restricted-syntax": "off",
+    },
+  },
 ];

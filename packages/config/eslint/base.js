@@ -41,8 +41,9 @@ export const config = [
     },
   },
   {
-    // Tool config files must use default exports; config modules may read process.env.
-    files: ["**/*.config.{js,mjs,cjs,ts}", "**/config.ts"],
+    // Tool config files must use default exports and may read process.env. App config
+    // modules are allowed in the node and next presets.
+    files: ["**/*.config.{js,mjs,cjs,ts}"],
     rules: {
       "no-restricted-exports": "off",
       "no-restricted-properties": "off",

@@ -15,4 +15,11 @@ export const nodeConfig = [
       },
     },
   },
+  {
+    // The app's config module is the only place that reads process.env.
+    files: ["src/config.ts"],
+    rules: {
+      "no-restricted-properties": "off",
+    },
+  },
 ];

@@ -594,6 +594,13 @@ Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
 
+- **One `.env` at the repo root**, documented by `.env.example`. The servers load it with Node's `--env-file-if-exists`, the web app with `@next/env` in `next.config.js`, and the Prisma CLI with dotenv in `prisma7.config.ts`. In production, variables come from the host.
+- **Validation at start.** Each server's `src/config.ts` is the only file that reads `process.env`. It validates its own variables (the "Used by" column) with `parseEnv` and the `envFields` validators from `common`. On failure it prints every problem (never the values) and exits with code 1. All variables are required except the two ports.
+- Rules: ports 1-65535, `DATABASE_URL` a `postgres(ql)://` URL, `JWT_SECRET` and `INTERNAL_SECRET` at least 32 characters, `WEB_ORIGIN` and `WS_INTERNAL_URL` http(s) URLs, `AI_DAILY_LIMIT` a positive integer.
+- The servers also accept `NODE_ENV` (`development`, `test` or `production`, default `development`). It is set by tooling, so it is not in `.env.example`.
+- **Web uses only `NEXT_PUBLIC_*`**, read in `apps/web/lib/config.ts` as `process.env.NEXT_PUBLIC_X` so Next.js can inline them. ESLint blocks any other variable in the web app.
+- `packages/db` never reads `process.env`. Servers call `getPrisma(config.DATABASE_URL)`.
+
 ## 12. Testing Plan (unit tests with Vitest)
 
 | Area             | What is tested                                                                                  |

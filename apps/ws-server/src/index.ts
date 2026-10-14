@@ -14,7 +14,7 @@ function toText(data: RawData): string {
 }
 
 const wss = new WebSocketServer({
-  port: config.port,
+  port: config.WS_PORT,
   path: "/ws",
   maxPayload: MAX_PAYLOAD_BYTES,
 });
@@ -26,5 +26,5 @@ wss.on("connection", (socket) => {
 });
 
 wss.on("listening", () => {
-  logger.info({ port: config.port }, "ws-server listening");
+  logger.info({ port: config.WS_PORT }, "ws-server listening");
 });

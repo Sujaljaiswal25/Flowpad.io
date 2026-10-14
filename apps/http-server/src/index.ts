@@ -4,6 +4,6 @@ import { config } from "./config.js";
 
 const logger = pino();
 
-createApp().listen(config.port, () => {
-  logger.info({ port: config.port }, "http-server listening");
+createApp().listen(config.HTTP_PORT, () => {
+  logger.info({ port: config.HTTP_PORT }, "http-server listening");
 });

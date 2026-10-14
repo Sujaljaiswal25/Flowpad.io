@@ -1,6 +1,27 @@
-// The only place that reads process.env. Zod validation comes in task 0.7.
-const DEFAULT_PORT = 4000;
+import { envFields, parseEnv } from "@repo/common";
+import { z } from "zod";
 
-export const config = {
-  port: Number(process.env.HTTP_PORT ?? DEFAULT_PORT),
-};
+// The only file in http-server that reads process.env (LLD section 11).
+const envSchema = z.object({
+  NODE_ENV: envFields.nodeEnv(),
+  HTTP_PORT: envFields.port(4000),
+  DATABASE_URL: envFields.postgresUrl(),
+  JWT_SECRET: envFields.secret(),
+  WEB_ORIGIN: envFields.httpUrl(),
+  INTERNAL_SECRET: envFields.secret(),
+  WS_INTERNAL_URL: envFields.httpUrl(),
+  GEMINI_API_KEY: envFields.nonEmpty(),
+  GEMINI_MODEL: envFields.nonEmpty(),
+  AI_DAILY_LIMIT: envFields.positiveInt(),
+});
+
+function loadConfig() {
+  const result = parseEnv(envSchema, process.env);
+  if (!result.success) {
+    console.error(`http-server: ${result.message}`);
+    process.exit(1);
+  }
+  return result.data;
+}
+
+export const config = loadConfig();

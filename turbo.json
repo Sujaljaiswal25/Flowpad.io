@@ -22,7 +22,20 @@
     },
     "dev": {
       "dependsOn": ["^build"],
-      "passThroughEnv": ["HTTP_PORT", "WS_PORT", "DATABASE_URL", "NODE_ENV"],
+      "passThroughEnv": [
+        "NODE_ENV",
+        "HTTP_PORT",
+        "WS_PORT",
+        "WS_INTERNAL_PORT",
+        "WS_INTERNAL_URL",
+        "DATABASE_URL",
+        "JWT_SECRET",
+        "INTERNAL_SECRET",
+        "WEB_ORIGIN",
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "AI_DAILY_LIMIT"
+      ],
       "cache": false,
       "persistent": true
     }

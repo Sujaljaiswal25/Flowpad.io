@@ -91,7 +91,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 - Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
 - Small files and small functions. Pure logic goes in `packages/common` with tests.
-- Validate env vars with zod at server start. Never read `process.env` outside a config module.
+- Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
 - No secrets in the repo. Keep `.env.example` up to date.
 - Logging with `pino`. Never log passwords, tokens or prompt text.
 

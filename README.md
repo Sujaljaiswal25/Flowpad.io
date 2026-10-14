@@ -21,12 +21,13 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
 2. **Environment variables**
 
    ```sh
-   cp packages/db/.env.example packages/db/.env
+   cp .env.example .env
    ```
 
-   This sets `DATABASE_URL` for the database below. The servers need no other variables
-   yet and use the default ports (`HTTP_PORT=4000`, `WS_PORT=8080`). A root `.env.example`
-   comes in task 0.7. The full list is in `docs/LLD.md` section 11.
+   One `.env` at the repo root is used by every app. Replace the two `replace-me`
+   secrets (the command to generate them is in the file) and, for AI features, set
+   `GEMINI_API_KEY`. The servers refuse to start and list what is wrong if a variable is
+   missing or invalid. All variables are described in `docs/LLD.md` section 11.
 
 3. **Start PostgreSQL**
 
