@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { canvasElementSchema, elementTypeSchema } from "./element.js";
+
+const base = {
+  id: "el-1",
+  x: 10,
+  y: 20,
+  width: 100,
+  height: 50,
+  angle: 0,
+  strokeColor: "#1e1e1e",
+  fillColor: "transparent",
+  strokeWidth: 2,
+  strokeStyle: "solid",
+  opacity: 100,
+  roundness: null,
+  groupIds: [],
+  zIndex: 1.5,
+  locked: false,
+  version: 1,
+  versionNonce: 123456,
+  isDeleted: false,
+  updatedAt: 1760000000000,
+};
+
+const textFields = { text: "Hello", fontSize: 20, fontFamily: "Inter", textAlign: "center" };
+const linearFields = {
+  points: [
+    [0, 0],
+    [100, 50],
+  ],
+  startBinding: { elementId: "el-2", anchor: [0.5, 1] },
+  endBinding: null,
+  startArrowhead: null,
+  endArrowhead: "arrow",
+};
+
+const validByType = {
+  rectangle: { ...base, type: "rectangle", roundness: 8, ...textFields },
+  diamond: { ...base, type: "diamond", ...textFields },
+  ellipse: { ...base, type: "ellipse" },
+  text: { ...base, type: "text", ...textFields },
+  line: { ...base, type: "line", ...linearFields },
+  arrow: { ...base, type: "arrow", ...linearFields, text: "label" },
+  freedraw: { ...base, type: "freedraw", points: linearFields.points },
+  image: { ...base, type: "image", src: "data:image/png;base64,AAAA" },
+};
+
+describe("canvasElementSchema", () => {
+  it("has a valid sample for every element type", () => {
+    expect(Object.keys(validByType).sort()).toEqual([...elementTypeSchema.options].sort());
+  });
+
+  it.each(Object.entries(validByType))("accepts a valid %s element", (_type, element) => {
+    expect(canvasElementSchema.parse(element)).toEqual(element);
+  });
+
+  it("accepts a tombstone", () => {
+    const deleted = { ...validByType.rectangle, isDeleted: true };
+    expect(canvasElementSchema.safeParse(deleted).success).toBe(true);
+  });
+
+  it("rejects an unknown type", () => {
+    expect(canvasElementSchema.safeParse({ ...base, type: "star" }).success).toBe(false);
+  });
+
+  it("rejects opacity above 100", () => {
+    const element = { ...validByType.ellipse, opacity: 101 };
+    expect(canvasElementSchema.safeParse(element).success).toBe(false);
+  });
+
+  it("rejects a binding anchor outside 0..1", () => {
+    const element = {
+      ...validByType.arrow,
+      startBinding: { elementId: "el-2", anchor: [1.5, 0] },
+    };
+    expect(canvasElementSchema.safeParse(element).success).toBe(false);
+  });
+
+  it("rejects a missing sync field", () => {
+    const element: Record<string, unknown> = { ...validByType.rectangle };
+    delete element.versionNonce;
+    expect(canvasElementSchema.safeParse(element).success).toBe(false);
+  });
+
+  it("rejects a non-integer version", () => {
+    const element = { ...validByType.rectangle, version: 1.5 };
+    expect(canvasElementSchema.safeParse(element).success).toBe(false);
+  });
+
+  it("rejects non-finite numbers", () => {
+    const element = { ...validByType.rectangle, x: Number.POSITIVE_INFINITY };
+    expect(canvasElementSchema.safeParse(element).success).toBe(false);
+  });
+
+  it("strips fields that do not belong to the type", () => {
+    const parsed = canvasElementSchema.parse({ ...validByType.ellipse, points: [[0, 0]] });
+    expect(parsed).not.toHaveProperty("points");
+  });
+});

@@ -91,6 +91,19 @@ interface CanvasElement {
 - Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
 - New elements get `zIndex = max + 1`. Reordering sets a value between two neighbours, so only one element changes.
 
+**Schema** (`canvasElementSchema` in `common`, a zod discriminated union on `type`). Every type has the shared fields above; the optional fields allowed per type are:
+
+| Type                              | Optional fields                                                          |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `rectangle`, `diamond`, `ellipse` | text fields (`text`, `fontSize`, `fontFamily`, `textAlign`)              |
+| `text`                            | text fields                                                              |
+| `line`                            | `points`, `startBinding`, `endBinding`, `startArrowhead`, `endArrowhead` |
+| `arrow`                           | the `line` fields plus text fields (arrow label)                         |
+| `freedraw`                        | `points`                                                                 |
+| `image`                           | `src`                                                                    |
+
+Unknown fields are stripped. Validation also enforces `opacity` 0..100, binding `anchor` 0..1, integer `version` and `versionNonce`, and finite numbers.
+
 ### 3.2 Merge rule (used by client and server)
 
 ```ts
@@ -101,6 +114,21 @@ export function shouldAccept(local: CanvasElement | undefined, incoming: CanvasE
 }
 ```
 
+`mergeElements` applies a batch with this rule. It is pure (the input map is not changed) and replaces the loop in 6.6:
+
+```ts
+export function mergeElements(
+  current: ReadonlyMap<string, CanvasElement>,
+  incoming: readonly CanvasElement[],
+): {
+  elements: Map<string, CanvasElement>; // new map with accepted elements applied
+  accepted: CanvasElement[]; // incoming elements that won (broadcast to others)
+  rejected: CanvasElement[]; // local elements that beat a stale incoming one (sent back)
+};
+```
+
+The result is the same in any arrival order. The only exception is two updates with the same `version` and the same `versionNonce`, where the first one is kept; random nonces make this practically impossible.
+
 ### 3.3 DiagramSpec (what Gemini must return)
 
 ```ts
@@ -110,6 +138,8 @@ interface DiagramSpec {
   edges: { from: string; to: string; label?: string }[]; // max 80
 }
 ```
+
+`diagramSpecSchema` also limits edge labels to 60 characters, requires unique node ids, and requires every edge's `from` and `to` to match a node id. Its error messages name the bad id, so they are useful when appended to the retry (5.5).
 
 All request bodies, responses and WebSocket messages are zod schemas in `common`. Both sides import them and use `z.infer` types.
 
