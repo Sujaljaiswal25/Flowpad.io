@@ -1,0 +1,82 @@
+// Source of truth: docs/LLD.md section 4.
+// Prisma 7: the connection URL lives in prisma7.config.ts, not in this file.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  avatar       String?
+  createdAt    DateTime @default(now())
+
+  canvases    Canvas[]
+  memberships CanvasMember[]
+  usage       UsageCounter[]
+}
+
+model Canvas {
+  id        String   @id @default(cuid())
+  title     String   @default("Untitled")
+  ownerId   String
+  elements  Json     @default("[]")
+  thumbnail String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner      User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members    CanvasMember[]
+  shareLinks ShareLink[]
+
+  @@index([ownerId])
+}
+
+model CanvasMember {
+  canvasId String
+  userId   String
+  role     Role
+  joinedAt DateTime @default(now())
+
+  canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([canvasId, userId])
+  @@index([userId])
+}
+
+model ShareLink {
+  id        String    @id @default(cuid())
+  canvasId  String
+  role      Role      // EDITOR or VIEWER only, enforced in code
+  token     String    @unique
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+
+  @@index([canvasId])
+}
+
+model UsageCounter {
+  userId        String
+  date          DateTime @db.Date   // UTC day
+  aiPromptCount Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, date])
+}

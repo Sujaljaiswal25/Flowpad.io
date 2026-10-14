@@ -18,8 +18,8 @@ If code and docs disagree, stop and ask. If a decision changes, update the doc a
 - `apps/http-server`: Express REST API.
 - `apps/ws-server`: `ws` WebSocket server plus a small internal HTTP listener.
 - `packages/common`: zod schemas, element types, merge rule, geometry helpers, SVG serializer. Pure TS, no Node or DOM APIs.
-- `packages/db`: Prisma schema and client (PostgreSQL).
-- `packages/config`: shared tsconfig and eslint presets.
+- `packages/db`: Prisma 7 schema, config (`prisma7.config.ts`), migrations and a singleton PrismaClient using the `@prisma/adapter-pg` driver adapter (PostgreSQL). Stay on Prisma 7; do not use pre-7 patterns (`prisma-client-js`, `url` in the schema).
+- `packages/config`: shared tsconfig, eslint and prettier presets.
 - Tests: Vitest (unit tests only). Lint: ESLint + Prettier.
 - AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.8-flash`).
 
@@ -31,14 +31,19 @@ pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test           # run before saying a task is done
-pnpm format         # prettier --write on ts, tsx and md files
+pnpm format         # prettier --write on the whole repo
+pnpm format:check   # prettier --check (for CI)
 ```
 
-Planned for task 0.5 (Prisma), not available yet:
+Shared tsconfig, ESLint and Prettier presets live in `packages/config`. A husky pre-commit hook runs lint-staged: ESLint (`--fix`, zero warnings) and Prettier on staged files.
+
+Database (PostgreSQL 18 in Docker on host port 5434, see `docker-compose.yml`):
 
 ```
-pnpm db:generate    # prisma generate
-pnpm db:migrate     # prisma migrate dev
+docker compose up -d
+pnpm db:generate    # prisma generate (turbo also runs it before build/typecheck/lint/test)
+pnpm db:migrate     # prisma migrate dev; add --name <name> for a new migration
+pnpm db:studio      # prisma studio
 ```
 
 A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.

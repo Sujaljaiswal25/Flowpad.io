@@ -9,7 +9,7 @@ This document turns the PRD into an implementable design for three apps in one m
 **Decisions inherited from the PRD**
 
 - Real-time sync is element-level last-write-wins using `version` and `versionNonce`.
-- PostgreSQL with Prisma. All deletes are hard deletes (no trash). AI prompts are never stored.
+- PostgreSQL with Prisma 7 (driver adapter `@prisma/adapter-pg`). All deletes are hard deletes (no trash). AI prompts are never stored.
 - AI text-to-diagram uses the Gemini API (`gemini-3.8-flash`), for signed-in users only, 15 prompts per day.
 - Guests get a plain local canvas. Saving, AI, collaboration and opening a shared link need an account.
 - Clean shapes only in v1. Link-based sharing only. Own SVG serializer. Unit tests only.
@@ -25,44 +25,61 @@ This document turns the PRD into an implementable design for three apps in one m
   /ws-server     ws server + small internal HTTP endpoint
 /packages
   /common        zod schemas, element types, merge rules, geometry helpers, SVG serializer
-  /db            Prisma schema, generated client, migrations
-  /config        shared tsconfig and eslint presets
+  /db            Prisma 7 schema, config, generated client, migrations
+  /config        shared tsconfig, eslint and prettier presets
 ```
 
 - Turborepo with pnpm workspaces. Pipeline order: `db generate`, then `build`, then `test`.
 - `common` is pure TypeScript with no Node or DOM dependency, so it runs in all three apps and in unit tests.
-- `db` exports one PrismaClient used by both servers. They share the same PostgreSQL database.
+- `db` exports one PrismaClient (a singleton, built with the `@prisma/adapter-pg` driver adapter) used by both servers. They share the same PostgreSQL database.
 
 ## 3. Shared Contracts (packages/common)
 
 ### 3.1 Canvas element
 
 ```ts
-type ElementType = 'rectangle' | 'diamond' | 'ellipse' | 'line' | 'arrow' | 'freedraw' | 'text' | 'image';
+type ElementType =
+  "rectangle" | "diamond" | "ellipse" | "line" | "arrow" | "freedraw" | "text" | "image";
 
-interface Binding { elementId: string; anchor: [number, number]; } // 0..1 inside the bound element's box
+interface Binding {
+  elementId: string;
+  anchor: [number, number];
+} // 0..1 inside the bound element's box
 
 interface CanvasElement {
   id: string;
   type: ElementType;
-  x: number; y: number; width: number; height: number;
-  angle: number;                       // radians, around the box center
-  strokeColor: string; fillColor: string; strokeWidth: number;
-  strokeStyle: 'solid' | 'dashed' | 'dotted';
-  opacity: number;                     // 0..100
-  roundness: number | null;            // corner radius for rectangle
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number; // radians, around the box center
+  strokeColor: string;
+  fillColor: string;
+  strokeWidth: number;
+  strokeStyle: "solid" | "dashed" | "dotted";
+  opacity: number; // 0..100
+  roundness: number | null; // corner radius for rectangle
   groupIds: string[];
-  zIndex: number;                      // fractional allowed
+  zIndex: number; // fractional allowed
   locked: boolean;
   // text (text elements, text inside shapes, arrow labels)
-  text?: string; fontSize?: number; fontFamily?: string; textAlign?: 'left' | 'center' | 'right';
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  textAlign?: "left" | "center" | "right";
   // line, arrow, freedraw: points are relative to x,y
   points?: [number, number][];
-  startBinding?: Binding | null; endBinding?: Binding | null;
-  startArrowhead?: 'arrow' | 'triangle' | null; endArrowhead?: 'arrow' | 'triangle' | null;
-  src?: string;                        // image data URI
+  startBinding?: Binding | null;
+  endBinding?: Binding | null;
+  startArrowhead?: "arrow" | "triangle" | null;
+  endArrowhead?: "arrow" | "triangle" | null;
+  src?: string; // image data URI
   // sync metadata
-  version: number; versionNonce: number; isDeleted: boolean; updatedAt: number;
+  version: number;
+  versionNonce: number;
+  isDeleted: boolean;
+  updatedAt: number;
 }
 ```
 
@@ -80,7 +97,7 @@ interface CanvasElement {
 export function shouldAccept(local: CanvasElement | undefined, incoming: CanvasElement): boolean {
   if (!local) return true;
   if (incoming.version !== local.version) return incoming.version > local.version;
-  return incoming.versionNonce < local.versionNonce;   // deterministic tie-break
+  return incoming.versionNonce < local.versionNonce; // deterministic tie-break
 }
 ```
 
@@ -88,24 +105,30 @@ export function shouldAccept(local: CanvasElement | undefined, incoming: CanvasE
 
 ```ts
 interface DiagramSpec {
-  direction: 'TB' | 'LR';
-  nodes: { id: string; label: string; shape: 'rectangle' | 'diamond' | 'ellipse' }[];  // max 40, label max 60 chars
-  edges: { from: string; to: string; label?: string }[];                               // max 80
+  direction: "TB" | "LR";
+  nodes: { id: string; label: string; shape: "rectangle" | "diamond" | "ellipse" }[]; // max 40, label max 60 chars
+  edges: { from: string; to: string; label?: string }[]; // max 80
 }
 ```
 
 All request bodies, responses and WebSocket messages are zod schemas in `common`. Both sides import them and use `z.infer` types.
 
-## 4. Database Design (Prisma)
+## 4. Database Design (Prisma 7)
+
+The project uses **Prisma 7**. Compared with older Prisma versions:
+
+- The generator is `prisma-client` (not `prisma-client-js`) and writes a TypeScript client to `packages/db/src/generated/prisma`. It is gitignored and created by `pnpm db:generate`, which Turborepo runs before `build`, `typecheck`, `lint` and `test`.
+- The schema has no `url`. The connection URL for the CLI (migrate, studio) lives in `packages/db/prisma7.config.ts`, which reads `DATABASE_URL`.
+- At runtime, `PrismaClient` is created with the `@prisma/adapter-pg` driver adapter and `DATABASE_URL`.
 
 ```prisma
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum Role {
@@ -187,6 +210,7 @@ model UsageCounter {
 - **Elements live in one JSON column.** The WS server keeps the live scene in memory and writes the whole array on save. This is simple and fine for v1 (a 1,000 element canvas is roughly under 1 MB). If it hurts later, move to one row per element.
 - **Share links replace the PRD's Invite entity** and add a role per link. "Link access off" simply means no `ShareLink` rows exist. Joining through a link creates a `CanvasMember` row, so revoking a link stops new joins but does not remove people who already joined (the owner removes them from the members list).
 - Tokens are 32 random bytes, base64url. The link is `WEB_ORIGIN/join/<token>`.
+- **Local database.** `docker-compose.yml` at the repo root runs PostgreSQL 18 with a named volume, on host port `5434` (so it does not clash with a locally installed PostgreSQL on `5432`). Migrations live in `packages/db/prisma/migrations`; the first one is `init`.
 
 ## 5. HTTP Server
 
@@ -216,29 +240,29 @@ src/
 
 Base path `/api/v1`. "Min role" is the lowest canvas role allowed.
 
-| Method and path | Auth | Min role | Body and response |
-| --- | --- | --- | --- |
-| `POST /auth/signup` | no | - | `{name, email, password}` returns 201 `{user}` and sets cookie |
-| `POST /auth/signin` | no | - | `{email, password}` returns `{user}` and sets cookie |
-| `POST /auth/signout` | yes | - | returns 204 and clears cookie |
-| `GET /auth/me` | yes | - | returns `{user}` |
-| `POST /auth/ws-ticket` | yes | - | returns `{ticket}` (60 s) |
-| `DELETE /users/me` | yes | - | `{password}` returns 204. Hard deletes the account (5.6) |
-| `POST /canvases` | yes | - | `{title?}` returns 201 `{canvas}` |
-| `GET /canvases` | yes | - | returns `{canvases: [{id, title, thumbnail, role, updatedAt}]}` |
-| `GET /canvases/:id` | yes | VIEWER | returns `{canvas, role}` (canvas includes elements) |
-| `PATCH /canvases/:id` | yes | OWNER | `{title}` returns `{canvas}` |
-| `PUT /canvases/:id/thumbnail` | yes | EDITOR | `{dataUrl}` (max 100 KB) returns 204 |
-| `DELETE /canvases/:id` | yes | OWNER | returns 204. Hard delete, then notifies WS server |
-| `GET /canvases/:id/members` | yes | VIEWER | returns `{members: [{userId, name, avatar, role}]}` |
-| `PATCH /canvases/:id/members/:userId` | yes | OWNER | `{role: EDITOR or VIEWER}` returns `{member}` |
-| `DELETE /canvases/:id/members/:userId` | yes | OWNER, or self | returns 204 (removes member, or leave) |
-| `POST /canvases/:id/share-links` | yes | OWNER | `{role, expiresAt?}` returns 201 `{id, token, url, role}` |
-| `GET /canvases/:id/share-links` | yes | OWNER | returns `{links}` |
-| `DELETE /canvases/:id/share-links/:linkId` | yes | OWNER | returns 204 (revokes link) |
-| `POST /share/:token/join` | yes | - | returns `{canvasId, role}`. Creates membership, or upgrades it, never downgrades |
-| `GET /ai/usage` | yes | - | returns `{used, limit, resetsAt}` |
-| `POST /canvases/:id/ai/generate` | yes | EDITOR | `{prompt}` (1 to 500 chars) returns `{elements, usage}` |
+| Method and path                            | Auth | Min role       | Body and response                                                                |
+| ------------------------------------------ | ---- | -------------- | -------------------------------------------------------------------------------- |
+| `POST /auth/signup`                        | no   | -              | `{name, email, password}` returns 201 `{user}` and sets cookie                   |
+| `POST /auth/signin`                        | no   | -              | `{email, password}` returns `{user}` and sets cookie                             |
+| `POST /auth/signout`                       | yes  | -              | returns 204 and clears cookie                                                    |
+| `GET /auth/me`                             | yes  | -              | returns `{user}`                                                                 |
+| `POST /auth/ws-ticket`                     | yes  | -              | returns `{ticket}` (60 s)                                                        |
+| `DELETE /users/me`                         | yes  | -              | `{password}` returns 204. Hard deletes the account (5.6)                         |
+| `POST /canvases`                           | yes  | -              | `{title?}` returns 201 `{canvas}`                                                |
+| `GET /canvases`                            | yes  | -              | returns `{canvases: [{id, title, thumbnail, role, updatedAt}]}`                  |
+| `GET /canvases/:id`                        | yes  | VIEWER         | returns `{canvas, role}` (canvas includes elements)                              |
+| `PATCH /canvases/:id`                      | yes  | OWNER          | `{title}` returns `{canvas}`                                                     |
+| `PUT /canvases/:id/thumbnail`              | yes  | EDITOR         | `{dataUrl}` (max 100 KB) returns 204                                             |
+| `DELETE /canvases/:id`                     | yes  | OWNER          | returns 204. Hard delete, then notifies WS server                                |
+| `GET /canvases/:id/members`                | yes  | VIEWER         | returns `{members: [{userId, name, avatar, role}]}`                              |
+| `PATCH /canvases/:id/members/:userId`      | yes  | OWNER          | `{role: EDITOR or VIEWER}` returns `{member}`                                    |
+| `DELETE /canvases/:id/members/:userId`     | yes  | OWNER, or self | returns 204 (removes member, or leave)                                           |
+| `POST /canvases/:id/share-links`           | yes  | OWNER          | `{role, expiresAt?}` returns 201 `{id, token, url, role}`                        |
+| `GET /canvases/:id/share-links`            | yes  | OWNER          | returns `{links}`                                                                |
+| `DELETE /canvases/:id/share-links/:linkId` | yes  | OWNER          | returns 204 (revokes link)                                                       |
+| `POST /share/:token/join`                  | yes  | -              | returns `{canvasId, role}`. Creates membership, or upgrades it, never downgrades |
+| `GET /ai/usage`                            | yes  | -              | returns `{used, limit, resetsAt}`                                                |
+| `POST /canvases/:id/ai/generate`           | yes  | EDITOR         | `{prompt}` (1 to 500 chars) returns `{elements, usage}`                          |
 
 An unauthenticated call to `/share/:token/join` returns 401, and the frontend sends the user to sign in and back to `/join/:token`.
 
@@ -246,17 +270,17 @@ An unauthenticated call to `/share/:token/join` returns 401, and the frontend se
 
 All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`.
 
-| Code | Status | When |
-| --- | --- | --- |
-| `VALIDATION_ERROR` | 400 | Body or params fail the schema |
-| `UNAUTHENTICATED` | 401 | Missing or invalid cookie or ticket |
-| `FORBIDDEN` | 403 | Role too low (for example a viewer editing) |
-| `NOT_FOUND` | 404 | Missing resource, or the user is not a member |
-| `EMAIL_TAKEN` | 409 | Sign-up with an existing email |
-| `INVALID_LINK` | 410 | Share link revoked or expired |
-| `DAILY_LIMIT_REACHED` | 429 | 15 AI prompts used today. Message: "You have reached your daily limit." |
-| `RATE_LIMITED` | 429 | IP rate limit hit |
-| `AI_FAILED` | 502 | Gemini failed or returned invalid output twice |
+| Code                  | Status | When                                                                    |
+| --------------------- | ------ | ----------------------------------------------------------------------- |
+| `VALIDATION_ERROR`    | 400    | Body or params fail the schema                                          |
+| `UNAUTHENTICATED`     | 401    | Missing or invalid cookie or ticket                                     |
+| `FORBIDDEN`           | 403    | Role too low (for example a viewer editing)                             |
+| `NOT_FOUND`           | 404    | Missing resource, or the user is not a member                           |
+| `EMAIL_TAKEN`         | 409    | Sign-up with an existing email                                          |
+| `INVALID_LINK`        | 410    | Share link revoked or expired                                           |
+| `DAILY_LIMIT_REACHED` | 429    | 15 AI prompts used today. Message: "You have reached your daily limit." |
+| `RATE_LIMITED`        | 429    | IP rate limit hit                                                       |
+| `AI_FAILED`           | 502    | Gemini failed or returned invalid output twice                          |
 
 ### 5.5 AI generation flow
 
@@ -292,25 +316,25 @@ Every message is JSON `{ "type": string, "payload": object }`, validated with a 
 
 ### 6.3 Client to server
 
-| Type | Payload | Rule |
-| --- | --- | --- |
-| `join_room` | `{canvasId}` | Must be a member. One room per connection |
-| `leave_room` | `{}` | Leaves the room |
-| `elements_update` | `{elements: CanvasElement[]}` | EDITOR or OWNER only. Max 200 elements per message |
-| `cursor_move` | `{x, y}` | Scene coordinates. Allowed for viewers. Client throttles to about 20 per second |
+| Type              | Payload                       | Rule                                                                            |
+| ----------------- | ----------------------------- | ------------------------------------------------------------------------------- |
+| `join_room`       | `{canvasId}`                  | Must be a member. One room per connection                                       |
+| `leave_room`      | `{}`                          | Leaves the room                                                                 |
+| `elements_update` | `{elements: CanvasElement[]}` | EDITOR or OWNER only. Max 200 elements per message                              |
+| `cursor_move`     | `{x, y}`                      | Scene coordinates. Allowed for viewers. Client throttles to about 20 per second |
 
 ### 6.4 Server to client
 
-| Type | Payload | When |
-| --- | --- | --- |
-| `room_state` | `{canvasId, role, elements, users}` | Reply to `join_room` (full scene) |
-| `elements_update` | `{from, elements}` | Other users' accepted changes. `from` is a user id, or `server` when it corrects a stale sender |
-| `cursor_update` | `{userId, x, y}` | Another user's pointer |
-| `user_joined` | `{userId, name, color}` | Presence |
-| `user_left` | `{userId}` | Presence |
-| `saved` | `{at}` | After each successful save to the database. Drives the "All changes saved" label |
-| `role_changed` | `{role}` | Owner changed this user's role |
-| `error` | `{code, message}` | Validation, permission or limit problems |
+| Type              | Payload                             | When                                                                                            |
+| ----------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `room_state`      | `{canvasId, role, elements, users}` | Reply to `join_room` (full scene)                                                               |
+| `elements_update` | `{from, elements}`                  | Other users' accepted changes. `from` is a user id, or `server` when it corrects a stale sender |
+| `cursor_update`   | `{userId, x, y}`                    | Another user's pointer                                                                          |
+| `user_joined`     | `{userId, name, color}`             | Presence                                                                                        |
+| `user_left`       | `{userId}`                          | Presence                                                                                        |
+| `saved`           | `{at}`                              | After each successful save to the database. Drives the "All changes saved" label                |
+| `role_changed`    | `{role}`                            | Owner changed this user's role                                                                  |
+| `error`           | `{code, message}`                   | Validation, permission or limit problems                                                        |
 
 **Examples**
 
@@ -331,7 +355,7 @@ Every message is JSON `{ "type": string, "payload": object }`, validated with a 
 ```ts
 interface Room {
   canvasId: string;
-  elements: Map<string, CanvasElement>;   // live scene
+  elements: Map<string, CanvasElement>; // live scene
   clients: Map<WebSocket, { userId: string; name: string; color: string; role: Role }>;
   dirty: boolean;
   flushTimer?: NodeJS.Timeout;
@@ -356,11 +380,18 @@ for (const incoming of msg.payload.elements) {
     room.elements.set(incoming.id, incoming);
     accepted.push(incoming);
   } else {
-    rejected.push(local!);            // sender is stale
+    rejected.push(local!); // sender is stale
   }
 }
-if (accepted.length) { broadcastExcept(sender, { type: 'elements_update', payload: { from: userId, elements: accepted } }); markDirty(room); }
-if (rejected.length) send(sender, { type: 'elements_update', payload: { from: 'server', elements: rejected } });
+if (accepted.length) {
+  broadcastExcept(sender, {
+    type: "elements_update",
+    payload: { from: userId, elements: accepted },
+  });
+  markDirty(room);
+}
+if (rejected.length)
+  send(sender, { type: "elements_update", payload: { from: "server", elements: rejected } });
 ```
 
 Sender permission is checked first: a `VIEWER` gets `error FORBIDDEN` and the message is dropped. The sender never receives an echo of accepted changes.
@@ -375,10 +406,10 @@ Sender permission is checked first: a `VIEWER` gets `error FORBIDDEN` and the me
 
 A small HTTP listener on `WS_INTERNAL_PORT`, protected by the header `x-internal-secret`.
 
-| Endpoint | Body | Effect |
-| --- | --- | --- |
+| Endpoint                         | Body                                  | Effect                                                                           |
+| -------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------- |
 | `POST /internal/members-changed` | `{canvasId, userId, role?, removed?}` | Role change sends `role_changed`. Removal sends `error`, then closes with `4403` |
-| `POST /internal/canvas-deleted` | `{canvasId}` | Closes all clients with `4404` and drops the room without saving |
+| `POST /internal/canvas-deleted`  | `{canvasId}`                          | Closes all clients with `4404` and drops the room without saving                 |
 
 The HTTP server calls these after its database change commits. Failures are logged but do not fail the request, because the WS server re-checks membership on every join. Replace with Redis pub/sub when scaling out.
 
@@ -386,14 +417,14 @@ The HTTP server calls these after its database change commits. Failures are logg
 
 ### 7.1 Routes
 
-| Route | Purpose | Access |
-| --- | --- | --- |
-| `/` | Landing page with "Start drawing" | Public |
-| `/draw` | Guest canvas (local only, no AI) | Public |
-| `/signin`, `/signup` | Auth screens | Public |
-| `/dashboard` | List, create, rename and delete canvases | Signed in |
-| `/canvas/[id]` | Collaborative editor with AI panel | Signed in |
-| `/join/[token]` | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
+| Route                | Purpose                                                       | Access    |
+| -------------------- | ------------------------------------------------------------- | --------- |
+| `/`                  | Landing page with "Start drawing"                             | Public    |
+| `/draw`              | Guest canvas (local only, no AI)                              | Public    |
+| `/signin`, `/signup` | Auth screens                                                  | Public    |
+| `/dashboard`         | List, create, rename and delete canvases                      | Signed in |
+| `/canvas/[id]`       | Collaborative editor with AI panel                            | Signed in |
+| `/join/[token]`      | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
 
 Next.js `middleware.ts` checks for the `token` cookie on protected routes and redirects to `/signin?next=...`. The server still enforces everything; the middleware is only for UX.
 
@@ -413,11 +444,11 @@ Konva needs the browser canvas, so the editor component is loaded with `dynamic(
 
 ### 8.2 Layers
 
-| Layer | Contains | Notes |
-| --- | --- | --- |
-| Scene layer | All committed elements | Each element is a memoized React component keyed by id. Re-renders only if its `version` changed |
-| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer |
-| Overlay layer | Remote cursors, snap guides | `listening={false}` so it never steals events |
+| Layer             | Contains                                                | Notes                                                                                            |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Scene layer       | All committed elements                                  | Each element is a memoized React component keyed by id. Re-renders only if its `version` changed |
+| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer                                   |
+| Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events                                                    |
 
 The dot grid is a CSS background on the container (scaled with zoom), not Konva nodes.
 
@@ -432,16 +463,16 @@ The dot grid is a CSS background on the container (scaled with zoom), not Konva 
 
 Each element is a `Konva.Group` placed at the box center with `offsetX = width/2`, `offsetY = height/2` and `rotation = angle`, so rotation works around the center.
 
-| Element | Konva nodes inside the group |
-| --- | --- |
-| rectangle | `Rect` (cornerRadius from `roundness`) plus optional `Text` |
-| ellipse | `Ellipse` (radii from width and height) plus optional `Text` |
-| diamond | closed `Line` through the 4 edge midpoints plus optional `Text` |
-| line | `Line` from `points` |
-| arrow | `Arrow` or `Line` plus arrowhead shapes, optional label `Text` at the midpoint |
-| freedraw | `Line` from `points` with `tension: 0.4` |
-| text | `Text` with `wrap: 'none'` |
-| image | `Image` from `src` (decoded once and cached) |
+| Element   | Konva nodes inside the group                                                   |
+| --------- | ------------------------------------------------------------------------------ |
+| rectangle | `Rect` (cornerRadius from `roundness`) plus optional `Text`                    |
+| ellipse   | `Ellipse` (radii from width and height) plus optional `Text`                   |
+| diamond   | closed `Line` through the 4 edge midpoints plus optional `Text`                |
+| line      | `Line` from `points`                                                           |
+| arrow     | `Arrow` or `Line` plus arrowhead shapes, optional label `Text` at the midpoint |
+| freedraw  | `Line` from `points` with `tension: 0.4`                                       |
+| text      | `Text` with `wrap: 'none'`                                                     |
+| image     | `Image` from `src` (decoded once and cached)                                   |
 
 Style fields map directly: `stroke`, `fill`, `strokeWidth`, `dash` (dashed `[8, 6]`, dotted `[2, 6]`), `opacity / 100`. Lines and arrows get `hitStrokeWidth: 12` so they are easy to click.
 
@@ -491,60 +522,60 @@ All export runs on the client, so no export endpoints exist.
 
 **SVG (own serializer).** A pure function `elementsToSvg(elements, { padding, background, scale }): string` in `common`. It uses the same geometry helpers as the Konva renderer (`getElementBounds`, `getArrowheadPoints`, `getDiamondPoints`) so both outputs match.
 
-| Element | SVG output |
-| --- | --- |
-| rectangle | `<rect>` with `rx` from `roundness` |
-| ellipse | `<ellipse>` |
-| diamond | `<polygon>` with 4 points |
-| line, freedraw | `<polyline>` or smoothed `<path>` |
-| arrow | `<path>` for the line plus explicit arrowhead `<path>`/`<polygon>` (no `<marker>`, so output matches Konva) |
-| text | `<text>` with one `<tspan>` per line, fixed line height, XML-escaped |
-| image | `<image>` with the data URI |
+| Element        | SVG output                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| rectangle      | `<rect>` with `rx` from `roundness`                                                                         |
+| ellipse        | `<ellipse>`                                                                                                 |
+| diamond        | `<polygon>` with 4 points                                                                                   |
+| line, freedraw | `<polyline>` or smoothed `<path>`                                                                           |
+| arrow          | `<path>` for the line plus explicit arrowhead `<path>`/`<polygon>` (no `<marker>`, so output matches Konva) |
+| text           | `<text>` with one `<tspan>` per line, fixed line height, XML-escaped                                        |
+| image          | `<image>` with the data URI                                                                                 |
 
 Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray` for dashed and dotted, `viewBox` from the combined bounds plus padding, and a background `<rect>` when requested. Fonts use a fallback stack and are not embedded in v1. Tombstones (`isDeleted`) are skipped.
 
 ## 10. Security and Limits
 
-| Area | Rule |
-| --- | --- |
-| CORS | HTTP server allows only `WEB_ORIGIN`, with credentials |
-| CSRF | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests |
+| Area               | Rule                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| CORS               | HTTP server allows only `WEB_ORIGIN`, with credentials                                                          |
+| CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests              |
 | Cross-site hosting | If web and API end up on different sites, cookie needs `SameSite=None; Secure`. Revisit when hosting is decided |
-| Authorization | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection |
-| Input | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas |
-| Rate limits | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7) |
-| Logging | `pino`. Never log passwords, tokens or prompt text |
-| Secrets | Only in environment variables, never in the repo |
+| Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection             |
+| Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas        |
+| Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                |
+| Logging            | `pino`. Never log passwords, tokens or prompt text                                                              |
+| Secrets            | Only in environment variables, never in the repo                                                                |
 
 ## 11. Environment Variables
 
-| Variable | Used by | Purpose |
-| --- | --- | --- |
-| `HTTP_PORT` | http | Port for the HTTP server (default `4000`) |
-| `WS_PORT` | ws | Port for the public WebSocket server (default `8080`) |
-| `DATABASE_URL` | http, ws | PostgreSQL connection |
-| `JWT_SECRET` | http, ws | Sign and verify session and ticket JWTs |
-| `WEB_ORIGIN` | http, ws | Allowed origin and share link base |
-| `INTERNAL_SECRET` | http, ws | Protects internal endpoints |
-| `WS_INTERNAL_URL` | http | Where the HTTP server calls the WS internal endpoint |
-| `WS_INTERNAL_PORT` | ws | Port for the internal listener |
-| `GEMINI_API_KEY` | http | Free-tier Gemini key |
-| `GEMINI_MODEL` | http | `gemini-3.8-flash` |
-| `AI_DAILY_LIMIT` | http | `15` |
-| `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web | Server addresses |
+| Variable                                    | Used by  | Purpose                                               |
+| ------------------------------------------- | -------- | ----------------------------------------------------- |
+| `HTTP_PORT`                                 | http     | Port for the HTTP server (default `4000`)             |
+| `WS_PORT`                                   | ws       | Port for the public WebSocket server (default `8080`) |
+| `DATABASE_URL`                              | http, ws | PostgreSQL connection                                 |
+| `JWT_SECRET`                                | http, ws | Sign and verify session and ticket JWTs               |
+| `WEB_ORIGIN`                                | http, ws | Allowed origin and share link base                    |
+| `INTERNAL_SECRET`                           | http, ws | Protects internal endpoints                           |
+| `WS_INTERNAL_URL`                           | http     | Where the HTTP server calls the WS internal endpoint  |
+| `WS_INTERNAL_PORT`                          | ws       | Port for the internal listener                        |
+| `GEMINI_API_KEY`                            | http     | Free-tier Gemini key                                  |
+| `GEMINI_MODEL`                              | http     | `gemini-3.8-flash`                                    |
+| `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
+| `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
 
 ## 12. Testing Plan (unit tests with Vitest)
 
-| Area | What is tested |
-| --- | --- |
-| `common` schemas | Valid and invalid elements, DiagramSpec, WS messages, API bodies |
-| Merge rule | Higher version wins, nonce tie-break, tombstones, order independence (same result in any order) |
-| AI conversion | DiagramSpec to elements, no overlapping nodes after layout, arrows bound to the right nodes |
-| SVG serializer | One snapshot per element type, rotation, dashed style, text escaping, bounds and padding |
-| Geometry helpers | Rotated bounding boxes, nearest outline point, arrow endpoint recompute |
-| Permissions | `requireRole` ordering, WS role checks for viewers |
-| Daily limit | Reserve, refund on failure, reset on a new UTC day |
-| History | Undo creates new versions and does not touch other users' changes |
+| Area             | What is tested                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `common` schemas | Valid and invalid elements, DiagramSpec, WS messages, API bodies                                |
+| Merge rule       | Higher version wins, nonce tie-break, tombstones, order independence (same result in any order) |
+| AI conversion    | DiagramSpec to elements, no overlapping nodes after layout, arrows bound to the right nodes     |
+| SVG serializer   | One snapshot per element type, rotation, dashed style, text escaping, bounds and padding        |
+| Geometry helpers | Rotated bounding boxes, nearest outline point, arrow endpoint recompute                         |
+| Permissions      | `requireRole` ordering, WS role checks for viewers                                              |
+| Daily limit      | Reserve, refund on failure, reset on a new UTC day                                              |
+| History          | Undo creates new versions and does not touch other users' changes                               |
 
 Canvas rendering and real-time sync are checked by hand with two browser windows before each release.
 

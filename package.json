@@ -7,12 +7,29 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\""
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "turbo run db:generate",
+    "db:migrate": "pnpm --filter @repo/db db:migrate",
+    "db:studio": "pnpm --filter @repo/db db:studio",
+    "prepare": "husky"
   },
   "devDependencies": {
+    "@repo/config": "workspace:*",
+    "eslint": "10.9.1",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
     "prettier": "3.9.6",
     "turbo": "2.11.7",
     "typescript": "7.0.2"
+  },
+  "prettier": "@repo/config/prettier",
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "eslint --fix --max-warnings 0 --no-warn-ignored",
+      "prettier --write"
+    ],
+    "*.{json,md,css,yaml,yml}": "prettier --write"
   },
   "packageManager": "pnpm@11.25.0",
   "engines": {

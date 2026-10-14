@@ -21,12 +21,12 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
 2. **Environment variables**
 
    ```sh
-   cp .env.example .env
+   cp packages/db/.env.example packages/db/.env
    ```
 
-   Not available yet: `.env.example` comes in task 0.7. Until then the servers need no
-   variables and use the default ports (`HTTP_PORT=4000`, `WS_PORT=8080`). The full list
-   is in `docs/LLD.md` section 11.
+   This sets `DATABASE_URL` for the database below. The servers need no other variables
+   yet and use the default ports (`HTTP_PORT=4000`, `WS_PORT=8080`). A root `.env.example`
+   comes in task 0.7. The full list is in `docs/LLD.md` section 11.
 
 3. **Start PostgreSQL**
 
@@ -34,7 +34,8 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
    docker compose up -d
    ```
 
-   Not available yet: `docker-compose.yml` comes in task 0.5.
+   PostgreSQL 18 on host port 5434 (5432 is often taken by a local install), with data in a
+   named volume.
 
 4. **Run database migrations**
 
@@ -42,7 +43,7 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
    pnpm db:migrate
    ```
 
-   Not available yet: Prisma and the `db:*` scripts come in task 0.5.
+   Uses Prisma 7. `pnpm db:studio` opens Prisma Studio to browse the data.
 
 5. **Start all apps**
 
@@ -50,11 +51,11 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
    pnpm dev
    ```
 
-   | App | URL |
-   | --- | --- |
-   | web | http://localhost:3000 |
+   | App         | URL                                 |
+   | ----------- | ----------------------------------- |
+   | web         | http://localhost:3000               |
    | http-server | http://localhost:4000/api/v1/health |
-   | ws-server | ws://localhost:8080/ws |
+   | ws-server   | ws://localhost:8080/ws              |
 
 ## Other commands
 
