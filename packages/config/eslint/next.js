@@ -65,6 +65,21 @@ export const nextJsConfig = [
     },
   },
   {
+    // lib/env-mode.ts may read process.env.NODE_ENV (inlined by Next.js), and nothing else.
+    files: ["lib/env-mode.ts"],
+    rules: {
+      "no-restricted-properties": "off",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']",
+          message: "lib/env-mode.ts may only read process.env.NODE_ENV.",
+        },
+      ],
+    },
+  },
+  {
     files: ["next.config.js"],
     rules: {
       "no-restricted-syntax": "off",

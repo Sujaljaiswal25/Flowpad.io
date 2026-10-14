@@ -1,0 +1,36 @@
+/* TODO(task 1.13): remove with DevTools.tsx. */
+.tools {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px dashed #f08c00;
+  border-radius: 8px;
+  background: #fff9db;
+  font:
+    500 13px/1 system-ui,
+    sans-serif;
+}
+
+.badge {
+  padding: 0 4px;
+  color: #e67700;
+  font-weight: 700;
+}
+
+.button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #ffd43b;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1e1e1e;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: #fff3bf;
+}

@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createEditorStore } from "../../lib/store/editor-store";
+import { IS_DEV } from "../../lib/env-mode";
 import { EditorStoreProvider } from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
 import { Canvas } from "./Canvas";
+import { DevTools } from "./DevTools";
 import styles from "./Editor.module.css";
 import { useContainerSize } from "./use-container-size";
 import { ZoomControls } from "./ZoomControls";
@@ -35,6 +37,7 @@ export function Editor() {
       <div className={styles.root}>
         <Canvas containerRef={containerRef} size={size} />
         <ZoomControls size={size} />
+        {IS_DEV && <DevTools />}
       </div>
     </EditorStoreProvider>
   );

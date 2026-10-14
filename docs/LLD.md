@@ -86,6 +86,7 @@ interface CanvasElement {
 **Rules**
 
 - `x, y` is the top-left of the unrotated box. Rotation is around the center.
+- Stored `width` and `height` are always non-negative. Tools normalize the box when drawing (task 1.4); for lines and arrows, `points` are relative to `x, y` and the box is their bounding box.
 - Text inside a shape is a field on the shape (`text`), not a separate element. Arrow labels are drawn at the arrow midpoint. This avoids container binding (PRD ED-14).
 - Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt = Date.now()`.
 - Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
@@ -478,11 +479,11 @@ Konva needs the browser canvas, so the editor component is loaded with `dynamic(
 
 ### 8.2 Layers
 
-| Layer             | Contains                                                | Notes                                                                                            |
-| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Scene layer       | All committed elements                                  | Each element is a memoized React component keyed by id. Re-renders only if its `version` changed |
-| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer                                   |
-| Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events                                                    |
+| Layer             | Contains                                                | Notes                                                                                                                    |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Scene layer       | All committed elements                                  | Each element is a memoized React component keyed by id. Re-renders only if its `id`, `version` or `versionNonce` changed |
+| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer                                                           |
+| Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events                                                                            |
 
 The dot grid is a CSS background on the container (scaled with zoom), not Konva nodes.
 
@@ -514,6 +515,16 @@ Each element is a `Konva.Group` placed at the box center with `offsetX = width/2
 | image     | `Image` from `src` (decoded once and cached)                                   |
 
 Style fields map directly: `stroke`, `fill`, `strokeWidth`, `dash` (dashed `[8, 6]`, dotted `[2, 6]`), `opacity / 100`. Lines and arrows get `hitStrokeWidth: 12` so they are easy to click.
+
+Rendering details:
+
+- Rotation: `angle` (radians) times `180 / π` for Konva's degrees. Opacity is set on the Group so text fades with its shape. Locked elements get `listening={false}`.
+- `fillColor: "transparent"` draws no fill, so only the outline is hit (selection may revisit this).
+- `cornerRadius` is `roundness`; Konva clamps it to half the shorter side.
+- Text uses `strokeColor`, `fontSize` (default 20), `fontFamily` (default from the editor style) and a fixed line height of 1.25. Text inside a shape is centered (horizontally and vertically) and word-wrapped inside `getContainerTextBox`: the rectangle minus 8 px padding, or the inscribed rectangle of an ellipse (`w·√½`) or diamond (`w/2`). Text elements use `wrap: 'none'` and `textAlign` (default left).
+- Arrows are a `Line` plus arrowhead `Line`s from `getArrowheadPoints` (not `Konva.Arrow`, which only draws filled triangles): `"arrow"` is an open chevron, `"triangle"` a closed head filled with the stroke color; size `max(10, 4·strokeWidth)`, ±30°. A missing `startArrowhead` or `endArrowhead` means **no head**; tools set them explicitly (the arrow tool sets `endArrowhead: "arrow"`).
+- The arrow label sits at `getPolylineMidpoint` (halfway along the length) over a rectangle in the canvas background color (`CANVAS_BACKGROUND`), so it cuts the line.
+- The scene layer draws elements sorted by `zIndex` (then `id`), skipping tombstones. `freedraw` and `image` are rendered in later tasks.
 
 ### 8.5 Tools and interaction
 
@@ -563,7 +574,7 @@ All export runs on the client, so no export endpoints exist.
 
 | Element        | SVG output                                                                                                  |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
-| rectangle      | `<rect>` with `rx` from `roundness`                                                                         |
+| rectangle      | `<rect>` with `rx` from `roundness`, clamped to half the shorter side (as Konva does)                       |
 | ellipse        | `<ellipse>`                                                                                                 |
 | diamond        | `<polygon>` with 4 points                                                                                   |
 | line, freedraw | `<polyline>` or smoothed `<path>`                                                                           |

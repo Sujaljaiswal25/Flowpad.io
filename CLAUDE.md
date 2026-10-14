@@ -38,16 +38,24 @@ apps/
     app/                  routes: / and /draw (page.tsx, layout.tsx)
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
-                          use-wheel, use-pan, use-shortcuts
-    lib/canvas/           pure input helpers: wheel.ts, grid.ts, shortcuts.ts, pointer.ts
-    lib/config.ts         NEXT_PUBLIC_* env (only env reader in web)
+                          use-wheel, use-pan, use-shortcuts; SceneLayer; DevTools (IS_DEV only,
+                          remove in task 1.13)
+    components/editor/elements/  ElementNode (memo, Group per element), shapes.tsx (one
+                          renderer per type), ShapeText, ArrowLabel
+    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts, pointer.ts,
+                          element-props.ts (element -> Konva props, z-order, memo compare)
+    lib/config.ts         NEXT_PUBLIC_* env
+    lib/env-mode.ts       IS_DEV (NODE_ENV only)
+    lib/theme.ts          theme colors (CANVAS_BACKGROUND)
     lib/store/            editor-store.ts (Zustand + commit), editor-store-context.tsx, tools.ts (TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), viewport.ts (screenToScene,
+                          nextZIndex), merge.ts (shouldAccept, mergeElements), geometry.ts (getElementCenter,
+                          getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
+                          getArrowheadPoints), viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
@@ -117,7 +125,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
-- Memoize each element component by `id` and `version`. Render only elements inside the viewport (culling).
+- Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).
+- Theme colors used from code live in `apps/web/lib/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.
 - Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
 - Target: 60 fps with 1,000 elements.
 - PNG export uses an off-screen Konva stage. SVG export uses our own serializer in `packages/common`, with shared geometry helpers so it matches the canvas.
@@ -126,7 +135,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 - Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
 - Small files and small functions. Pure logic goes in `packages/common` with tests.
-- Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
+- Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`), and `apps/web/lib/env-mode.ts` (only `process.env.NODE_ENV`, exported as `IS_DEV` for development-only UI). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
 - No secrets in the repo. Keep `.env.example` up to date.
 - Logging with `pino`. Never log passwords, tokens or prompt text.
 

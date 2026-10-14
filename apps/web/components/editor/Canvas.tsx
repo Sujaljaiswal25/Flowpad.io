@@ -4,7 +4,9 @@ import { Layer, Stage } from "react-konva";
 import type { RefObject } from "react";
 import { gridBackground } from "../../lib/canvas/grid";
 import { useEditorStore } from "../../lib/store/editor-store-context";
+import { CANVAS_BACKGROUND } from "../../lib/theme";
 import styles from "./Canvas.module.css";
+import { SceneLayer } from "./SceneLayer";
 import type { Size } from "./use-container-size";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
@@ -33,7 +35,7 @@ export function Canvas({
     <div
       ref={containerRef}
       className={styles.container}
-      style={{ ...gridBackground(viewport), cursor }}
+      style={{ ...gridBackground(viewport), backgroundColor: CANVAS_BACKGROUND, cursor }}
       role="application"
       aria-label="Drawing canvas"
     >
@@ -46,7 +48,7 @@ export function Canvas({
           scaleX={viewport.scale}
           scaleY={viewport.scale}
         >
-          <Layer name="scene" />
+          <SceneLayer />
           <Layer name="interaction" />
           <Layer name="overlay" listening={false} />
         </Stage>

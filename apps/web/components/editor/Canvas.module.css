@@ -3,7 +3,6 @@
   inset: 0;
   overflow: hidden;
   touch-action: none;
-  background-color: #ffffff;
   /* One dot at the top-left of each tile, so tile origins line up with scene grid points. */
   background-image: radial-gradient(circle at 1px 1px, #d0d4dc 1px, transparent 0);
 }
