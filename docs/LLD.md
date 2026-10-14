@@ -90,6 +90,7 @@ interface CanvasElement {
 - Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt = Date.now()`.
 - Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
 - New elements get `zIndex = max + 1`. Reordering sets a value between two neighbours, so only one element changes.
+- Helpers in `common` (`element-factory.ts`): `createElement(input, existing?)` fills defaults (id from `nanoid`, stroke `#1e1e1e`, fill `transparent`, `strokeWidth` 2, `strokeStyle` solid, `opacity` 100, `angle` 0, `roundness` null, `groupIds` [], `locked` false, `isDeleted` false, `version` 1, random `versionNonce`, `updatedAt` now, `zIndex = nextZIndex(existing)`). `bumpElement(el)` returns a copy with `version + 1`, a new nonce (always different from the old one) and `updatedAt = Date.now()`. `nextZIndex(elements)` is max + 1 (1 when empty), counting tombstones because undo can restore them.
 
 **Schema** (`canvasElementSchema` in `common`, a zod discriminated union on `type`). Every type has the shared fields above; the optional fields allowed per type are:
 
@@ -460,8 +461,11 @@ Next.js `middleware.ts` checks for the `token` cookie on protected routes and re
 
 ### 7.2 Client state and sync
 
-- **Zustand store** holds: `elements` (Map by id), `selectedIds`, `tool`, `viewport {x, y, scale}`, `draft` (element being drawn), `activeIds` (elements being dragged or edited locally), history stacks, and presence.
+- **Zustand store** holds: `elements` (Map by id), `selectedIds`, `tool`, `viewport {x, y, scale}`, `draft` (element being drawn), `activeIds` (elements being dragged or edited locally), `currentStyle` (style for newly drawn elements), history stacks, and presence. Tool names come from one constant, `TOOLS`.
+- **`commit(changed)`** bumps every element that is already in the store relative to the **stored** version (a stale input copy cannot lower it), stores new elements as created (`version: 1`), writes a new `Map` to the store, then calls `adapter.sendElements` with the stored versions. Deleted elements stay in the Map as tombstones.
 - A **SyncAdapter** interface hides where changes go: `LocalAdapter` (guest: autosave to `localStorage`, no network) and `WsAdapter` (signed in: sends `elements_update` and `cursor_move`, applies remote messages, exposes a status of `connecting`, `saving`, `saved` or `offline`).
+- Interface: `load(): Promise<CanvasElement[]>`, `sendElements(elements)`, `status`, `subscribeStatus(listener)`, `dispose()` (flushes pending work).
+- **LocalAdapter** stores `{ version: 1, elements }` under `excalclone:guest-scene`. Load validates each element with `canvasElementSchema` and ignores invalid data. Autosave is debounced by 500 ms and also runs at once on `visibilitychange` (hidden), `pagehide` and `dispose()`. Tombstones are not saved locally, since a guest scene never syncs. If storage cannot be written, the status is `offline`.
 - The editor never talks to the WebSocket directly. It calls `commit(changedElements)`, which updates the store, pushes history, and hands the changes to the adapter.
 
 ## 8. Konva Rendering Approach
@@ -470,7 +474,7 @@ Next.js `middleware.ts` checks for the `token` cookie on protected routes and re
 
 Element data is the single source of truth. Konva nodes are derived from it and never hold state of their own. This keeps sync, export, history and AI generation independent of Konva.
 
-Konva needs the browser canvas, so the editor component is loaded with `dynamic(() => import('./Editor'), { ssr: false })`, and `next.config.js` sets `resolve.alias.canvas = false` to stop Konva's Node build from being bundled.
+Konva needs the browser canvas, so the editor component is loaded with `dynamic(() => import('./Editor'), { ssr: false })`, from a small Client Component (`EditorLoader`), because `ssr: false` only works in Client Components. Konva's Node build (the `canvas` package) must not be bundled. Next 16 builds with Turbopack, where a `webpack` `resolve.alias` makes `next build` fail, so `next.config.js` uses `turbopack.resolveAlias` to map `canvas` to an empty module for the browser (added with Konva in task 1.2).
 
 ### 8.2 Layers
 

@@ -23,6 +23,34 @@ If code and docs disagree, stop and ask. If a decision changes, update the doc a
 - Tests: Vitest (unit tests only). Lint: ESLint + Prettier.
 - AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.8-flash`).
 
+## Folder layout
+
+Tests sit next to the code as `*.test.ts`.
+
+```
+.env.example              every env variable (copy to .env at the root)
+docker-compose.yml        PostgreSQL 18 on host port 5434
+turbo.json                tasks: db:generate, build, typecheck, lint, test, dev
+.github/workflows/ci.yml  install, typecheck, lint, test
+.husky/pre-commit         lint-staged
+apps/
+  web/                    Next.js App Router
+    app/                  routes: / and /draw (page.tsx, layout.tsx)
+    components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only)
+    lib/config.ts         NEXT_PUBLIC_* env (only env reader in web)
+    lib/store/            editor-store.ts (Zustand + commit), editor-store-context.tsx, tools.ts (TOOLS)
+    lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
+  http-server/src/        index.ts, app.ts (Express), config.ts (env)
+  ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
+packages/
+  common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
+                          nextZIndex), merge.ts (shouldAccept, mergeElements), diagram-spec.ts, env.ts
+  db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
+                          src/client.ts (getPrisma), src/generated/ (gitignored)
+  config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
+docs/                     PRD.md, LLD.md, PLAN.md
+```
+
 ## Commands
 
 ```
@@ -61,7 +89,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 - Element data is the single source of truth. Konva nodes are derived from it and never hold state.
 - All element changes go through `commit(changedElements)` in the web store. It updates the store, pushes history, then hands changes to the `SyncAdapter` (`LocalAdapter` for guests, `WsAdapter` for signed-in users). The editor never talks to the WebSocket directly.
-- Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt`.
+- Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt` (`bumpElement` in `common`). `commit` bumps relative to the **stored** version, never the version on the input copy. New elements (not yet in the store) are committed as created by `createElement`, at `version: 1`.
 - Deletes are tombstones (`isDeleted: true`) for sync. Do not remove elements from arrays on delete.
 - Merge rule is `shouldAccept` in `packages/common` and is used by both client and server. Do not re-implement it.
 - Undo and redo create **new versions** (never rewind versions) so they sync normally.
@@ -80,7 +108,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Konva and frontend rules
 
-- Load the editor with `dynamic(..., { ssr: false })`. Set `resolve.alias.canvas = false` in the Next config.
+- Load the editor with `dynamic(..., { ssr: false })` from a Client Component (`EditorLoader`). Stop Konva's Node `canvas` dependency from being bundled. Next 16 builds with Turbopack, where a `webpack` `resolve.alias` makes `next build` fail, so use `turbopack.resolveAlias` with an empty module for the browser. This is added together with Konva in task 1.2.
+- Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component by `id` and `version`. Render only elements inside the viewport (culling).
 - Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
