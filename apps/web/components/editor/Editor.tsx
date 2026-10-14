@@ -1,18 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createEditorStore } from "../../lib/store/editor-store";
 import { EditorStoreProvider } from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
+import { Canvas } from "./Canvas";
 import styles from "./Editor.module.css";
+import { useContainerSize } from "./use-container-size";
+import { ZoomControls } from "./ZoomControls";
 
 // Client-only (loaded with ssr: false). Guest mode for now: the scene comes from and is
-// autosaved to localStorage. Konva rendering comes in task 1.2.
+// autosaved to localStorage.
 export function Editor() {
   const [{ adapter, store }] = useState(() => {
     const adapter = new LocalAdapter();
     return { adapter, store: createEditorStore(adapter) };
   });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const size = useContainerSize(containerRef);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +32,10 @@ export function Editor() {
 
   return (
     <EditorStoreProvider store={store}>
-      <main className={styles.canvas} aria-label="Drawing canvas" />
+      <div className={styles.root}>
+        <Canvas containerRef={containerRef} size={size} />
+        <ZoomControls size={size} />
+      </div>
     </EditorStoreProvider>
   );
 }

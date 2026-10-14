@@ -36,7 +36,10 @@ turbo.json                tasks: db:generate, build, typecheck, lint, test, dev
 apps/
   web/                    Next.js App Router
     app/                  routes: / and /draw (page.tsx, layout.tsx)
-    components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only)
+    components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
+                          (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
+                          use-wheel, use-pan, use-shortcuts
+    lib/canvas/           pure input helpers: wheel.ts, grid.ts, shortcuts.ts, pointer.ts
     lib/config.ts         NEXT_PUBLIC_* env (only env reader in web)
     lib/store/            editor-store.ts (Zustand + commit), editor-store-context.tsx, tools.ts (TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
@@ -44,7 +47,8 @@ apps/
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), diagram-spec.ts, env.ts
+                          nextZIndex), merge.ts (shouldAccept, mergeElements), viewport.ts (screenToScene,
+                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -108,7 +112,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Konva and frontend rules
 
-- Load the editor with `dynamic(..., { ssr: false })` from a Client Component (`EditorLoader`). Stop Konva's Node `canvas` dependency from being bundled. Next 16 builds with Turbopack, where a `webpack` `resolve.alias` makes `next build` fail, so use `turbopack.resolveAlias` with an empty module for the browser. This is added together with Konva in task 1.2.
+- Load the editor with `dynamic(..., { ssr: false })` from a Client Component (`EditorLoader`). No `canvas` alias is needed: with Konva 10, `canvas` is an optional peer and the Node backends are separate entry points (`konva/canvas-backend`, `konva/skia-backend`) that the browser build never imports (verified: `next build` passes and no Node canvas code is bundled). Never add a `webpack` config: Next 16 builds with Turbopack and fails on it; use `turbopack.resolveAlias` if an alias is ever needed.
+- Pointer positions for zoom and pan are **container-relative** (`toContainerPoint(event, container.getBoundingClientRect())`), never page or window coordinates.
+- Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component by `id` and `version`. Render only elements inside the viewport (culling).

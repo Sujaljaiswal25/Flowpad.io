@@ -1,5 +1,5 @@
 import { bumpElement } from "@repo/common";
-import type { CanvasElement } from "@repo/common";
+import type { CanvasElement, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import type { SyncAdapter } from "../sync/sync-adapter";
 import { DEFAULT_TOOL } from "./tools";
@@ -7,12 +7,6 @@ import type { Tool } from "./tools";
 
 // Editor state (LLD 7.2). Element data is the single source of truth; Konva nodes are
 // derived from it. Every element change goes through commit().
-
-export interface Viewport {
-  x: number;
-  y: number;
-  scale: number;
-}
 
 /** Style applied to newly drawn elements. */
 export interface CurrentStyle {

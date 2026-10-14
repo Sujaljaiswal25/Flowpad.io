@@ -17,9 +17,14 @@ export function EditorStoreProvider({
   return <EditorStoreContext.Provider value={store}>{children}</EditorStoreContext.Provider>;
 }
 
+/** The store itself, for event handlers that need the latest state without re-rendering. */
+export function useEditorStoreApi(): EditorStoreApi {
+  const store = useContext(EditorStoreContext);
+  if (!store) throw new Error("Editor store hooks must be used inside <EditorStoreProvider>");
+  return store;
+}
+
 /** Reads from the editor store. Select the smallest slice you need. */
 export function useEditorStore<T>(selector: (state: EditorStore) => T): T {
-  const store = useContext(EditorStoreContext);
-  if (!store) throw new Error("useEditorStore must be used inside <EditorStoreProvider>");
-  return useStore(store, selector);
+  return useStore(useEditorStoreApi(), selector);
 }

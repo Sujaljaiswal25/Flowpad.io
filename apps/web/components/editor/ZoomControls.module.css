@@ -1,0 +1,43 @@
+.controls {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+  user-select: none;
+}
+
+.button {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: #1e1e1e;
+  font:
+    500 14px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  background: #f1f3f5;
+}
+
+.button:disabled {
+  color: #adb5bd;
+  cursor: default;
+}
+
+.button:focus-visible {
+  outline: 2px solid #4dabf7;
+  outline-offset: -2px;
+}
+
+.label {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,7 +1,5 @@
-.canvas {
+.root {
   position: fixed;
   inset: 0;
-  background: #ffffff;
   overflow: hidden;
-  touch-action: none;
 }

@@ -5,6 +5,9 @@ import nextEnv from "@next/env";
 nextEnv.loadEnvConfig("../../");
 
 /** @type {import('next').NextConfig} */
-const nextConfig = {};
+const nextConfig = {
+  // The dev-only Next.js badge defaults to bottom-left, on top of the zoom controls.
+  devIndicators: { position: "bottom-right" },
+};
 
 export default nextConfig;

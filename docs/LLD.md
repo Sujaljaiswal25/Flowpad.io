@@ -474,7 +474,7 @@ Next.js `middleware.ts` checks for the `token` cookie on protected routes and re
 
 Element data is the single source of truth. Konva nodes are derived from it and never hold state of their own. This keeps sync, export, history and AI generation independent of Konva.
 
-Konva needs the browser canvas, so the editor component is loaded with `dynamic(() => import('./Editor'), { ssr: false })`, from a small Client Component (`EditorLoader`), because `ssr: false` only works in Client Components. Konva's Node build (the `canvas` package) must not be bundled. Next 16 builds with Turbopack, where a `webpack` `resolve.alias` makes `next build` fail, so `next.config.js` uses `turbopack.resolveAlias` to map `canvas` to an empty module for the browser (added with Konva in task 1.2).
+Konva needs the browser canvas, so the editor component is loaded with `dynamic(() => import('./Editor'), { ssr: false })` from a small Client Component (`EditorLoader`), because `ssr: false` only works in Client Components. No `canvas` alias is needed: in Konva 10 (`konva` 10.8.0, `react-konva` 19.2.7) `canvas` is an optional peer and the Node backends are separate entry points that the browser build never imports. Next 16 builds with Turbopack and fails on a `webpack` config, so an alias, if ever needed, goes in `turbopack.resolveAlias`.
 
 ### 8.2 Layers
 
@@ -491,7 +491,12 @@ The dot grid is a CSS background on the container (scaled with zoom), not Konva 
 - The Stage is not draggable. Pan and zoom write `viewport` to the store, and the Stage reads `x`, `y`, `scaleX`, `scaleY` from it.
 - `screenToScene(p) = ((p.x - vp.x) / vp.scale, (p.y - vp.y) / vp.scale)`. All element data and WebSocket cursor positions use scene coordinates.
 - Zoom keeps the point under the pointer fixed: `newX = pointer.x - sceneX * newScale`. Scale is clamped to 0.1 to 10.
-- Pan: Space plus drag, middle mouse, or the hand tool. Wheel zooms with Ctrl or Cmd, otherwise pans.
+- Pan: Space plus drag, middle mouse, or the hand tool (`H`; `V` returns to selection). Wheel zooms with Ctrl or Cmd, otherwise pans (Shift + wheel pans horizontally).
+- All pointer positions used for zoom and pan are **container-relative**: `clientX - rect.left`, `clientY - rect.top` with `rect = container.getBoundingClientRect()`.
+- Ctrl/Cmd + wheel (and trackpad pinch) zooms by `exp(-deltaY * 0.002)` with `deltaY` capped at ±100, about 1.22x per mouse notch. The wheel listener is non-passive so the browser never zooms or scrolls the page.
+- Zoom controls (bottom-left): `−`, a percentage label that resets to 100% (tooltip "Reset zoom"), and `+`. Buttons step in 10% increments (`stepZoom`) around the container center and disable at the limits. Clicking them does not leave focus on the button, so Space cannot press it again. Tool shortcuts never fire with Ctrl, Cmd or Alt held (Ctrl/Cmd+V is paste).
+- The CSS dot grid uses a 20 unit scene spacing; when dots would be closer than 8 px on screen the spacing doubles.
+- The Stage size follows the container through a `ResizeObserver` (window resize included). In development, the Next.js indicator is moved to the bottom-right so it does not cover the zoom controls.
 
 ### 8.4 Element to Konva mapping
 
