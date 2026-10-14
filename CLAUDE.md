@@ -115,4 +115,4 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Current phase
 
-Phase 0: Foundation (see `docs/PLAN.md`). Update this line as phases finish.
+Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this line as phases finish.
