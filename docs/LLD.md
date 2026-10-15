@@ -106,6 +106,20 @@ interface CanvasElement {
 
 Unknown fields are stripped. Validation also enforces `opacity` 0..100, binding `anchor` 0..1, integer `version` and `versionNonce`, and finite numbers.
 
+**Style changes** (`style.ts` in `common`, PRD ED-15 and ED-16) go only through `applyStyle(elements, patch)`. It touches only the 8 style fields, and each only where it means something:
+
+| Field                                 | Applies to                                                     |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `strokeColor`                         | every type except `image`                                      |
+| `strokeWidth`, `strokeStyle`          | `rectangle`, `diamond`, `ellipse`, `line`, `arrow`, `freedraw` |
+| `opacity`                             | every type                                                     |
+| `fillColor`                           | `rectangle`, `diamond`, `ellipse`                              |
+| `fontSize`, `fontFamily`, `textAlign` | `rectangle`, `diamond`, `ellipse`, `text`, `arrow` (label)     |
+
+- Patch values are validated: colors are non-empty (only `fillColor` may be `"transparent"`), `strokeWidth` > 0, `opacity` 0..100, `fontSize` ≥ 8 (`MIN_FONT_SIZE`, shared with the Transformer), `strokeStyle` and `textAlign` from their enums. Unknown keys and invalid values are ignored.
+- `applyStyle` returns copies of only the elements that change (versions untouched; `commit` bumps them) and skips tombstones.
+- When `fontSize` changes on a `text` element, its width and height scale by the font-size ratio (default size 20), keeping the top-left. Shapes holding text keep their size (the text re-wraps). A `fontFamily` change keeps the size for now; task 1.10 re-measures text with real measurement.
+
 ### 3.2 Merge rule (used by client and server)
 
 ```ts
@@ -463,6 +477,7 @@ Next.js `middleware.ts` checks for the `token` cookie on protected routes and re
 ### 7.2 Client state and sync
 
 - **Zustand store** holds: `elements` (Map by id), `selectedIds`, `tool`, `viewport {x, y, scale}`, `draft` (element being drawn), `activeIds` (elements being dragged or edited locally), `currentStyle` (style for newly drawn elements), history stacks, and presence. Tool names come from one constant, `TOOLS`.
+- **Style panel** (left side): shown when something is selected or a draw tool is active. Fields show only where they apply to the selection (or the tool's type); font controls show for text elements and shapes or arrows holding text. With a selection, a change goes to every selected element in one `commit` (only the ones that change) **and** sets that field of `currentStyle`; with no selection it only sets `currentStyle`, which new elements use. Fields where the selection differs show "Mixed" with no option checked. The opacity slider commits at most every 50 ms while moving and once more at the end (pointerup, pointercancel, blur, or a keyboard change). Palette, widths (1, 2, 4), font sizes (16, 20, 28, 36) and fonts (Sans, Serif, Mono) live in `apps/web/lib/canvas/style-options.ts`.
 - **`commit(changed)`** bumps every element that is already in the store relative to the **stored** version (a stale input copy cannot lower it), stores new elements as created (`version: 1`), writes a new `Map` to the store, then calls `adapter.sendElements` with the stored versions. Deleted elements stay in the Map as tombstones.
 - A **SyncAdapter** interface hides where changes go: `LocalAdapter` (guest: autosave to `localStorage`, no network) and `WsAdapter` (signed in: sends `elements_update` and `cursor_move`, applies remote messages, exposes a status of `connecting`, `saving`, `saved` or `offline`).
 - Interface: `load(): Promise<CanvasElement[]>`, `sendElements(elements)`, `status`, `subscribeStatus(listener)`, `dispose()` (flushes pending work).

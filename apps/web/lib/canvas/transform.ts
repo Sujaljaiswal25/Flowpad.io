@@ -1,3 +1,4 @@
+import { MIN_FONT_SIZE } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { DEFAULT_STYLE } from "../store/editor-store";
 
@@ -7,8 +8,6 @@ import { DEFAULT_STYLE } from "../store/editor-store";
 
 /** The smallest box (on screen) a resize may produce. */
 export const MIN_TRANSFORM_SIZE_PX = 4;
-/** Text never shrinks below this font size (scene units). */
-export const MIN_FONT_SIZE = 8;
 
 const TWO_PI = Math.PI * 2;
 const ANGLE_EPSILON = 1e-9;

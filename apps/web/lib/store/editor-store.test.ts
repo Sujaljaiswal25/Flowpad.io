@@ -567,3 +567,81 @@ describe("endpoint edit", () => {
     expect(store.getState().pointEdit).toBeNull();
   });
 });
+
+describe("applyStylePatch", () => {
+  const a = createElement({ type: "rectangle", id: "a" });
+  const b = createElement({ type: "ellipse", id: "b", strokeColor: "#e03131" });
+  const line = createElement({
+    type: "line",
+    id: "l",
+    width: 10,
+    points: [
+      [0, 0],
+      [10, 0],
+    ],
+  });
+
+  it("with a selection: one commit with only the changed elements", () => {
+    const { store, sent } = setup([a, b]);
+    store.getState().setSelection(["a", "b"]);
+    store.getState().applyStylePatch({ strokeColor: "#e03131" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id)).toEqual(["a"]);
+    expect(store.getState().elements.get("a")).toMatchObject({
+      strokeColor: "#e03131",
+      version: 2,
+    });
+    expect(store.getState().elements.get("b")?.version).toBe(1);
+  });
+
+  it("with a selection: also sets that one field of currentStyle", () => {
+    const { store } = setup([a]);
+    store.getState().setSelection(["a"]);
+    store.getState().applyStylePatch({ opacity: 40 });
+    expect(store.getState().currentStyle).toMatchObject({ opacity: 40, strokeColor: "#1e1e1e" });
+  });
+
+  it("without a selection: only sets currentStyle, nothing is committed", () => {
+    const { store, sent } = setup([a]);
+    store.getState().applyStylePatch({ fillColor: "#ffc9c9", strokeStyle: "dashed" });
+    expect(sent).toHaveLength(0);
+    expect(store.getState().currentStyle).toMatchObject({
+      fillColor: "#ffc9c9",
+      strokeStyle: "dashed",
+    });
+  });
+
+  it("new elements use the updated currentStyle", () => {
+    const { store } = setup();
+    store.getState().applyStylePatch({ strokeColor: "#1971c2", strokeWidth: 4 });
+    store.getState().selectTool("rectangle");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    store.getState().moveDraft({ x: 50, y: 50 }, false);
+    expect(store.getState().draft).toMatchObject({ strokeColor: "#1971c2", strokeWidth: 4 });
+  });
+
+  it("commits nothing when nothing changes, and ignores fields that do not apply", () => {
+    const { store, sent } = setup([b, line]);
+    store.getState().setSelection(["b", "l"]);
+    store.getState().applyStylePatch({ strokeColor: "#e03131" }); // b already red; line changes
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id)).toEqual(["l"]);
+    store.getState().applyStylePatch({ fillColor: "#e03131" }); // line has no fill; b changes
+    expect(sent[1]?.map((el) => el.id)).toEqual(["b"]);
+    store.getState().applyStylePatch({ fillColor: "#e03131" });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("ignores invalid values and does nothing during a move or transform", () => {
+    const { store, sent } = setup([a]);
+    store.getState().setSelection(["a"]);
+    store.getState().applyStylePatch({ opacity: 500 });
+    expect(store.getState().currentStyle.opacity).toBe(100);
+    store.getState().beginMove(["a"]);
+    store.getState().applyStylePatch({ strokeColor: "#2f9e44" });
+    store.getState().endMove();
+    store.getState().beginTransform(["a"]);
+    store.getState().applyStylePatch({ strokeColor: "#2f9e44" });
+    expect(sent).toHaveLength(0);
+  });
+});

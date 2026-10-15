@@ -1,8 +1,18 @@
-import { bumpElement, linearPointsInScene, moveLinearPoint, snapAngle } from "@repo/common";
+import {
+  DEFAULT_FONT_SIZE,
+  applyStyle,
+  bumpElement,
+  linearPointsInScene,
+  moveLinearPoint,
+  snapAngle,
+  validStylePatch,
+} from "@repo/common";
+import type { StylePatch } from "@repo/common";
 import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
 import type { MoveOffset } from "../canvas/element-props";
+import { FONT_FAMILIES } from "../canvas/style-options";
 import { createThrottle } from "../canvas/throttle";
 import type { Throttle } from "../canvas/throttle";
 import type { SyncAdapter } from "../sync/sync-adapter";
@@ -25,6 +35,8 @@ export interface CurrentStyle {
   textAlign: "left" | "center" | "right";
 }
 
+const DEFAULT_FONT_FAMILY = FONT_FAMILIES[0]?.value ?? "system-ui, sans-serif";
+
 export const DEFAULT_STYLE: CurrentStyle = {
   strokeColor: "#1e1e1e",
   fillColor: "transparent",
@@ -32,8 +44,8 @@ export const DEFAULT_STYLE: CurrentStyle = {
   strokeStyle: "solid",
   opacity: 100,
   roundness: null,
-  fontSize: 20,
-  fontFamily: "Inter, system-ui, sans-serif",
+  fontSize: DEFAULT_FONT_SIZE,
+  fontFamily: DEFAULT_FONT_FAMILY,
   textAlign: "left",
 };
 
@@ -165,6 +177,12 @@ export interface EditorActions {
   setDraft(draft: CanvasElement | null): void;
   setActiveIds(ids: Set<string>): void;
   setCurrentStyle(style: Partial<CurrentStyle>): void;
+  /**
+   * Style panel change: sets those fields of currentStyle and, with a selection, applies them
+   * to the selected elements in one commit (only elements that change). Ignored during a
+   * move, transform or endpoint edit.
+   */
+  applyStylePatch(patch: StylePatch): void;
 }
 
 export type EditorStore = EditorState & EditorActions;
@@ -386,6 +404,21 @@ export function createEditorStore(adapter: SyncAdapter) {
       setDraft: (draft) => set({ draft }),
       setActiveIds: (activeIds) => set({ activeIds }),
       setCurrentStyle: (style) => set({ currentStyle: { ...get().currentStyle, ...style } }),
+      applyStylePatch: (patch) => {
+        const { move, transform, pointEdit, selectedIds, elements, currentStyle } = get();
+        if (move || transform || pointEdit) return;
+        const valid = validStylePatch(patch);
+        if (Object.keys(valid).length === 0) return;
+        set({ currentStyle: { ...currentStyle, ...valid } });
+        const selected: CanvasElement[] = [];
+        for (const id of selectedIds) {
+          const element = elements.get(id);
+          if (element) selected.push(element);
+        }
+        const changed = applyStyle(selected, valid);
+        // TODO(history): one entry per style change (one per slider drag, LLD 8.9).
+        if (changed.length > 0) get().commit(changed);
+      },
     };
   });
 }

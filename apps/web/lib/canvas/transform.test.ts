@@ -1,8 +1,7 @@
-import { createElement } from "@repo/common";
+import { MIN_FONT_SIZE, createElement } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { describe, expect, it } from "vitest";
 import {
-  MIN_FONT_SIZE,
   MIN_TRANSFORM_SIZE_PX,
   elementFromNodeTransform,
   limitBoxSize,

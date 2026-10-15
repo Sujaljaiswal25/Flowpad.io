@@ -8,4 +8,5 @@ export * from "./geometry.js";
 export * from "./hit-test.js";
 export * from "./linear-edit.js";
 export * from "./merge.js";
+export * from "./style.js";
 export * from "./viewport.js";
