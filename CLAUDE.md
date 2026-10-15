@@ -64,7 +64,8 @@ packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
-                          (pointInElement), linear-edit.ts (moveLinearPoint), style.ts
+                          (pointInElement), history.ts (pushEntry, undo, redo, groups),
+                          linear-edit.ts (moveLinearPoint), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
                           snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
                           getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
@@ -117,7 +118,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt` (`bumpElement` in `common`). `commit` bumps relative to the **stored** version, never the version on the input copy. New elements (not yet in the store) are committed as created by `createElement`, at `version: 1`.
 - Deletes are tombstones (`isDeleted: true`) for sync. Do not remove elements from arrays on delete.
 - Merge rule is `shouldAccept` in `packages/common` and is used by both client and server. Do not re-implement it.
-- Undo and redo create **new versions** (never rewind versions) so they sync normally.
+- Undo and redo create **new versions** (never rewind versions) so they sync normally. Record undo steps only with `commit(changed, { history: true })`: the entry is built inside `commit` from the FINAL set of committed elements (including anything commit adds itself, e.g. bound arrows in task 1.11). Continuous actions (drag, slider) wrap their commits in `beginHistoryGroup` / `endHistoryGroup` so they are one step; no-op steps are dropped. History is in memory only (cleared on refresh).
 - Coordinates in data and in WS messages are **scene coordinates**. Convert with `screenToScene` only at the edge.
 - Shared zod schemas in `packages/common` validate every HTTP body, every WS message, and every imported JSON file. Types come from `z.infer`.
 - Text inside shapes is a `text` field on the shape, not a separate element.
@@ -137,7 +138,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Pointer positions for zoom and pan are **container-relative** (`toContainerPoint(event, container.getBoundingClientRect())`), never page or window coordinates.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
-- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`). Shortcuts never fire with Ctrl, Cmd or Alt held.
+- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts`.

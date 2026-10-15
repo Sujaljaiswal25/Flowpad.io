@@ -92,13 +92,16 @@ export function DevTools() {
   const insertSamples = () => {
     const { elements, viewport, commit } = store.getState();
     const origin = screenToScene({ x: 80, y: 80 }, viewport);
-    commit(sampleElements(origin, [...elements.values()]));
+    commit(sampleElements(origin, [...elements.values()]), { history: true });
   };
 
   const clearScene = () => {
     const { elements, commit } = store.getState();
     const live = [...elements.values()].filter((el) => !el.isDeleted);
-    commit(live.map((el) => ({ ...el, isDeleted: true })));
+    commit(
+      live.map((el) => ({ ...el, isDeleted: true })),
+      { history: true },
+    );
   };
 
   return (

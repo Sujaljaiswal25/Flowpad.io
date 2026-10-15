@@ -1,8 +1,10 @@
 import type { Tool } from "../store/tools";
 
 // Every keyboard shortcut of the canvas, in one place so a help dialog can list them.
-// Shortcuts never fire with Ctrl, Cmd or Alt held, so Ctrl/Cmd+A, D, V and friends keep
-// their usual meaning.
+// Single-key shortcuts never fire with Ctrl, Cmd or Alt held, so Ctrl/Cmd+A, D, V and friends
+// keep their usual meaning. Only the entries marked `mod` (undo, redo) need Ctrl or Cmd.
+// Keys are matched by KeyboardEvent.key, case-insensitively, so they follow the keyboard
+// layout. Nothing fires while typing in a text field (see isTypingTarget).
 
 export interface KeyInput {
   key: string;
@@ -10,6 +12,7 @@ export interface KeyInput {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
+  shiftKey: boolean;
 }
 
 export type ShortcutAction =
@@ -17,6 +20,8 @@ export type ShortcutAction =
   | { type: "toggleLock" }
   | { type: "escape" }
   | { type: "delete" }
+  | { type: "undo" }
+  | { type: "redo" }
   | { type: "pan" };
 
 export interface Shortcut {
@@ -26,6 +31,10 @@ export interface Shortcut {
   display: string;
   label: string;
   action: ShortcutAction;
+  /** Needs Ctrl (or Cmd on macOS). */
+  mod?: boolean;
+  /** With mod: needs Shift too. */
+  shift?: boolean;
 }
 
 export const SHORTCUTS: readonly Shortcut[] = [
@@ -51,18 +60,32 @@ export const SHORTCUTS: readonly Shortcut[] = [
     action: { type: "delete" },
   },
   { key: "space", display: "Space", label: "Hold and drag to pan", action: { type: "pan" } },
+  { key: "z", mod: true, display: "Ctrl/Cmd+Z", label: "Undo", action: { type: "undo" } },
+  {
+    key: "z",
+    mod: true,
+    shift: true,
+    display: "Ctrl/Cmd+Shift+Z",
+    label: "Redo",
+    action: { type: "redo" },
+  },
+  { key: "y", mod: true, display: "Ctrl/Cmd+Y", label: "Redo", action: { type: "redo" } },
 ];
-
-const BY_KEY = new Map(SHORTCUTS.map((shortcut) => [shortcut.key, shortcut.action]));
 
 function hasModifier(event: KeyInput): boolean {
   return event.ctrlKey || event.metaKey || event.altKey;
 }
 
 export function shortcutAction(event: KeyInput): ShortcutAction | null {
-  if (hasModifier(event)) return null;
+  if (event.altKey) return null;
+  const mod = event.ctrlKey || event.metaKey;
   const key = event.key === " " ? "space" : event.key.toLowerCase();
-  return BY_KEY.get(key) ?? null;
+  for (const shortcut of SHORTCUTS) {
+    if (shortcut.key !== key || !!shortcut.mod !== mod) continue;
+    if (shortcut.mod && !!shortcut.shift !== event.shiftKey) continue;
+    return shortcut.action;
+  }
+  return null;
 }
 
 /** The shortcut letter shown on a toolbar button. */

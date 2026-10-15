@@ -6,6 +6,7 @@ export * from "./element.js";
 export * from "./env.js";
 export * from "./geometry.js";
 export * from "./hit-test.js";
+export * from "./history.js";
 export * from "./linear-edit.js";
 export * from "./merge.js";
 export * from "./style.js";

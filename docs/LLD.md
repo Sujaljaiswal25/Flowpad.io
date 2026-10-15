@@ -602,6 +602,14 @@ Double-click opens an HTML `<textarea>` placed over the element and styled to ma
 ### 8.9 History and remote edits
 
 - **Local history:** each user action stores `{before: CanvasElement[], after: CanvasElement[]}` (max 100). Undo re-applies `before` as **new versions** (`version + 1`, new nonce), so undo syncs like any other edit and never rewinds other people's work. Redo does the same with `after`.
+  - Pure module `history.ts` in `common`: `pushEntry` (clears the redo stack, keeps 100), `undo` and `redo` (return the elements to commit as new versions of the current ones). An element missing from `before` was created by the action, so undo marks it `isDeleted: true`; redo mirrors this with `after`. Undo applies our before-state even if a collaborator changed the element since (as a newer version, never a rewind).
+  - Entries are recorded by `commit(changed, { history: true })`, built from the **final** set of committed elements (including anything commit adds itself, such as bound arrows), with the stored copies as `before`.
+  - **History groups** (`beginHistoryGroup` / `endHistoryGroup`): continuous actions merge their commits into ONE entry (first before, latest after per element). A move (all its throttled commits) and an opacity slider drag are one group each; drawing, a transform, an endpoint edit, a delete and a style change are a single commit. On closing, elements whose content did not change (all fields except `version`, `versionNonce`, `updatedAt`; points compared by value) are dropped, and an entry that changed nothing is not recorded, so an Escape-reverted move leaves no undo step.
+  - After undo or redo the selection is the entry's elements that are visible; if none, it is cleared.
+  - Undo and redo are ignored during a gesture (draft, move, transform, endpoint edit), while a history group is open, and while typing in a text field (the field keeps its own undo).
+  - Shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo, matched by `event.key` case-insensitively; `preventDefault` only when something was undone or redone.
+  - History lives **in memory only**: it is cleared on refresh and is not shared with collaborators.
+  - Later (phase 4): undo skips elements a collaborator deleted, unless the entry itself deleted them (`TODO(phase 4)` in `history.ts`).
 - **Remote updates** go through `shouldAccept`. Elements currently in `activeIds` (being dragged, drawn or edited locally) ignore remote changes until released, because the local commit will carry a higher version anyway.
 - **AI insert and paste** produce one history entry for the whole batch.
 

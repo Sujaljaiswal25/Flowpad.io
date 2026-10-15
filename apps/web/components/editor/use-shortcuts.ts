@@ -42,6 +42,13 @@ export function useShortcuts(): { spaceHeld: boolean } {
         state.setSelectionBox(null);
         return;
       }
+      if (action.type === "undo" || action.type === "redo") {
+        // The store ignores them during gestures and history groups; preventDefault only
+        // when something was actually undone or redone.
+        const acted = action.type === "undo" ? state.undo() : state.redo();
+        if (acted) event.preventDefault();
+        return;
+      }
       if (event.repeat || state.draft) return;
       event.preventDefault();
       if (action.type === "delete") {

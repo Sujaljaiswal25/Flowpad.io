@@ -645,3 +645,183 @@ describe("applyStylePatch", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("history", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const undoDepth = (store: ReturnType<typeof setup>["store"]) =>
+    store.getState().history.undoStack.length;
+
+  it("commit records an entry only with { history: true }, built from the committed versions", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().commit([{ ...a, x: 5 }]);
+    expect(undoDepth(store)).toBe(0);
+    store.getState().commit([{ ...a, x: 10 }], { history: true });
+    expect(undoDepth(store)).toBe(1);
+    const entry = store.getState().history.undoStack[0];
+    expect(entry?.before[0]).toMatchObject({ x: 5 });
+    expect(entry?.after[0]).toBe(store.getState().elements.get("a"));
+  });
+
+  it("drawing then undo deletes the element and clears the selection; redo brings it back selected", () => {
+    const { store } = setup();
+    store.getState().selectTool("rectangle");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    store.getState().moveDraft({ x: 50, y: 40 }, false);
+    store.getState().completeDraft();
+    const id = [...store.getState().selectedIds][0] ?? "";
+    expect(undoDepth(store)).toBe(1);
+    expect(store.getState().undo()).toBe(true);
+    expect(store.getState().elements.get(id)).toMatchObject({ isDeleted: true, version: 2 });
+    expect(store.getState().selectedIds.size).toBe(0);
+    expect(store.getState().redo()).toBe(true);
+    expect(store.getState().elements.get(id)).toMatchObject({ isDeleted: false, version: 3 });
+    expect([...store.getState().selectedIds]).toEqual([id]);
+  });
+
+  it("a move with many throttled commits is ONE entry; undo returns exactly to the start", () => {
+    vi.useFakeTimers();
+    const a = createElement({ type: "rectangle", id: "a", x: 10, y: 20 });
+    const b = createElement({ type: "rectangle", id: "b", x: 100, y: 200 });
+    const { store, sent } = setup([a, b]);
+    store.getState().beginMove(["a", "b"]);
+    for (let i = 1; i <= 30; i++) {
+      store.getState().updateMove({ dx: i * 1.7, dy: -i });
+      vi.advanceTimersByTime(20);
+    }
+    store.getState().endMove();
+    expect(sent.length).toBeGreaterThan(3);
+    expect(undoDepth(store)).toBe(1);
+    store.getState().clearSelection();
+    store.getState().undo();
+    expect(store.getState().elements.get("a")).toMatchObject({ x: 10, y: 20 });
+    expect(store.getState().elements.get("b")).toMatchObject({ x: 100, y: 200 });
+    expect([...store.getState().selectedIds].sort()).toEqual(["a", "b"]);
+  });
+
+  it("an Escape-reverted move leaves no entry", () => {
+    vi.useFakeTimers();
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().beginMove(["a"]);
+    store.getState().updateMove({ dx: 40, dy: 40 });
+    vi.advanceTimersByTime(60);
+    store.getState().cancelMove();
+    expect(undoDepth(store)).toBe(0);
+  });
+
+  it("transform, endpoint edit, delete and a style change are one entry each", () => {
+    const a = createElement({ type: "rectangle", id: "a", width: 100, height: 50 });
+    const l = createElement({
+      type: "line",
+      id: "l",
+      width: 10,
+      points: [
+        [0, 0],
+        [10, 0],
+      ],
+    });
+    const { store } = setup([a, l]);
+    store.getState().beginTransform(["a"]);
+    store.getState().endTransform([{ ...a, width: 200 }]);
+    expect(undoDepth(store)).toBe(1);
+    store.getState().beginPointEdit("l", 1);
+    store.getState().updatePointEdit({ x: 40, y: 30 }, false);
+    store.getState().endPointEdit();
+    expect(undoDepth(store)).toBe(2);
+    store.getState().setSelection(["a"]);
+    store.getState().applyStylePatch({ strokeColor: "#e03131" });
+    expect(undoDepth(store)).toBe(3);
+    store.getState().deleteSelected();
+    expect(undoDepth(store)).toBe(4);
+    store.getState().undo();
+    expect(store.getState().elements.get("a")).toMatchObject({
+      isDeleted: false,
+      strokeColor: "#e03131",
+    });
+    expect([...store.getState().selectedIds]).toEqual(["a"]);
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.strokeColor).toBe("#1e1e1e");
+    store.getState().undo();
+    expect(store.getState().elements.get("l")).toMatchObject({ width: 10, height: 0 });
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.width).toBe(100);
+  });
+
+  it("a history group (e.g. an opacity slider drag) records one entry, none if it ends where it began", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginHistoryGroup();
+    for (const opacity of [90, 70, 50, 30]) store.getState().applyStylePatch({ opacity });
+    store.getState().endHistoryGroup();
+    expect(undoDepth(store)).toBe(1);
+    expect(store.getState().history.undoStack[0]?.before[0]?.opacity).toBe(100);
+    store.getState().beginHistoryGroup();
+    store.getState().applyStylePatch({ opacity: 60 });
+    store.getState().applyStylePatch({ opacity: 30 });
+    store.getState().endHistoryGroup();
+    expect(undoDepth(store)).toBe(1);
+  });
+
+  it("a new action after an undo clears the redo stack", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().commit([{ ...a, x: 10 }], { history: true });
+    store.getState().undo();
+    expect(store.getState().history.redoStack).toHaveLength(1);
+    store.getState().commit([{ ...store.getState().elements.get("a")!, y: 7 }], { history: true });
+    expect(store.getState().history.redoStack).toHaveLength(0);
+    expect(store.getState().redo()).toBe(false);
+  });
+
+  it("undo and redo do not record entries themselves; versions only grow", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().commit([{ ...a, x: 10 }], { history: true });
+    let last = store.getState().elements.get("a")?.version ?? 0;
+    for (let i = 0; i < 5; i++) {
+      store.getState().undo();
+      expect(undoDepth(store)).toBe(0);
+      const v1 = store.getState().elements.get("a")?.version ?? 0;
+      expect(v1).toBe(last + 1);
+      store.getState().redo();
+      const v2 = store.getState().elements.get("a")?.version ?? 0;
+      expect(v2).toBe(v1 + 1);
+      last = v2;
+    }
+    expect(store.getState().elements.get("a")?.x).toBe(10);
+  });
+
+  it("undo and redo are ignored during a gesture or an open history group", () => {
+    vi.useFakeTimers();
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    store.getState().commit([{ ...a, x: 10 }], { history: true });
+    store.getState().beginMove(["a"]);
+    expect(store.getState().undo()).toBe(false);
+    store.getState().endMove();
+    store.getState().beginHistoryGroup();
+    expect(store.getState().undo()).toBe(false);
+    store.getState().endHistoryGroup();
+    store.getState().selectTool("ellipse");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    expect(store.getState().undo()).toBe(false);
+    store.getState().cancelDraft();
+    expect(store.getState().undo()).toBe(true);
+  });
+
+  it("keeps at most 100 entries", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    for (let i = 1; i <= 110; i++) {
+      store
+        .getState()
+        .commit([{ ...store.getState().elements.get("a")!, x: i }], { history: true });
+    }
+    expect(undoDepth(store)).toBe(100);
+  });
+});

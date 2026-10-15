@@ -9,6 +9,7 @@ const key = (input: Partial<KeyInput>): KeyInput => ({
   ctrlKey: false,
   metaKey: false,
   altKey: false,
+  shiftKey: false,
   ...input,
 });
 
@@ -60,15 +61,53 @@ describe("SHORTCUTS", () => {
     }
   });
 
-  it("uses each key only once", () => {
-    const keys = SHORTCUTS.map((s) => s.key);
-    expect(new Set(keys).size).toBe(keys.length);
+  it("uses each key + modifier combination only once", () => {
+    const combos = SHORTCUTS.map((s) => `${s.mod ? "mod+" : ""}${s.shift ? "shift+" : ""}${s.key}`);
+    expect(new Set(combos).size).toBe(combos.length);
+  });
+
+  it("lists undo and redo with their key combinations", () => {
+    const labels = SHORTCUTS.filter(
+      (s) => s.action.type === "undo" || s.action.type === "redo",
+    ).map((s) => s.display);
+    expect(labels).toEqual(["Ctrl/Cmd+Z", "Ctrl/Cmd+Shift+Z", "Ctrl/Cmd+Y"]);
   });
 
   it("lists the lock, escape and pan shortcuts for the help dialog", () => {
     expect(SHORTCUTS.map((s) => s.action.type)).toEqual(
       expect.arrayContaining(["toggleLock", "escape", "pan", "delete"]),
     );
+  });
+});
+
+describe("undo and redo shortcuts", () => {
+  it.each(["ctrlKey", "metaKey"] as const)("%s+Z undoes", (mod) => {
+    expect(shortcutAction(key({ key: "z", [mod]: true }))).toEqual({ type: "undo" });
+  });
+
+  it.each(["ctrlKey", "metaKey"] as const)("%s+Shift+Z redoes", (mod) => {
+    expect(shortcutAction(key({ key: "Z", shiftKey: true, [mod]: true }))).toEqual({
+      type: "redo",
+    });
+  });
+
+  it.each(["ctrlKey", "metaKey"] as const)("%s+Y redoes", (mod) => {
+    expect(shortcutAction(key({ key: "y", [mod]: true }))).toEqual({ type: "redo" });
+  });
+
+  it("matches the key case-insensitively (Caps Lock)", () => {
+    expect(shortcutAction(key({ key: "Z", ctrlKey: true }))).toEqual({ type: "undo" });
+    expect(shortcutAction(key({ key: "Y", ctrlKey: true }))).toEqual({ type: "redo" });
+  });
+
+  it("does not fire with Alt, without Ctrl/Cmd, or with Shift+Y", () => {
+    expect(shortcutAction(key({ key: "z", ctrlKey: true, altKey: true }))).toBeNull();
+    expect(shortcutAction(key({ key: "z" }))).toBeNull();
+    expect(shortcutAction(key({ key: "Y", ctrlKey: true, shiftKey: true }))).toBeNull();
+  });
+
+  it("modified letters never select tools", () => {
+    expect(shortcutAction(key({ key: "r", ctrlKey: true }))).toBeNull();
   });
 });
 

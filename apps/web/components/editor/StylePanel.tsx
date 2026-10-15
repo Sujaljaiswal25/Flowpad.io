@@ -97,7 +97,12 @@ export function StylePanel() {
         </Section>
       )}
       {fields.has("opacity") && (
-        <OpacitySlider value={values.opacity} onChange={(opacity) => apply({ opacity })} />
+        <OpacitySlider
+          value={values.opacity}
+          onChange={(opacity) => apply({ opacity })}
+          onBegin={() => store.getState().beginHistoryGroup()}
+          onEnd={() => store.getState().endHistoryGroup()}
+        />
       )}
       {fields.has("fontFamily") && (
         <Section label="Font family" mixed={values.fontFamily === MIXED}>
@@ -252,15 +257,25 @@ const OPACITY_COMMIT_INTERVAL_MS = 50;
 
 /**
  * Opacity slider: commits at most every 50 ms while it moves, and once more at the end of
- * the change (pointer release, pointercancel, blur or a keyboard change).
+ * the change (pointer release, pointercancel, blur or a keyboard change). One change is one
+ * undo step: its commits run inside a history group.
  */
 function OpacitySlider({
   value,
   onChange,
+  onBegin,
+  onEnd,
 }: {
   value: number | typeof MIXED | undefined;
   onChange: (opacity: number) => void;
+  onBegin: () => void;
+  onEnd: () => void;
 }) {
+  const grouping = useRef(false);
+  const onEndRef = useRef(onEnd);
+  useEffect(() => {
+    onEndRef.current = onEnd;
+  }, [onEnd]);
   const [local, setLocal] = useState<number | null>(null);
   const pending = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
@@ -275,14 +290,22 @@ function OpacitySlider({
       if (pending.current !== null) onChangeRef.current(pending.current);
     }, OPACITY_COMMIT_INTERVAL_MS));
   useEffect(() => {
-    // Unmounting mid-drag (e.g. the selection changed) still commits the last value.
-    return () => throttleRef.current?.flush();
+    // Unmounting mid-drag (e.g. the selection changed) still commits the last value and
+    // closes the undo step.
+    return () => {
+      throttleRef.current?.flush();
+      if (grouping.current) onEndRef.current();
+    };
   }, []);
 
   const finish = () => {
     throttle().flush();
     pending.current = null;
     setLocal(null);
+    if (grouping.current) {
+      grouping.current = false;
+      onEnd();
+    }
   };
 
   const mixed = value === MIXED;
@@ -311,6 +334,10 @@ function OpacitySlider({
           const next = Number(event.target.value);
           setLocal(next);
           pending.current = next;
+          if (!grouping.current) {
+            grouping.current = true;
+            onBegin();
+          }
           throttle().call();
         }}
         onPointerUp={finish}

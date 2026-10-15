@@ -2,12 +2,17 @@ import {
   DEFAULT_FONT_SIZE,
   applyStyle,
   bumpElement,
+  emptyHistory,
+  mergeEntries,
+  pushEntry,
+  redo as redoHistory,
+  undo as undoHistory,
   linearPointsInScene,
   moveLinearPoint,
   snapAngle,
   validStylePatch,
 } from "@repo/common";
-import type { StylePatch } from "@repo/common";
+import type { History, HistoryEntry, StylePatch } from "@repo/common";
 import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
@@ -57,7 +62,7 @@ export interface MoveState {
   ids: string[];
   /** Positions at beginMove. Committed positions are always start + total distance. */
   start: Map<string, Point>;
-  /** Copies of the elements at beginMove, for the undo entry (TODO(history)). */
+  /** Copies of the elements at beginMove (the undo entry's "before"). */
   originals: CanvasElement[];
   /** Total distance from the start (scene units). */
   delta: MoveOffset;
@@ -77,7 +82,7 @@ export function moveOffset(state: Pick<EditorState, "move">): MoveOffset | null 
 /** An in-progress Transformer resize or rotate. */
 export interface TransformState {
   ids: string[];
-  /** Copies of the elements at transformstart, for the undo entry (TODO(history)). */
+  /** Copies of the elements at transformstart (the undo entry's "before"). */
   originals: CanvasElement[];
 }
 
@@ -113,6 +118,15 @@ export interface EditorState {
   move: MoveState | null;
   transform: TransformState | null;
   pointEdit: PointEditState | null;
+  /** Undo and redo stacks (LLD 8.9). In memory only: cleared on refresh. */
+  history: History;
+  /** While open, history commits merge into one pending entry (continuous actions). */
+  historyGroup: { entry: HistoryEntry | null } | null;
+}
+
+export interface CommitOptions {
+  /** Record an undo entry built from the final set of committed elements. */
+  history?: boolean;
 }
 
 export interface EditorActions {
@@ -121,7 +135,18 @@ export interface EditorActions {
    * the stored version; new elements are stored as given (version 1 from createElement).
    * Writes the store, then hands the stored versions to the sync adapter.
    */
-  commit(changed: readonly CanvasElement[]): void;
+  commit(changed: readonly CanvasElement[], options?: CommitOptions): void;
+  /** Starts merging history commits into one entry (drag, slider, ...). */
+  beginHistoryGroup(): void;
+  /** Records the merged entry, unless it changed nothing. */
+  endHistoryGroup(): void;
+  /**
+   * Re-applies the latest entry's before-state as new versions and selects its visible
+   * elements. Ignored during a gesture or an open history group. Returns whether it acted.
+   */
+  undo(): boolean;
+  /** Same with the after-state of the latest undone entry. */
+  redo(): boolean;
   /** Replaces the scene with loaded elements. Does not bump or send them. */
   hydrate(elements: readonly CanvasElement[]): void;
   setTool(tool: Tool): void;
@@ -205,13 +230,30 @@ export function createEditorStore(adapter: SyncAdapter) {
           changed.push({ ...element, x: start.x + move.delta.dx, y: start.y + move.delta.dy });
         }
       }
-      get().commit(changed);
+      get().commit(changed, { history: true });
       set({ move: { ...move, committed: { ...move.delta }, committedAny: true } });
     };
 
     const stopThrottle = () => {
       moveThrottle?.cancel();
       moveThrottle = null;
+    };
+
+    const busy = () => {
+      const { draft, move, transform, pointEdit, historyGroup } = get();
+      return !!(draft || move || transform || pointEdit || historyGroup);
+    };
+
+    /** Commits an undo/redo result (no new entry) and selects its visible elements. */
+    const applyHistoryStep = (
+      result: { history: History; elements: CanvasElement[] } | null,
+    ): boolean => {
+      if (!result) return false;
+      set({ history: result.history });
+      get().commit(result.elements);
+      const visible = result.elements.filter((el) => !el.isDeleted).map((el) => el.id);
+      set({ selectedIds: new Set(visible) });
+      return true;
     };
 
     return {
@@ -228,8 +270,10 @@ export function createEditorStore(adapter: SyncAdapter) {
       move: null,
       transform: null,
       pointEdit: null,
+      history: emptyHistory(),
+      historyGroup: null,
 
-      commit: (changed) => {
+      commit: (changed, options) => {
         if (changed.length === 0) return;
         const elements = new Map(get().elements);
         const committed = changed.map((element) => {
@@ -244,10 +288,41 @@ export function createEditorStore(adapter: SyncAdapter) {
           elements.set(next.id, next);
           return next;
         });
-        // TODO(history): push {before, after} here once history lands (LLD 8.9).
-        set({ elements });
+        const update: Partial<EditorState> = { elements };
+        if (options?.history) {
+          // Built from the FINAL set of committed elements, so anything commit adds itself
+          // (e.g. bound arrows, task 1.11) is part of the same undo step.
+          const stored = get().elements;
+          const entry: HistoryEntry = {
+            before: committed
+              .map((el) => stored.get(el.id))
+              .filter((el): el is CanvasElement => !!el),
+            after: committed,
+          };
+          const group = get().historyGroup;
+          if (group) {
+            update.historyGroup = { entry: group.entry ? mergeEntries(group.entry, entry) : entry };
+          } else {
+            update.history = pushEntry(get().history, entry);
+          }
+        }
+        set(update);
         adapter.sendElements(committed);
       },
+
+      beginHistoryGroup: () => {
+        if (!get().historyGroup) set({ historyGroup: { entry: null } });
+      },
+      endHistoryGroup: () => {
+        const group = get().historyGroup;
+        if (!group) return;
+        set({
+          historyGroup: null,
+          history: group.entry ? pushEntry(get().history, group.entry) : get().history,
+        });
+      },
+      undo: () => (busy() ? false : applyHistoryStep(undoHistory(get().history, get().elements))),
+      redo: () => (busy() ? false : applyHistoryStep(redoHistory(get().history, get().elements))),
 
       hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
       setTool: (tool) => set({ tool }),
@@ -276,8 +351,7 @@ export function createEditorStore(adapter: SyncAdapter) {
         set({ draft: null, draftOrigin: null });
         const element = finishDraft(draft, viewport.scale);
         if (!element) return; // A click, not a drawing: the tool stays active.
-        // TODO(history): one history entry per drawn element, pushed by commit (LLD 8.9).
-        get().commit([element]);
+        get().commit([element], { history: true });
         if (!toolLocked) set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
       },
       cancelDraft: () => set({ draft: null, draftOrigin: null }),
@@ -300,6 +374,8 @@ export function createEditorStore(adapter: SyncAdapter) {
         if (moving.length === 0) return;
         stopThrottle();
         moveThrottle = createThrottle(commitMove, MOVE_COMMIT_INTERVAL_MS);
+        // All throttled commits of this move merge into one undo entry.
+        get().beginHistoryGroup();
         set({
           move: {
             ids: moving.map((el) => el.id),
@@ -322,9 +398,8 @@ export function createEditorStore(adapter: SyncAdapter) {
         if (!get().move) return;
         stopThrottle();
         commitMove();
-        // TODO(history): one entry for the whole move: before = move.originals, after = the
-        // committed elements (LLD 8.9).
         set({ move: null, activeIds: new Set() });
+        get().endHistoryGroup();
       },
       cancelMove: () => {
         const move = get().move;
@@ -338,9 +413,11 @@ export function createEditorStore(adapter: SyncAdapter) {
             const start = move.start.get(id);
             if (element && start) reverted.push({ ...element, x: start.x, y: start.y });
           }
-          get().commit(reverted);
+          get().commit(reverted, { history: true });
         }
         set({ move: null, activeIds: new Set() });
+        // Back where it started: the merged entry changes nothing and is dropped.
+        get().endHistoryGroup();
       },
       deleteSelected: () => {
         const { move, transform, pointEdit, selectedIds, elements } = get();
@@ -351,8 +428,7 @@ export function createEditorStore(adapter: SyncAdapter) {
           if (element && !element.isDeleted) deleted.push({ ...element, isDeleted: true });
         }
         if (deleted.length === 0) return;
-        // TODO(history): one entry for the deletion (LLD 8.9).
-        get().commit(deleted);
+        get().commit(deleted, { history: true });
         set({ selectedIds: new Set(), activeIds: new Set(), move: null });
       },
       beginTransform: (ids) => {
@@ -365,8 +441,7 @@ export function createEditorStore(adapter: SyncAdapter) {
       },
       endTransform: (updated) => {
         if (!get().transform) return;
-        // TODO(history): one entry: before = transform.originals, after = the committed elements.
-        if (updated.length > 0) get().commit(updated);
+        if (updated.length > 0) get().commit(updated, { history: true });
         set({ transform: null, activeIds: new Set() });
       },
       cancelTransform: () => set({ transform: null, activeIds: new Set() }),
@@ -395,8 +470,7 @@ export function createEditorStore(adapter: SyncAdapter) {
         const edit = get().pointEdit;
         if (!edit) return;
         set({ pointEdit: null, activeIds: new Set() });
-        // TODO(history): one entry: before = edit.original, after = the committed line.
-        if (edit.preview !== edit.original) get().commit([edit.preview]);
+        if (edit.preview !== edit.original) get().commit([edit.preview], { history: true });
       },
       cancelPointEdit: () => set({ pointEdit: null, activeIds: new Set() }),
       setViewport: (viewport) => set({ viewport }),
@@ -416,8 +490,8 @@ export function createEditorStore(adapter: SyncAdapter) {
           if (element) selected.push(element);
         }
         const changed = applyStyle(selected, valid);
-        // TODO(history): one entry per style change (one per slider drag, LLD 8.9).
-        if (changed.length > 0) get().commit(changed);
+        // One entry per change; a slider drag wraps its changes in a history group.
+        if (changed.length > 0) get().commit(changed, { history: true });
       },
     };
   });
