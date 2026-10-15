@@ -7,6 +7,8 @@ import type { RefObject } from "react";
 import { isDrawTool } from "../../lib/canvas/draw-tool";
 import { toContainerPoint } from "../../lib/canvas/pointer";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { isOverHandle } from "./handle-guard";
+import type Konva from "konva";
 
 const PRIMARY_BUTTON = 0;
 
@@ -22,7 +24,10 @@ export function startsOnOverlay(target: EventTarget | null): boolean {
  * converted with screenToScene. Panning listens in the capture phase and stops the event,
  * so a pan never starts a draft.
  */
-export function useDrawTool(containerRef: RefObject<HTMLElement | null>): void {
+export function useDrawTool(
+  containerRef: RefObject<HTMLElement | null>,
+  stageRef: RefObject<Konva.Stage | null>,
+): void {
   const store = useEditorStoreApi();
 
   useEffect(() => {
@@ -51,6 +56,10 @@ export function useDrawTool(containerRef: RefObject<HTMLElement | null>): void {
       if (event.button !== PRIMARY_BUTTON || drawing) return;
       if (startsOnOverlay(event.target)) return;
       if (!isDrawTool(store.getState().tool)) return;
+      if (
+        isOverHandle(stageRef.current, toContainerPoint(event, container.getBoundingClientRect()))
+      )
+        return;
       event.preventDefault();
       container.setPointerCapture(event.pointerId);
       const point = scenePoint(event);
@@ -112,5 +121,5 @@ export function useDrawTool(containerRef: RefObject<HTMLElement | null>): void {
       window.removeEventListener("keyup", onShift);
       window.removeEventListener("blur", onBlur);
     };
-  }, [containerRef, store]);
+  }, [containerRef, stageRef, store]);
 }

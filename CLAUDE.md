@@ -39,19 +39,21 @@ apps/
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool, use-select-tool;
-                          SceneLayer, InteractionLayer (SelectionOverlay + draft); Toolbar +
+                          SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
+                          or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
                           ToolIcon; DevTools (IS_DEV only, remove in task 1.13)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
+                          transform.ts (elementFromNodeTransform, transformer settings),
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors (CANVAS_BACKGROUND, SELECTION_COLOR, SELECTION_BOX_FILL)
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
-                          move and delete actions),
+                          move, transform, endpoint edit and delete actions),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
@@ -60,7 +62,7 @@ packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
-                          (pointInElement), draw.ts (boxFromDrag,
+                          (pointInElement), linear-edit.ts (moveLinearPoint), draw.ts (boxFromDrag,
                           snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
                           getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
                           getArrowheadPoints), viewport.ts (screenToScene,
@@ -135,6 +137,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`). Shortcuts never fire with Ctrl, Cmd or Alt held.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
+- Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).

@@ -1,0 +1,130 @@
+"use client";
+
+import type { CanvasElement } from "@repo/common";
+import type Konva from "konva";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
+import { Transformer } from "react-konva";
+import { groupProps } from "../../lib/canvas/element-props";
+import {
+  elementFromNodeTransform,
+  limitBoxSize,
+  transformableIds,
+  transformerSettings,
+} from "../../lib/canvas/transform";
+import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { SELECTION_COLOR } from "../../lib/theme";
+
+const ANCHOR_SIZE_PX = 9;
+const ROTATE_ANCHOR_OFFSET_PX = 24;
+
+/**
+ * One Konva.Transformer for the selected shapes and text (LLD 8.5 item 5). It lives in the
+ * interaction layer and draws in screen pixels, so anchors and border keep their size at any
+ * zoom. On transformend every node is converted back to element data, its scale is reset to
+ * 1 and the result is committed, all in the same tick.
+ */
+export function SelectionTransformer({ selected }: { selected: readonly CanvasElement[] }) {
+  const store = useEditorStoreApi();
+  const transformerRef = useRef<Konva.Transformer>(null);
+  const cancelling = useRef(false);
+
+  const ids = useMemo(() => transformableIds(selected), [selected]);
+  const settings = useMemo(() => transformerSettings(selected), [selected]);
+  // Changes whenever any selected element is committed (locally, by undo or remotely).
+  const versions = selected.map((el) => `${el.id}:${el.version}:${el.versionNonce}`).join("|");
+
+  // Attach the nodes and re-measure after every change; detach on unmount (StrictMode safe).
+  useLayoutEffect(() => {
+    const transformer = transformerRef.current;
+    const scene = transformer?.getStage()?.findOne<Konva.Layer>(".scene");
+    if (!transformer || !scene) return;
+    const nodes = ids
+      .map((id) => scene.findOne<Konva.Group>(`#${id}`))
+      .filter((node): node is Konva.Group => !!node);
+    transformer.nodes(nodes);
+    transformer.forceUpdate();
+    transformer.getLayer()?.batchDraw();
+    return () => {
+      transformer.nodes([]);
+    };
+  }, [ids, versions]);
+
+  // Escape during a transform: stop it and put every node back to its element data.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const transformer = transformerRef.current;
+      if (event.key !== "Escape" || !transformer?.isTransforming()) return;
+      cancelling.current = true;
+      transformer.stopTransform(); // fires transformend, which sees `cancelling`
+      cancelling.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const onTransformStart = () => {
+    store.getState().beginTransform(ids);
+  };
+
+  const onTransformEnd = () => {
+    const transformer = transformerRef.current;
+    if (!transformer) return;
+    const { elements } = store.getState();
+    const nodes = transformer.nodes();
+
+    if (cancelling.current) {
+      for (const node of nodes) {
+        const element = elements.get(node.id());
+        if (element) {
+          node.setAttrs({ ...groupProps(element), scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 });
+        }
+      }
+      store.getState().cancelTransform();
+      transformer.forceUpdate();
+      return;
+    }
+
+    const updated: CanvasElement[] = [];
+    for (const node of nodes) {
+      const element = elements.get(node.id());
+      if (!element) continue;
+      updated.push(
+        elementFromNodeTransform(element, {
+          x: node.x(),
+          y: node.y(),
+          scaleX: node.scaleX(),
+          scaleY: node.scaleY(),
+          rotation: node.rotation(),
+        }),
+      );
+      // Konva nodes never keep scale: the size now lives in the element data.
+      node.setAttrs({ scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 });
+    }
+    // Same tick as the scale reset, so no frame shows the old size at scale 1.
+    flushSync(() => store.getState().endTransform(updated));
+    transformer.forceUpdate();
+  };
+
+  return (
+    <Transformer
+      ref={transformerRef}
+      name="selection-transformer"
+      keepRatio={settings.keepRatio}
+      enabledAnchors={settings.enabledAnchors}
+      flipEnabled={false}
+      ignoreStroke
+      boundBoxFunc={limitBoxSize}
+      anchorSize={ANCHOR_SIZE_PX}
+      anchorCornerRadius={2}
+      anchorStroke={SELECTION_COLOR}
+      anchorStrokeWidth={1}
+      anchorFill="#ffffff"
+      borderStroke={SELECTION_COLOR}
+      borderStrokeWidth={1}
+      rotateAnchorOffset={ROTATE_ANCHOR_OFFSET_PX}
+      onTransformStart={onTransformStart}
+      onTransformEnd={onTransformEnd}
+    />
+  );
+}

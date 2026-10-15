@@ -437,4 +437,133 @@ describe("deleteSelected", () => {
     expect(sent).toHaveLength(0);
     expect(store.getState().elements.get("a")?.isDeleted).toBe(false);
   });
+
+  it("does nothing during a transform or an endpoint edit", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const l = createElement({
+      type: "line",
+      id: "l",
+      width: 10,
+      points: [
+        [0, 0],
+        [10, 0],
+      ],
+    });
+    const { store, sent } = setup([a, l]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginTransform(["a"]);
+    store.getState().deleteSelected();
+    store.getState().cancelTransform();
+    store.getState().setSelection(["l"]);
+    store.getState().beginPointEdit("l", 1);
+    store.getState().deleteSelected();
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("transform", () => {
+  const a = createElement({ type: "rectangle", id: "a", x: 0, y: 0, width: 100, height: 50 });
+  const b = createElement({ type: "ellipse", id: "b", x: 200, y: 0, width: 80, height: 80 });
+
+  it("beginTransform marks the ids active and saves copies for undo", () => {
+    const { store } = setup([a, b]);
+    store.getState().beginTransform(["a", "b"]);
+    const { transform, activeIds } = store.getState();
+    expect([...activeIds].sort()).toEqual(["a", "b"]);
+    expect(transform?.originals).toEqual([a, b]);
+  });
+
+  it("endTransform commits all elements once and clears the state", () => {
+    const { store, sent } = setup([a, b]);
+    store.getState().beginTransform(["a", "b"]);
+    store.getState().endTransform([
+      { ...a, width: 200 },
+      { ...b, angle: 1 },
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id)).toEqual(["a", "b"]);
+    const state = store.getState();
+    expect(state.elements.get("a")).toMatchObject({ width: 200, version: 2 });
+    expect(state.elements.get("b")).toMatchObject({ angle: 1, version: 2 });
+    expect(state.transform).toBeNull();
+    expect(state.activeIds.size).toBe(0);
+  });
+
+  it("cancelTransform commits nothing", () => {
+    const { store, sent } = setup([a]);
+    store.getState().beginTransform(["a"]);
+    store.getState().cancelTransform();
+    expect(sent).toHaveLength(0);
+    expect(store.getState().transform).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+});
+
+describe("endpoint edit", () => {
+  const line = () =>
+    createElement({
+      type: "arrow",
+      id: "l",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 0,
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      endArrowhead: "arrow",
+    });
+
+  it("previews while dragging, then commits once with the new points", () => {
+    const { store, sent } = setup([line()]);
+    store.getState().beginPointEdit("l", 1);
+    expect([...store.getState().activeIds]).toEqual(["l"]);
+    store.getState().updatePointEdit({ x: 100, y: 60 }, false);
+    store.getState().updatePointEdit({ x: 120, y: 80 }, false);
+    expect(sent).toHaveLength(0);
+    expect(store.getState().pointEdit?.preview).toMatchObject({ width: 120, height: 80 });
+    store.getState().endPointEdit();
+    expect(sent).toHaveLength(1);
+    expect(store.getState().elements.get("l")).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      angle: 0,
+      version: 2,
+      points: [
+        [0, 0],
+        [120, 80],
+      ],
+      endArrowhead: "arrow",
+    });
+    expect(store.getState().pointEdit).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+
+  it("Shift snaps the dragged end to 15 degrees around the other end", () => {
+    const { store } = setup([line()]);
+    store.getState().beginPointEdit("l", 1);
+    store.getState().updatePointEdit({ x: 100, y: 6 }, true);
+    expect(store.getState().pointEdit?.preview.height).toBeCloseTo(0, 9);
+  });
+
+  it("an edit without movement or a cancel commits nothing", () => {
+    const { store, sent } = setup([line()]);
+    store.getState().beginPointEdit("l", 0);
+    store.getState().endPointEdit();
+    store.getState().beginPointEdit("l", 0);
+    store.getState().updatePointEdit({ x: 50, y: 50 }, false);
+    store.getState().cancelPointEdit();
+    expect(sent).toHaveLength(0);
+    expect(store.getState().pointEdit).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+
+  it("ignores elements that are not lines or arrows", () => {
+    const { store } = setup([createElement({ type: "rectangle", id: "r" })]);
+    store.getState().beginPointEdit("r", 0);
+    expect(store.getState().pointEdit).toBeNull();
+  });
 });

@@ -1,4 +1,4 @@
-import { bumpElement } from "@repo/common";
+import { bumpElement, linearPointsInScene, moveLinearPoint, snapAngle } from "@repo/common";
 import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
@@ -62,6 +62,25 @@ export function moveOffset(state: Pick<EditorState, "move">): MoveOffset | null 
   return { dx: move.delta.dx - move.committed.dx, dy: move.delta.dy - move.committed.dy };
 }
 
+/** An in-progress Transformer resize or rotate. */
+export interface TransformState {
+  ids: string[];
+  /** Copies of the elements at transformstart, for the undo entry (TODO(history)). */
+  originals: CanvasElement[];
+}
+
+type LinearElement = Extract<CanvasElement, { type: "line" | "arrow" }>;
+
+/** An in-progress drag of a line or arrow endpoint handle. */
+export interface PointEditState {
+  id: string;
+  index: number;
+  /** The element at the start of the drag (also the undo "before"). */
+  original: LinearElement;
+  /** What is drawn in the interaction layer while dragging. */
+  preview: LinearElement;
+}
+
 export interface EditorState {
   /** All elements by id, tombstones included. Elements are never removed on delete. */
   elements: Map<string, CanvasElement>;
@@ -80,6 +99,8 @@ export interface EditorState {
   /** The box being dragged by the select tool (scene), drawn in the interaction layer. */
   selectionBox: Bounds | null;
   move: MoveState | null;
+  transform: TransformState | null;
+  pointEdit: PointEditState | null;
 }
 
 export interface EditorActions {
@@ -124,8 +145,21 @@ export interface EditorActions {
   endMove(): void;
   /** Escape: back to the start positions (committed as new versions if needed). */
   cancelMove(): void;
-  /** Delete / Backspace: tombstones for the selection. Ignored during a move. */
+  /** Delete / Backspace: tombstones for the selection. Ignored during a move or transform. */
   deleteSelected(): void;
+  /** transformstart: marks the ids active and saves copies for undo. */
+  beginTransform(ids: readonly string[]): void;
+  /** transformend: commits the converted elements in one commit. */
+  endTransform(updated: readonly CanvasElement[]): void;
+  /** Escape: drops the transform without committing (the nodes are restored by the caller). */
+  cancelTransform(): void;
+  /** Starts dragging endpoint `index` of a line or arrow. */
+  beginPointEdit(id: string, index: number): void;
+  /** Moves the dragged endpoint to a scene point; Shift snaps to 15 degrees. */
+  updatePointEdit(point: Point, shift: boolean): void;
+  /** Commits the edited line (if it changed) and clears the edit. */
+  endPointEdit(): void;
+  cancelPointEdit(): void;
   setViewport(viewport: Viewport): void;
   setSelectedIds(ids: Set<string>): void;
   setDraft(draft: CanvasElement | null): void;
@@ -174,6 +208,8 @@ export function createEditorStore(adapter: SyncAdapter) {
       currentStyle: DEFAULT_STYLE,
       selectionBox: null,
       move: null,
+      transform: null,
+      pointEdit: null,
 
       commit: (changed) => {
         if (changed.length === 0) return;
@@ -289,8 +325,8 @@ export function createEditorStore(adapter: SyncAdapter) {
         set({ move: null, activeIds: new Set() });
       },
       deleteSelected: () => {
-        const { move, selectedIds, elements } = get();
-        if (move) return;
+        const { move, transform, pointEdit, selectedIds, elements } = get();
+        if (move || transform || pointEdit) return;
         const deleted: CanvasElement[] = [];
         for (const id of selectedIds) {
           const element = elements.get(id);
@@ -301,6 +337,50 @@ export function createEditorStore(adapter: SyncAdapter) {
         get().commit(deleted);
         set({ selectedIds: new Set(), activeIds: new Set(), move: null });
       },
+      beginTransform: (ids) => {
+        const { elements } = get();
+        const originals = ids
+          .map((id) => elements.get(id))
+          .filter((el): el is CanvasElement => !!el)
+          .map((el) => ({ ...el }));
+        set({ transform: { ids: [...ids], originals }, activeIds: new Set(ids) });
+      },
+      endTransform: (updated) => {
+        if (!get().transform) return;
+        // TODO(history): one entry: before = transform.originals, after = the committed elements.
+        if (updated.length > 0) get().commit(updated);
+        set({ transform: null, activeIds: new Set() });
+      },
+      cancelTransform: () => set({ transform: null, activeIds: new Set() }),
+
+      beginPointEdit: (id, index) => {
+        const element = get().elements.get(id);
+        if (!element || (element.type !== "line" && element.type !== "arrow")) return;
+        // preview starts as the same object as original: "unchanged" means preview === original.
+        const original = { ...element };
+        set({
+          pointEdit: { id, index, original, preview: original },
+          activeIds: new Set([id]),
+        });
+      },
+      updatePointEdit: (point, shift) => {
+        const edit = get().pointEdit;
+        if (!edit) return;
+        const scene = linearPointsInScene(edit.original);
+        const other = edit.index === 0 ? scene[scene.length - 1] : scene[0];
+        const target = shift && other ? snapAngle(other, point) : point;
+        set({
+          pointEdit: { ...edit, preview: moveLinearPoint(edit.original, edit.index, target) },
+        });
+      },
+      endPointEdit: () => {
+        const edit = get().pointEdit;
+        if (!edit) return;
+        set({ pointEdit: null, activeIds: new Set() });
+        // TODO(history): one entry: before = edit.original, after = the committed line.
+        if (edit.preview !== edit.original) get().commit([edit.preview]);
+      },
+      cancelPointEdit: () => set({ pointEdit: null, activeIds: new Set() }),
       setViewport: (viewport) => set({ viewport }),
       setSelectedIds: (selectedIds) => set({ selectedIds }),
       setDraft: (draft) => set({ draft }),

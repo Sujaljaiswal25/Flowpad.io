@@ -1,6 +1,8 @@
 "use client";
 
 import { Layer, Stage } from "react-konva";
+import type Konva from "konva";
+import { useRef } from "react";
 import type { RefObject } from "react";
 import { gridBackground } from "../../lib/canvas/grid";
 import { isDrawTool } from "../../lib/canvas/draw-tool";
@@ -33,8 +35,9 @@ export function Canvas({
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
-  useDrawTool(containerRef);
-  const { hovering } = useSelectTool(containerRef);
+  const stageRef = useRef<Konva.Stage>(null);
+  useDrawTool(containerRef, stageRef);
+  const { hovering } = useSelectTool(containerRef, stageRef);
   const moving = useEditorStore((state) => state.move !== null);
 
   const cursor = panning
@@ -57,6 +60,7 @@ export function Canvas({
     >
       {size.width > 0 && size.height > 0 && (
         <Stage
+          ref={stageRef}
           width={size.width}
           height={size.height}
           x={viewport.x}

@@ -10,7 +10,11 @@ import { ElementNode } from "./elements/ElementNode";
 /** Committed elements, bottom to top by zIndex. Tombstones are not drawn. */
 export function SceneLayer() {
   const elements = useEditorStore((state) => state.elements);
-  const ordered = useMemo(() => visibleInZOrder(elements), [elements]);
+  const editingId = useEditorStore((state) => state.pointEdit?.id);
+  const ordered = useMemo(
+    () => visibleInZOrder(elements).filter((el) => el.id !== editingId),
+    [elements, editingId],
+  );
   // Only elements being moved get an offset, so only they redraw on pointer move.
   const move = useEditorStore((state) => state.move);
   const offset = useMemo(() => moveOffset({ move }), [move]);

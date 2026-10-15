@@ -14,7 +14,9 @@ import {
   topmostHit,
 } from "../../lib/canvas/selection";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { isOverHandle } from "./handle-guard";
 import { startsOnOverlay } from "./use-draw-tool";
+import type Konva from "konva";
 
 const PRIMARY_BUTTON = 0;
 /** A press must travel this far on screen before it becomes a move. */
@@ -38,7 +40,10 @@ type Gesture =
  * moving the selection. Positions are container-relative, converted with screenToScene.
  * Returns whether the pointer hovers a selectable element (for the cursor).
  */
-export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
+export function useSelectTool(
+  containerRef: RefObject<HTMLElement | null>,
+  stageRef: RefObject<Konva.Stage | null>,
+): {
   hovering: boolean;
 } {
   const store = useEditorStoreApi();
@@ -56,6 +61,9 @@ export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
         toContainerPoint(event, container.getBoundingClientRect()),
         store.getState().viewport,
       );
+
+    const overHandle = (event: { clientX: number; clientY: number }) =>
+      isOverHandle(stageRef.current, toContainerPoint(event, container.getBoundingClientRect()));
 
     const hitAt = (point: Point): string | null => {
       const { elements, viewport } = store.getState();
@@ -94,6 +102,7 @@ export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== PRIMARY_BUTTON || gesture) return;
       if (startsOnOverlay(event.target)) return;
+      if (overHandle(event)) return; // Transformer anchor or endpoint handle: Konva's.
       const state = store.getState();
       if (state.tool !== "selection") return;
       event.preventDefault();
@@ -132,7 +141,7 @@ export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
 
     const updateHover = () => {
       hoverFrame = null;
-      if (!lastHover || gesture || store.getState().tool !== "selection") {
+      if (!lastHover || gesture || store.getState().tool !== "selection" || overHandle(lastHover)) {
         setHovering(false);
         return;
       }
@@ -174,6 +183,8 @@ export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
     };
 
     const onPointerUp = (event: PointerEvent) => {
+      // A release that ends a Transformer or handle drag belongs to Konva.
+      if (!gesture && overHandle(event)) return;
       if (gesture && event.pointerId === gesture.pointerId) finish(event);
     };
     const onPointerCancel = (event: PointerEvent) => {
@@ -205,7 +216,7 @@ export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [containerRef, store]);
+  }, [containerRef, stageRef, store]);
 
   return { hovering };
 }

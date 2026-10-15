@@ -1,20 +1,53 @@
 "use client";
 
-import { Layer } from "react-konva";
+import type { CanvasElement } from "@repo/common";
+import { useMemo } from "react";
+import { Group, Layer } from "react-konva";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { ElementShape } from "./elements/ElementNode";
+import { EndpointHandles } from "./EndpointHandles";
 import { SelectionOverlay } from "./SelectionOverlay";
+import { SelectionTransformer } from "./SelectionTransformer";
 
 /**
- * Drawn on every pointer move without touching the scene layer (LLD 8.2). The draft keeps
- * its version while it changes, so it uses the unmemoized ElementShape, not ElementNode.
+ * Drawn on every pointer move without touching the scene layer (LLD 8.2): selection
+ * outlines and box, the Transformer or endpoint handles, the endpoint-edit preview and the
+ * draft. The layer listens, but only the Transformer anchors and the endpoint handles can be
+ * hit; everything else is listening={false}. The draft and preview change without a new
+ * version, so they use the unmemoized ElementShape.
  */
 export function InteractionLayer() {
   const draft = useEditorStore((state) => state.draft);
+  const elements = useEditorStore((state) => state.elements);
+  const selectedIds = useEditorStore((state) => state.selectedIds);
+  const tool = useEditorStore((state) => state.tool);
+  const moving = useEditorStore((state) => state.move !== null);
+  const pointEdit = useEditorStore((state) => state.pointEdit);
+
+  const selected = useMemo(() => {
+    const list: CanvasElement[] = [];
+    for (const id of selectedIds) {
+      const element = elements.get(id);
+      if (element && !element.isDeleted && !element.locked) list.push(element);
+    }
+    return list;
+  }, [elements, selectedIds]);
+
+  // Handles only with the select tool and not while the selection is being moved.
+  const showHandles = tool === "selection" && !moving && selected.length > 0;
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const singleLinear =
+    single && (single.type === "line" || single.type === "arrow") ? single : undefined;
+
   return (
-    <Layer name="interaction" listening={false}>
-      <SelectionOverlay />
-      {draft && <ElementShape element={draft} />}
+    <Layer name="interaction">
+      <SelectionOverlay handlesShown={showHandles} />
+      {showHandles && !singleLinear && <SelectionTransformer selected={selected} />}
+      {showHandles && singleLinear && <EndpointHandles element={singleLinear} />}
+      <Group listening={false}>
+        {pointEdit && <ElementShape element={pointEdit.preview} />}
+        {draft && <ElementShape element={draft} />}
+      </Group>
     </Layer>
   );
 }

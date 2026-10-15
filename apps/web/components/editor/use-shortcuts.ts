@@ -32,6 +32,11 @@ export function useShortcuts(): { spaceHeld: boolean } {
           state.cancelMove();
           return;
         }
+        if (state.transform) return; // SelectionTransformer stops and restores it.
+        if (state.pointEdit) {
+          state.cancelPointEdit();
+          return;
+        }
         state.resetTool();
         state.clearSelection();
         state.setSelectionBox(null);
