@@ -3,13 +3,16 @@
 import { Layer, Stage } from "react-konva";
 import type { RefObject } from "react";
 import { gridBackground } from "../../lib/canvas/grid";
+import { isDrawTool } from "../../lib/canvas/draw-tool";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { CANVAS_BACKGROUND } from "../../lib/theme";
 import styles from "./Canvas.module.css";
+import { InteractionLayer } from "./InteractionLayer";
 import { SceneLayer } from "./SceneLayer";
 import type { Size } from "./use-container-size";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
+import { useDrawTool } from "./use-draw-tool";
 import { useWheel } from "./use-wheel";
 
 /**
@@ -25,11 +28,19 @@ export function Canvas({
 }) {
   const viewport = useEditorStore((state) => state.viewport);
   const handTool = useEditorStore((state) => state.tool === "hand");
+  const drawTool = useEditorStore((state) => isDrawTool(state.tool));
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
+  useDrawTool(containerRef);
 
-  const cursor = panning ? "grabbing" : spaceHeld || handTool ? "grab" : "default";
+  const cursor = panning
+    ? "grabbing"
+    : spaceHeld || handTool
+      ? "grab"
+      : drawTool
+        ? "crosshair"
+        : "default";
 
   return (
     <div
@@ -49,7 +60,7 @@ export function Canvas({
           scaleY={viewport.scale}
         >
           <SceneLayer />
-          <Layer name="interaction" />
+          <InteractionLayer />
           <Layer name="overlay" listening={false} />
         </Stage>
       )}

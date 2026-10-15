@@ -1,0 +1,33 @@
+import type { Tool } from "../../lib/store/tools";
+
+// Small inline SVG icons for the toolbar (no icon library). 20x20, stroke = currentColor.
+
+const PATHS: Partial<Record<Tool, React.ReactNode>> = {
+  selection: <path d="M5 3l10 6.5-4.5 1.2L13 16l-2 1-2.6-5.2L5 15z" />,
+  hand: (
+    <path d="M7 10V5a1.2 1.2 0 0 1 2.4 0v4M9.4 9V3.8a1.2 1.2 0 0 1 2.4 0V9m0-.5V4.8a1.2 1.2 0 0 1 2.4 0V10m0-3.5a1.2 1.2 0 0 1 2.4 0V12a5 5 0 0 1-5 5h-1a5 5 0 0 1-4-2l-2.4-3.4a1.2 1.2 0 0 1 2-1.4L7 12" />
+  ),
+  rectangle: <rect x="3.5" y="5" width="13" height="10" rx="1.5" />,
+  diamond: <path d="M10 2.8 17.2 10 10 17.2 2.8 10z" />,
+  ellipse: <ellipse cx="10" cy="10" rx="7.2" ry="5.4" />,
+  arrow: <path d="M4 16 16 4m0 0H9m7 0v7" />,
+  line: <path d="M4 16 16 4" />,
+};
+
+export function ToolIcon({ tool }: { tool: Tool }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {PATHS[tool]}
+    </svg>
+  );
+}

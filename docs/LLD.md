@@ -531,12 +531,21 @@ Rendering details:
 A small state machine in the store handles pointer events on the Stage:
 
 1. **Draw tools** (rectangle, ellipse, diamond, line, arrow, freedraw): `pointerdown` creates `draft` at the scene point, `pointermove` updates it (Shift keeps ratio or snaps angle), `pointerup` commits it (`version: 1`) and returns to the selection tool unless the tool is locked.
+   - Pointer positions are container-relative and converted with `screenToScene`. Pointer capture keeps a drag working outside the canvas. Pointer-downs that start on UI overlays (elements marked `data-ui-overlay`: toolbar, zoom controls, dev tools) never start a draft, and a pan (Space, middle mouse, hand tool) never draws.
+   - The draft is created by `createElement` in `currentStyle` with `zIndex` above everything; arrows get `endArrowhead: "arrow"`, lines no heads. Rectangle, diamond and ellipse use a normalized box (`boxFromDrag`); line and arrow store two points relative to `x, y` with `width`/`height` = the points' bounding box (`linearFromPoints`).
+   - Shift keeps rectangles, ellipses and diamonds square and snaps lines and arrows to 15 degrees (`snapAngle`). Pressing or releasing Shift updates the draft without moving the pointer.
+   - The draft is rendered in the interaction layer only (unmemoized, since it changes without a new version) and is never sent to the adapter before it is committed.
+   - A result under **3 px on screen** (`max(w, h) · scale < 3`) is a click: the draft is discarded and the tool stays active.
+   - After a commit an unlocked tool returns to select and the new element becomes the selection; a locked tool stays active and the selection is unchanged.
+   - Escape, `pointercancel` and window blur cancel the draft. While drawing, only Escape works as a shortcut.
+   - **Tool lock:** a toolbar click selects a tool and clears the lock; a double-click selects and locks it; `Q` toggles the lock; Escape returns to select and unlocks. (This is unrelated to locked elements in item 7.)
+   - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
 2. **Freedraw:** points closer than 1.5 px (in scene units) to the previous point are skipped, and the final path is simplified on commit.
 3. **Select tool:** click uses Konva hit detection. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
 4. **Move:** during `dragmove` only the Konva node moves. Position changes are committed to the store throttled to every 50 ms (so collaborators see live movement) and once more on `dragend`.
 5. **Resize and rotate:** one `Konva.Transformer` attached to the selected nodes. On `transformend`, read the node's scale and rotation, convert them to new `width`, `height`, `angle`, reset scale to 1, then commit. Multi-select applies the same transform to every element.
 6. **Eraser:** deleting elements the pointer passes over, committed as tombstones on `pointerup`.
-7. **Locked elements** get `listening={false}` and cannot be selected.
+7. **Locked elements** get `listening={false}` and cannot be selected (done in the element renderer: `groupProps` sets `listening = !locked`).
 
 ### 8.6 Arrow binding
 

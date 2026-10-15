@@ -1,6 +1,7 @@
 import { bumpElement } from "@repo/common";
-import type { CanvasElement, Viewport } from "@repo/common";
+import type { CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
+import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
 import type { SyncAdapter } from "../sync/sync-adapter";
 import { DEFAULT_TOOL } from "./tools";
 import type { Tool } from "./tools";
@@ -38,9 +39,13 @@ export interface EditorState {
   elements: Map<string, CanvasElement>;
   selectedIds: Set<string>;
   tool: Tool;
+  /** A locked tool stays active after drawing instead of returning to select. */
+  toolLocked: boolean;
   viewport: Viewport;
-  /** The element being drawn, not committed yet. */
+  /** The element being drawn, not committed yet. Rendered in the interaction layer. */
   draft: CanvasElement | null;
+  /** Scene point where the current draft started. */
+  draftOrigin: Point | null;
   /** Elements being dragged or edited locally; they ignore remote updates until released. */
   activeIds: Set<string>;
   currentStyle: CurrentStyle;
@@ -56,6 +61,25 @@ export interface EditorActions {
   /** Replaces the scene with loaded elements. Does not bump or send them. */
   hydrate(elements: readonly CanvasElement[]): void;
   setTool(tool: Tool): void;
+  /** Toolbar click or shortcut: select the tool and clear the lock. */
+  selectTool(tool: Tool): void;
+  /** Toolbar double-click: select the tool and lock it. */
+  lockTool(tool: Tool): void;
+  /** Q: lock or unlock the current tool. */
+  toggleToolLock(): void;
+  /** Escape: cancel any draft, back to select, unlock. */
+  resetTool(): void;
+  /** Starts a draft at a scene point if a draw tool is active. */
+  beginDraft(point: Point): void;
+  /** Updates the draft for the pointer at a scene point (Shift: square or 15 degrees). */
+  moveDraft(point: Point, shift: boolean): void;
+  /**
+   * Commits the draft, or discards it if it is under 3 px on screen (the tool stays). After
+   * a commit an unlocked tool returns to select with the new element selected.
+   */
+  completeDraft(): void;
+  /** Discards the draft (Escape, pointercancel, window blur). */
+  cancelDraft(): void;
   setViewport(viewport: Viewport): void;
   setSelectedIds(ids: Set<string>): void;
   setDraft(draft: CanvasElement | null): void;
@@ -70,8 +94,10 @@ export function createEditorStore(adapter: SyncAdapter) {
     elements: new Map(),
     selectedIds: new Set(),
     tool: DEFAULT_TOOL,
+    toolLocked: false,
     viewport: { x: 0, y: 0, scale: 1 },
     draft: null,
+    draftOrigin: null,
     activeIds: new Set(),
     currentStyle: DEFAULT_STYLE,
 
@@ -93,6 +119,32 @@ export function createEditorStore(adapter: SyncAdapter) {
 
     hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
     setTool: (tool) => set({ tool }),
+    selectTool: (tool) => set({ tool, toolLocked: false }),
+    lockTool: (tool) => set({ tool, toolLocked: true }),
+    toggleToolLock: () => set({ toolLocked: !get().toolLocked }),
+    resetTool: () => set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null }),
+
+    beginDraft: (point) => {
+      const { tool, currentStyle, elements } = get();
+      if (!isDrawTool(tool)) return;
+      set({ draft: startDraft(tool, point, currentStyle, elements.values()), draftOrigin: point });
+    },
+    moveDraft: (point, shift) => {
+      const { draft, draftOrigin } = get();
+      if (!draft || !draftOrigin) return;
+      set({ draft: updateDraft(draft, draftOrigin, point, shift) });
+    },
+    completeDraft: () => {
+      const { draft, viewport, toolLocked } = get();
+      if (!draft) return;
+      set({ draft: null, draftOrigin: null });
+      const element = finishDraft(draft, viewport.scale);
+      if (!element) return; // A click, not a drawing: the tool stays active.
+      // TODO(history): one history entry per drawn element, pushed by commit (LLD 8.9).
+      get().commit([element]);
+      if (!toolLocked) set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
+    },
+    cancelDraft: () => set({ draft: null, draftOrigin: null }),
     setViewport: (viewport) => set({ viewport }),
     setSelectedIds: (selectedIds) => set({ selectedIds }),
     setDraft: (draft) => set({ draft }),

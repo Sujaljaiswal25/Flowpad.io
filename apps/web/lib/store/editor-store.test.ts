@@ -158,3 +158,123 @@ describe("setters", () => {
     expect(next.currentStyle).toMatchObject({ strokeColor: "#e03131", strokeWidth: 2 });
   });
 });
+
+describe("tool lock", () => {
+  it("a single click selects the tool and clears the lock", () => {
+    const { store } = setup();
+    store.getState().lockTool("rectangle");
+    store.getState().selectTool("ellipse");
+    expect(store.getState()).toMatchObject({ tool: "ellipse", toolLocked: false });
+  });
+
+  it("click, click, double-click (the browser's event order) ends locked", () => {
+    const { store } = setup();
+    const s = store.getState();
+    s.selectTool("diamond");
+    s.selectTool("diamond");
+    s.lockTool("diamond");
+    expect(store.getState()).toMatchObject({ tool: "diamond", toolLocked: true });
+  });
+
+  it("toggleToolLock flips the lock and keeps the tool", () => {
+    const { store } = setup();
+    store.getState().selectTool("arrow");
+    store.getState().toggleToolLock();
+    expect(store.getState()).toMatchObject({ tool: "arrow", toolLocked: true });
+    store.getState().toggleToolLock();
+    expect(store.getState()).toMatchObject({ tool: "arrow", toolLocked: false });
+  });
+
+  it("resetTool goes back to select, unlocks and cancels a draft", () => {
+    const { store } = setup();
+    store.getState().lockTool("line");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    store.getState().resetTool();
+    expect(store.getState()).toMatchObject({ tool: "selection", toolLocked: false, draft: null });
+  });
+});
+
+describe("drawing", () => {
+  function drawRect(store: ReturnType<typeof setup>["store"], to = { x: 60, y: 40 }) {
+    const s = store.getState();
+    s.beginDraft({ x: 10, y: 10 });
+    s.moveDraft(to, false);
+    return store.getState().draft;
+  }
+
+  it("beginDraft does nothing unless a draw tool is active", () => {
+    const { store } = setup();
+    store.getState().beginDraft({ x: 0, y: 0 });
+    expect(store.getState().draft).toBeNull();
+  });
+
+  it("the draft is not committed or sent while drawing", () => {
+    const { store, adapter } = setup();
+    store.getState().selectTool("rectangle");
+    const draft = drawRect(store);
+    expect(draft).toMatchObject({ type: "rectangle", x: 10, y: 10, width: 50, height: 30 });
+    expect(store.getState().elements.size).toBe(0);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+
+  it("moveDraft applies Shift (square)", () => {
+    const { store } = setup();
+    store.getState().selectTool("diamond");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    store.getState().moveDraft({ x: 80, y: 30 }, true);
+    expect(store.getState().draft).toMatchObject({ width: 80, height: 80 });
+  });
+
+  it("completeDraft commits, returns to select and selects the new element", () => {
+    const { store, sent } = setup();
+    store.getState().selectTool("rectangle");
+    const draft = drawRect(store);
+    store.getState().completeDraft();
+    const state = store.getState();
+    expect(state.draft).toBeNull();
+    expect(state.elements.get(draft?.id ?? "")).toMatchObject({ version: 1, width: 50 });
+    expect(sent).toHaveLength(1);
+    expect(state.tool).toBe("selection");
+    expect([...state.selectedIds]).toEqual([draft?.id]);
+  });
+
+  it("with a locked tool, keeps the tool and does not change the selection", () => {
+    const { store } = setup();
+    store.getState().lockTool("ellipse");
+    store.getState().setSelectedIds(new Set(["previous"]));
+    const draft = drawRect(store);
+    store.getState().completeDraft();
+    const state = store.getState();
+    expect(state.elements.has(draft?.id ?? "")).toBe(true);
+    expect(state).toMatchObject({ tool: "ellipse", toolLocked: true });
+    expect([...state.selectedIds]).toEqual(["previous"]);
+  });
+
+  it("a shape under 3 px on screen is discarded and the tool stays", () => {
+    const { store, adapter } = setup();
+    store.getState().selectTool("rectangle");
+    drawRect(store, { x: 12, y: 11 });
+    store.getState().completeDraft();
+    expect(store.getState()).toMatchObject({ draft: null, tool: "rectangle" });
+    expect(store.getState().elements.size).toBe(0);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+
+  it("measures the 3 px on screen, using the viewport scale", () => {
+    const { store } = setup();
+    store.getState().setViewport({ x: 0, y: 0, scale: 0.1 });
+    store.getState().selectTool("rectangle");
+    drawRect(store, { x: 30, y: 30 }); // 20 scene units = 2 px at 10%
+    store.getState().completeDraft();
+    expect(store.getState().elements.size).toBe(0);
+  });
+
+  it("cancelDraft discards the draft without committing", () => {
+    const { store, adapter } = setup();
+    store.getState().selectTool("arrow");
+    drawRect(store);
+    store.getState().cancelDraft();
+    expect(store.getState()).toMatchObject({ draft: null, tool: "arrow" });
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+});

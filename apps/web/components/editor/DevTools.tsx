@@ -102,7 +102,7 @@ export function DevTools() {
   };
 
   return (
-    <div className={styles.tools} role="group" aria-label="Development tools">
+    <div className={styles.tools} role="group" aria-label="Development tools" data-ui-overlay="">
       <span className={styles.badge}>DEV</span>
       <button type="button" className={styles.button} onMouseDown={noFocus} onClick={insertSamples}>
         Insert samples

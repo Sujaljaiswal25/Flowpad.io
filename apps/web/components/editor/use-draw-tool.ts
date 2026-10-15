@@ -1,0 +1,116 @@
+"use client";
+
+import { screenToScene } from "@repo/common";
+import type { Point } from "@repo/common";
+import { useEffect } from "react";
+import type { RefObject } from "react";
+import { isDrawTool } from "../../lib/canvas/draw-tool";
+import { toContainerPoint } from "../../lib/canvas/pointer";
+import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+
+const PRIMARY_BUTTON = 0;
+
+/** Marks UI that floats over the canvas (toolbar, zoom, dev tools); it never starts a draft. */
+export const UI_OVERLAY_ATTRIBUTE = "data-ui-overlay";
+
+function startsOnOverlay(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`[${UI_OVERLAY_ATTRIBUTE}]`) !== null;
+}
+
+/**
+ * Pointer handling for the draw tools (LLD 8.5 item 1). Positions are container-relative,
+ * converted with screenToScene. Panning listens in the capture phase and stops the event,
+ * so a pan never starts a draft.
+ */
+export function useDrawTool(containerRef: RefObject<HTMLElement | null>): void {
+  const store = useEditorStoreApi();
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let drawing: { pointerId: number; last: Point; shift: boolean } | null = null;
+
+    const scenePoint = (event: { clientX: number; clientY: number }): Point =>
+      screenToScene(
+        toContainerPoint(event, container.getBoundingClientRect()),
+        store.getState().viewport,
+      );
+
+    const stop = (cancel: boolean) => {
+      if (!drawing) return;
+      if (container.hasPointerCapture(drawing.pointerId)) {
+        container.releasePointerCapture(drawing.pointerId);
+      }
+      drawing = null;
+      const state = store.getState();
+      if (cancel) state.cancelDraft();
+      else state.completeDraft();
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== PRIMARY_BUTTON || drawing) return;
+      if (startsOnOverlay(event.target)) return;
+      if (!isDrawTool(store.getState().tool)) return;
+      event.preventDefault();
+      container.setPointerCapture(event.pointerId);
+      const point = scenePoint(event);
+      drawing = { pointerId: event.pointerId, last: point, shift: event.shiftKey };
+      store.getState().beginDraft(point);
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!drawing || event.pointerId !== drawing.pointerId) return;
+      drawing.last = scenePoint(event);
+      drawing.shift = event.shiftKey;
+      store.getState().moveDraft(drawing.last, drawing.shift);
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      if (!drawing || event.pointerId !== drawing.pointerId) return;
+      store.getState().moveDraft(scenePoint(event), event.shiftKey);
+      stop(false);
+    };
+
+    const onPointerCancel = (event: PointerEvent) => {
+      if (drawing && event.pointerId === drawing.pointerId) stop(true);
+    };
+
+    // Pressing or releasing Shift updates the draft without moving the pointer.
+    const onShift = (event: KeyboardEvent) => {
+      if (!drawing || event.key !== "Shift") return;
+      drawing.shift = event.type === "keydown";
+      store.getState().moveDraft(drawing.last, drawing.shift);
+    };
+
+    const onBlur = () => stop(true);
+
+    // Escape is handled by the shortcut hook (resetTool also clears the draft); drop our
+    // pointer state when the draft disappears for any reason other than pointerup.
+    const unsubscribe = store.subscribe((state) => {
+      if (drawing && !state.draft) {
+        if (container.hasPointerCapture(drawing.pointerId)) {
+          container.releasePointerCapture(drawing.pointerId);
+        }
+        drawing = null;
+      }
+    });
+
+    container.addEventListener("pointerdown", onPointerDown);
+    container.addEventListener("pointermove", onPointerMove);
+    container.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      unsubscribe();
+      container.removeEventListener("pointerdown", onPointerDown);
+      container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("keydown", onShift);
+      window.removeEventListener("keyup", onShift);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [containerRef, store]);
+}

@@ -18,7 +18,7 @@ export function ZoomControls({ size }: { size: Size }) {
   };
 
   return (
-    <div className={styles.controls} role="group" aria-label="Zoom">
+    <div className={styles.controls} role="group" aria-label="Zoom" data-ui-overlay="">
       <button
         type="button"
         className={styles.button}

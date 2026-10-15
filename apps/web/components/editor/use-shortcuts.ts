@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isPanKey, isTypingTarget, shortcutTool } from "../../lib/canvas/shortcuts";
+import { isPanKey, isTypingTarget, shortcutAction } from "../../lib/canvas/shortcuts";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
-/** Tool shortcuts (H, V) and Space-to-pan. Returns whether Space is held. */
+/**
+ * Keyboard shortcuts from lib/canvas/shortcuts.ts, plus Space-to-pan. Returns whether Space
+ * is held. While a draft is being drawn only Escape works (it cancels the draft).
+ */
 export function useShortcuts(): { spaceHeld: boolean } {
   const store = useEditorStoreApi();
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -18,12 +21,17 @@ export function useShortcuts(): { spaceHeld: boolean } {
         setSpaceHeld(true);
         return;
       }
-      if (event.repeat) return;
-      const tool = shortcutTool(event);
-      if (tool) {
-        event.preventDefault();
-        store.getState().setTool(tool);
+      const action = shortcutAction(event);
+      if (!action || action.type === "pan") return;
+      const state = store.getState();
+      if (action.type === "escape") {
+        state.resetTool();
+        return;
       }
+      if (event.repeat || state.draft) return;
+      event.preventDefault();
+      if (action.type === "tool") state.selectTool(action.tool);
+      else state.toggleToolLock();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code !== "Space") return;

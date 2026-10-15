@@ -38,22 +38,26 @@ apps/
     app/                  routes: / and /draw (page.tsx, layout.tsx)
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
-                          use-wheel, use-pan, use-shortcuts; SceneLayer; DevTools (IS_DEV only,
+                          use-wheel, use-pan, use-shortcuts, use-draw-tool; SceneLayer,
+                          InteractionLayer (draft); Toolbar + ToolIcon; DevTools (IS_DEV only,
                           remove in task 1.13)
-    components/editor/elements/  ElementNode (memo, Group per element), shapes.tsx (one
-                          renderer per type), ShapeText, ArrowLabel
-    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts, pointer.ts,
+    components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
+                          draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
+    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
+                          pointer.ts, draw-tool.ts (start/update/finish draft),
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors (CANVAS_BACKGROUND)
-    lib/store/            editor-store.ts (Zustand + commit), editor-store-context.tsx, tools.ts (TOOLS)
+    lib/store/            editor-store.ts (Zustand + commit + tool lock + draft actions),
+                          editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), geometry.ts (getElementCenter,
+                          nextZIndex), merge.ts (shouldAccept, mergeElements), draw.ts (boxFromDrag,
+                          snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
                           getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
                           getArrowheadPoints), viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts
@@ -123,7 +127,10 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Load the editor with `dynamic(..., { ssr: false })` from a Client Component (`EditorLoader`). No `canvas` alias is needed: with Konva 10, `canvas` is an optional peer and the Node backends are separate entry points (`konva/canvas-backend`, `konva/skia-backend`) that the browser build never imports (verified: `next build` passes and no Node canvas code is bundled). Never add a `webpack` config: Next 16 builds with Turbopack and fails on it; use `turbopack.resolveAlias` if an alias is ever needed.
 - Pointer positions for zoom and pan are **container-relative** (`toContainerPoint(event, container.getBoundingClientRect())`), never page or window coordinates.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
-- Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`).
+- Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
+- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`). Shortcuts never fire with Ctrl, Cmd or Alt held.
+- UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
+- The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).
 - Theme colors used from code live in `apps/web/lib/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.

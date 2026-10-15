@@ -35,12 +35,16 @@ function renderShape(element: CanvasElement) {
 
 /**
  * One element: a Group at the box center, offset by half the size and rotated around the
- * center (LLD 8.4). Re-renders only when id, version or versionNonce change.
+ * center (LLD 8.4). Not memoized: used directly for the draft, which changes without a new
+ * version.
  */
-export const ElementNode = memo(function ElementNode({ element }: { element: CanvasElement }) {
+export function ElementShape({ element }: { element: CanvasElement }) {
   return (
     <Group id={element.id} name={`element element-${element.type}`} {...groupProps(element)}>
       {renderShape(element)}
     </Group>
   );
-}, elementNodePropsEqual);
+}
+
+/** Committed elements: re-renders only when id, version or versionNonce change. */
+export const ElementNode = memo(ElementShape, elementNodePropsEqual);

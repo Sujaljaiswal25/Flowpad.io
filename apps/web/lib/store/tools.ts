@@ -16,3 +16,14 @@ export const TOOLS = [
 export type Tool = (typeof TOOLS)[number];
 
 export const DEFAULT_TOOL: Tool = "selection";
+
+/** Tools shown in the toolbar, in order. Freedraw, text and eraser come in later tasks. */
+export const TOOLBAR_TOOLS = [
+  "selection",
+  "hand",
+  "rectangle",
+  "diamond",
+  "ellipse",
+  "arrow",
+  "line",
+] as const satisfies readonly Tool[];

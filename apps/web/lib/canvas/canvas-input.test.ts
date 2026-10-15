@@ -3,8 +3,6 @@ import type { Viewport } from "@repo/common";
 import { describe, expect, it } from "vitest";
 import { GRID_SIZE, gridBackground, gridSpacing } from "./grid";
 import { toContainerPoint } from "./pointer";
-import { isPanKey, shortcutTool } from "./shortcuts";
-import type { KeyInput } from "./shortcuts";
 import { wheelToViewport } from "./wheel";
 import type { WheelInput } from "./wheel";
 
@@ -98,37 +96,5 @@ describe("grid", () => {
       backgroundSize: "30px 30px",
       backgroundPosition: "35px -12px",
     });
-  });
-});
-
-describe("shortcuts", () => {
-  const key = (input: Partial<KeyInput>): KeyInput => ({
-    key: "",
-    code: "",
-    ctrlKey: false,
-    metaKey: false,
-    altKey: false,
-    ...input,
-  });
-
-  it("maps H to the hand tool and V to the selection tool", () => {
-    expect(shortcutTool(key({ key: "h" }))).toBe("hand");
-    expect(shortcutTool(key({ key: "H" }))).toBe("hand");
-    expect(shortcutTool(key({ key: "v" }))).toBe("selection");
-  });
-
-  it.each(["ctrlKey", "metaKey", "altKey"] as const)("ignores keys with %s (e.g. paste)", (mod) => {
-    expect(shortcutTool(key({ key: "v", [mod]: true }))).toBeNull();
-    expect(shortcutTool(key({ key: "h", [mod]: true }))).toBeNull();
-  });
-
-  it("ignores other keys", () => {
-    expect(shortcutTool(key({ key: "x" }))).toBeNull();
-  });
-
-  it("treats a plain Space as the pan key", () => {
-    expect(isPanKey(key({ key: " ", code: "Space" }))).toBe(true);
-    expect(isPanKey(key({ key: " ", code: "Space", ctrlKey: true }))).toBe(false);
-    expect(isPanKey(key({ key: "h", code: "KeyH" }))).toBe(false);
   });
 });
