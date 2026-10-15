@@ -22,6 +22,12 @@ export type ShortcutAction =
   | { type: "delete" }
   | { type: "undo" }
   | { type: "redo" }
+  | { type: "duplicate" }
+  | { type: "order"; placement: "front" | "back" | "forward" | "backward" }
+  | { type: "group" }
+  | { type: "ungroup" }
+  /** Copy, cut, paste: listed for the help dialog, handled by the native clipboard events. */
+  | { type: "clipboard" }
   | { type: "pan" };
 
 export interface Shortcut {
@@ -35,6 +41,8 @@ export interface Shortcut {
   mod?: boolean;
   /** With mod: needs Shift too. */
   shift?: boolean;
+  /** KeyboardEvent.code that also matches (for keys whose character depends on the layout). */
+  code?: string;
 }
 
 export const SHORTCUTS: readonly Shortcut[] = [
@@ -70,7 +78,57 @@ export const SHORTCUTS: readonly Shortcut[] = [
     action: { type: "redo" },
   },
   { key: "y", mod: true, display: "Ctrl/Cmd+Y", label: "Redo", action: { type: "redo" } },
+  { key: "c", mod: true, display: "Ctrl/Cmd+C", label: "Copy", action: { type: "clipboard" } },
+  { key: "x", mod: true, display: "Ctrl/Cmd+X", label: "Cut", action: { type: "clipboard" } },
+  { key: "v", mod: true, display: "Ctrl/Cmd+V", label: "Paste", action: { type: "clipboard" } },
+  { key: "d", mod: true, display: "Ctrl/Cmd+D", label: "Duplicate", action: { type: "duplicate" } },
+  {
+    key: "]",
+    code: "BracketRight",
+    mod: true,
+    display: "Ctrl/Cmd+]",
+    label: "Bring forward",
+    action: { type: "order", placement: "forward" },
+  },
+  {
+    key: "[",
+    code: "BracketLeft",
+    mod: true,
+    display: "Ctrl/Cmd+[",
+    label: "Send backward",
+    action: { type: "order", placement: "backward" },
+  },
+  {
+    key: "]",
+    code: "BracketRight",
+    mod: true,
+    shift: true,
+    display: "Ctrl/Cmd+Shift+]",
+    label: "Bring to front",
+    action: { type: "order", placement: "front" },
+  },
+  {
+    key: "[",
+    code: "BracketLeft",
+    mod: true,
+    shift: true,
+    display: "Ctrl/Cmd+Shift+[",
+    label: "Send to back",
+    action: { type: "order", placement: "back" },
+  },
+  { key: "g", mod: true, display: "Ctrl/Cmd+G", label: "Group", action: { type: "group" } },
+  {
+    key: "g",
+    mod: true,
+    shift: true,
+    display: "Ctrl/Cmd+Shift+G",
+    label: "Ungroup",
+    action: { type: "ungroup" },
+  },
 ];
+
+/** Shift turns some keys into other characters on common layouts. */
+const SHIFTED: Record<string, string> = { "}": "]", "{": "[" };
 
 function hasModifier(event: KeyInput): boolean {
   return event.ctrlKey || event.metaKey || event.altKey;
@@ -79,9 +137,11 @@ function hasModifier(event: KeyInput): boolean {
 export function shortcutAction(event: KeyInput): ShortcutAction | null {
   if (event.altKey) return null;
   const mod = event.ctrlKey || event.metaKey;
-  const key = event.key === " " ? "space" : event.key.toLowerCase();
+  const raw = event.key === " " ? "space" : event.key.toLowerCase();
+  const key = SHIFTED[raw] ?? raw;
   for (const shortcut of SHORTCUTS) {
-    if (shortcut.key !== key || !!shortcut.mod !== mod) continue;
+    const keyMatches = shortcut.key === key || (!!shortcut.code && shortcut.code === event.code);
+    if (!keyMatches || !!shortcut.mod !== mod) continue;
     if (shortcut.mod && !!shortcut.shift !== event.shiftKey) continue;
     return shortcut.action;
   }

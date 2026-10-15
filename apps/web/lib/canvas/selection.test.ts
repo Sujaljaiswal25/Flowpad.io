@@ -145,3 +145,32 @@ describe("selectionAfterRelease", () => {
     expect(selectionAfterRelease(sel("b"), "b", false, false)).toBeNull();
   });
 });
+
+describe("group units (an element plus its whole group)", () => {
+  const sel = (...ids: string[]) => new Set(ids);
+
+  it("a click on a grouped element selects the whole group", () => {
+    const r = selectionAfterPointerDown(sel("x"), ["g1", "g2", "g3"], false);
+    expect([...r.selected].sort()).toEqual(["g1", "g2", "g3"]);
+    expect(r.canDrag).toBe(true);
+  });
+
+  it("Shift-click toggles the whole group", () => {
+    const added = selectionAfterPointerDown(sel("x"), ["g1", "g2"], true);
+    expect([...added.selected].sort()).toEqual(["g1", "g2", "x"]);
+    const removed = selectionAfterPointerDown(sel("x", "g1", "g2"), ["g1", "g2"], true);
+    expect([...removed.selected]).toEqual(["x"]);
+    expect(removed.canDrag).toBe(false);
+  });
+
+  it("a partly selected group counts as unselected: Shift-click completes it", () => {
+    const r = selectionAfterPointerDown(sel("g1"), ["g1", "g2"], true);
+    expect([...r.selected].sort()).toEqual(["g1", "g2"]);
+  });
+
+  it("a click (no drag) on a group inside a larger selection selects only the group", () => {
+    const next = selectionAfterRelease(sel("x", "g1", "g2"), ["g1", "g2"], false, false);
+    expect([...(next ?? [])].sort()).toEqual(["g1", "g2"]);
+    expect(selectionAfterRelease(sel("g1", "g2"), ["g1", "g2"], false, false)).toBeNull();
+  });
+});

@@ -14,6 +14,7 @@ import { SceneLayer } from "./SceneLayer";
 import type { Size } from "./use-container-size";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
+import { useClipboard } from "./use-clipboard";
 import { useDrawTool } from "./use-draw-tool";
 import { useSelectTool } from "./use-select-tool";
 import { useWheel } from "./use-wheel";
@@ -35,6 +36,7 @@ export function Canvas({
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
+  useClipboard();
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
   const { hovering } = useSelectTool(containerRef, stageRef);

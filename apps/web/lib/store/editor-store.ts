@@ -1,7 +1,15 @@
 import {
   DEFAULT_FONT_SIZE,
   applyStyle,
+  bringForward,
+  bringToFront,
   bumpElement,
+  expandToGroups,
+  groupElements,
+  pasteElements,
+  sendBackward,
+  sendToBack,
+  ungroupElements,
   emptyHistory,
   mergeEntries,
   pushEntry,
@@ -15,6 +23,7 @@ import {
 import type { History, HistoryEntry, StylePatch } from "@repo/common";
 import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
+import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
 import type { MoveOffset } from "../canvas/element-props";
 import { FONT_FAMILIES } from "../canvas/style-options";
@@ -208,7 +217,29 @@ export interface EditorActions {
    * move, transform or endpoint edit.
    */
   applyStylePatch(patch: StylePatch): void;
+  /** The selected live elements, grown to whole groups (what copy and duplicate take). */
+  copySelection(): CanvasElement[];
+  /**
+   * Adds copies of `source` (new ids and groups, on top) moved by `offset`, as one undo
+   * step, selects them and switches to the select tool. Returns whether it acted.
+   */
+  pasteIntoScene(source: readonly CanvasElement[], offset: Point): boolean;
+  /** Ctrl/Cmd+D: copies of the selection 10 screen px away. */
+  duplicateSelected(): boolean;
+  /** Layer order for the selection (whole groups move together); one undo step. */
+  reorderSelected(placement: "front" | "back" | "forward" | "backward"): boolean;
+  /** Ctrl/Cmd+G: one new outermost group for the selection (needs two or more). */
+  groupSelected(): boolean;
+  /** Ctrl/Cmd+Shift+G: removes the outermost group of the selected elements. */
+  ungroupSelected(): boolean;
 }
+
+const REORDER = {
+  front: bringToFront,
+  back: sendToBack,
+  forward: bringForward,
+  backward: sendBackward,
+} as const;
 
 export type EditorStore = EditorState & EditorActions;
 
@@ -242,6 +273,14 @@ export function createEditorStore(adapter: SyncAdapter) {
     const busy = () => {
       const { draft, move, transform, pointEdit, historyGroup } = get();
       return !!(draft || move || transform || pointEdit || historyGroup);
+    };
+
+    /** Selected live elements, grown to whole groups. */
+    const selectedElements = (): CanvasElement[] => {
+      const { selectedIds, elements } = get();
+      return [...expandToGroups(selectedIds, elements)]
+        .map((id) => elements.get(id))
+        .filter((el): el is CanvasElement => !!el);
     };
 
     /** Commits an undo/redo result (no new entry) and selects its visible elements. */
@@ -492,6 +531,49 @@ export function createEditorStore(adapter: SyncAdapter) {
         const changed = applyStyle(selected, valid);
         // One entry per change; a slider drag wraps its changes in a history group.
         if (changed.length > 0) get().commit(changed, { history: true });
+      },
+
+      copySelection: () => selectedElements().map((el) => ({ ...el })),
+      pasteIntoScene: (source, offset) => {
+        if (busy()) return false;
+        const pasted = pasteElements(source, offset, get().elements.values());
+        if (pasted.length === 0) return false;
+        get().commit(pasted, { history: true });
+        set({
+          selectedIds: new Set(pasted.map((el) => el.id)),
+          tool: DEFAULT_TOOL,
+          toolLocked: false,
+        });
+        return true;
+      },
+      duplicateSelected: () => {
+        if (busy()) return false;
+        const source = selectedElements();
+        if (source.length === 0) return false;
+        const step = PASTE_OFFSET_PX / get().viewport.scale;
+        return get().pasteIntoScene(source, { x: step, y: step });
+      },
+      reorderSelected: (placement) => {
+        if (busy()) return false;
+        const { elements, selectedIds } = get();
+        const changed = REORDER[placement]([...elements.values()], selectedIds);
+        if (changed.length === 0) return false;
+        get().commit(changed, { history: true });
+        return true;
+      },
+      groupSelected: () => {
+        if (busy()) return false;
+        const changed = groupElements(selectedElements());
+        if (changed.length === 0) return false;
+        get().commit(changed, { history: true });
+        return true;
+      },
+      ungroupSelected: () => {
+        if (busy()) return false;
+        const changed = ungroupElements(selectedElements());
+        if (changed.length === 0) return false;
+        get().commit(changed, { history: true });
+        return true;
       },
     };
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { screenToScene } from "@repo/common";
+import { expandToGroups, screenToScene } from "@repo/common";
 import type { Point } from "@repo/common";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
@@ -28,7 +28,8 @@ type Gesture =
       pointerId: number;
       startClient: Point;
       startScene: Point;
-      hitId: string;
+      /** The hit element and the rest of its group. */
+      hitUnit: string[];
       shift: boolean;
       canDrag: boolean;
       moving: boolean;
@@ -87,7 +88,7 @@ export function useSelectTool(
         } else if (event?.type === "pointerup") {
           const next = selectionAfterRelease(
             state.selectedIds,
-            gesture.hitId,
+            gesture.hitUnit,
             gesture.shift,
             false,
           );
@@ -111,9 +112,11 @@ export function useSelectTool(
       const hitId = hitAt(point);
 
       if (hitId) {
+        // Clicking a grouped element selects its whole (outermost) group.
+        const hitUnit = [...expandToGroups([hitId], state.elements)];
         const { selected, canDrag } = selectionAfterPointerDown(
           state.selectedIds,
-          hitId,
+          hitUnit,
           event.shiftKey,
         );
         state.setSelection(selected);
@@ -122,7 +125,7 @@ export function useSelectTool(
           pointerId: event.pointerId,
           startClient: { x: event.clientX, y: event.clientY },
           startScene: point,
-          hitId,
+          hitUnit,
           shift: event.shiftKey,
           canDrag,
           moving: false,
@@ -163,7 +166,9 @@ export function useSelectTool(
         const box = boundsFromPoints(gesture.startScene, point);
         state.setSelectionBox(box);
         const ids = new Set(gesture.base);
-        for (const id of idsInBox(state.elements.values(), box)) ids.add(id);
+        for (const id of expandToGroups(idsInBox(state.elements.values(), box), state.elements)) {
+          ids.add(id);
+        }
         state.setSelection(ids);
         return;
       }

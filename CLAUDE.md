@@ -45,6 +45,7 @@ apps/
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
+                          clipboard.ts (format, parse, ClipboardMemory),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
                           transform.ts (elementFromNodeTransform, transformer settings),
@@ -65,6 +66,8 @@ packages/
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
+                          paste.ts (pasteElements), z-order.ts (front/back/forward/backward),
+                          groups.ts (group, ungroup, expandToGroups),
                           linear-edit.ts (moveLinearPoint), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
                           snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
@@ -138,6 +141,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Pointer positions for zoom and pan are **container-relative** (`toContainerPoint(event, container.getBoundingClientRect())`), never page or window coordinates.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
+- Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `lib/canvas/clipboard.ts`); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).

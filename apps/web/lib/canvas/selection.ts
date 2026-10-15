@@ -61,39 +61,48 @@ export function idsInBox(elements: Iterable<CanvasElement>, box: Bounds): string
   return ids;
 }
 
+const unitOf = (hit: string | readonly string[]): readonly string[] =>
+  typeof hit === "string" ? [hit] : hit;
+
 /**
- * Selection after pressing on element `hitId`. Without Shift an unselected element becomes
- * the only selection and a selected one keeps the selection (to drag them all). Shift toggles;
- * the selection can be dragged unless the element was just removed.
+ * Selection after pressing on a hit unit: one element, or a grouped element with its whole
+ * group (expandToGroups). Without Shift an unselected unit becomes the only selection and a
+ * fully selected one keeps the selection (to drag them all). Shift toggles the whole unit;
+ * the selection can be dragged unless the unit was just removed. A partly selected unit
+ * counts as unselected.
  */
 export function selectionAfterPointerDown(
   selected: ReadonlySet<string>,
-  hitId: string,
+  hit: string | readonly string[],
   shift: boolean,
 ): { selected: Set<string>; canDrag: boolean } {
+  const unit = unitOf(hit);
+  const allSelected = unit.every((id) => selected.has(id));
   const next = new Set(selected);
   if (shift) {
-    if (next.has(hitId)) {
-      next.delete(hitId);
+    if (allSelected) {
+      for (const id of unit) next.delete(id);
       return { selected: next, canDrag: false };
     }
-    next.add(hitId);
+    for (const id of unit) next.add(id);
     return { selected: next, canDrag: true };
   }
-  if (next.has(hitId)) return { selected: next, canDrag: true };
-  return { selected: new Set([hitId]), canDrag: true };
+  if (allSelected) return { selected: next, canDrag: true };
+  return { selected: new Set(unit), canDrag: true };
 }
 
 /**
- * Selection after releasing on `hitId`: a plain click (no drag, no Shift) on one element of
- * a multi-selection selects only that element. Null means no change.
+ * Selection after releasing on a hit unit: a plain click (no drag, no Shift) on one unit of
+ * a larger selection selects only that unit. Null means no change.
  */
 export function selectionAfterRelease(
   selected: ReadonlySet<string>,
-  hitId: string,
+  hit: string | readonly string[],
   shift: boolean,
   dragged: boolean,
 ): Set<string> | null {
-  if (dragged || shift || selected.size < 2 || !selected.has(hitId)) return null;
-  return new Set([hitId]);
+  const unit = unitOf(hit);
+  if (dragged || shift || selected.size <= unit.length) return null;
+  if (!unit.every((id) => selected.has(id))) return null;
+  return new Set(unit);
 }

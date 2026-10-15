@@ -825,3 +825,101 @@ describe("history", () => {
     expect(undoDepth(store)).toBe(100);
   });
 });
+
+describe("clipboard, duplicate, layer order and groups", () => {
+  const rectAt = (id: string, x: number, z: number, extra = {}) =>
+    createElement({ type: "rectangle", id, x, y: 0, width: 50, height: 50, zIndex: z, ...extra });
+  const undoDepth = (store: ReturnType<typeof setup>["store"]) =>
+    store.getState().history.undoStack.length;
+
+  it("pasteIntoScene adds new elements on top as one undo step and selects them", () => {
+    const a = rectAt("a", 0, 1);
+    const { store, sent } = setup([a]);
+    store.getState().selectTool("ellipse");
+    expect(store.getState().pasteIntoScene([a], { x: 10, y: 10 })).toBe(true);
+    const ids = [...store.getState().selectedIds];
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe("a");
+    expect(store.getState().elements.get(ids[0] ?? "")).toMatchObject({
+      x: 10,
+      y: 10,
+      version: 1,
+      zIndex: 2,
+    });
+    expect(store.getState().tool).toBe("selection");
+    expect(sent).toHaveLength(1);
+    expect(undoDepth(store)).toBe(1);
+    store.getState().undo();
+    expect(store.getState().elements.get(ids[0] ?? "")?.isDeleted).toBe(true);
+  });
+
+  it("duplicateSelected copies the selection (whole groups) 10 screen px away", () => {
+    const a = rectAt("a", 0, 1, { groupIds: ["g"] });
+    const b = rectAt("b", 100, 2, { groupIds: ["g"] });
+    const { store } = setup([a, b]);
+    store.getState().setViewport({ x: 0, y: 0, scale: 2 });
+    store.getState().setSelection(["a"]);
+    expect(store.getState().duplicateSelected()).toBe(true);
+    const copies = [...store.getState().selectedIds].map((id) => store.getState().elements.get(id));
+    expect(copies.map((el) => el?.x).sort((p, q) => (p ?? 0) - (q ?? 0))).toEqual([5, 105]);
+    expect(new Set(copies.map((el) => el?.groupIds[0])).size).toBe(1);
+    expect(copies[0]?.groupIds[0]).not.toBe("g");
+    expect(undoDepth(store)).toBe(1);
+  });
+
+  it("copySelection returns the selected live elements, grown to whole groups", () => {
+    const a = rectAt("a", 0, 1, { groupIds: ["g"] });
+    const b = rectAt("b", 100, 2, { groupIds: ["g"] });
+    const c = rectAt("c", 200, 3);
+    const { store } = setup([a, b, c]);
+    store.getState().setSelection(["a"]);
+    expect(
+      store
+        .getState()
+        .copySelection()
+        .map((el) => el.id)
+        .sort(),
+    ).toEqual(["a", "b"]);
+    store.getState().clearSelection();
+    expect(store.getState().copySelection()).toEqual([]);
+  });
+
+  it("reorderSelected commits only the moved elements as one undo step", () => {
+    const { store, sent } = setup([rectAt("a", 0, 1), rectAt("b", 0, 2), rectAt("c", 0, 3)]);
+    store.getState().setSelection(["a"]);
+    expect(store.getState().reorderSelected("front")).toBe(true);
+    expect(sent[0]?.map((el) => el.id)).toEqual(["a"]);
+    expect(store.getState().elements.get("a")?.zIndex).toBeGreaterThan(3);
+    expect(undoDepth(store)).toBe(1);
+    expect(store.getState().reorderSelected("front")).toBe(false);
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.zIndex).toBe(1);
+  });
+
+  it("groupSelected and ungroupSelected are one undo step each and keep the selection", () => {
+    const { store } = setup([rectAt("a", 0, 1), rectAt("b", 0, 2)]);
+    store.getState().setSelection(["a", "b"]);
+    expect(store.getState().groupSelected()).toBe(true);
+    const g = store.getState().elements.get("a")?.groupIds[0];
+    expect(g).toBeTruthy();
+    expect(store.getState().elements.get("b")?.groupIds).toEqual([g]);
+    expect([...store.getState().selectedIds].sort()).toEqual(["a", "b"]);
+    expect(store.getState().ungroupSelected()).toBe(true);
+    expect(store.getState().elements.get("a")?.groupIds).toEqual([]);
+    expect(undoDepth(store)).toBe(2);
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.groupIds).toEqual([g]);
+  });
+
+  it("group needs two elements; nothing acts during a gesture", () => {
+    const { store } = setup([rectAt("a", 0, 1), rectAt("b", 0, 2)]);
+    store.getState().setSelection(["a"]);
+    expect(store.getState().groupSelected()).toBe(false);
+    store.getState().setSelection(["a", "b"]);
+    store.getState().beginTransform(["a"]);
+    expect(store.getState().groupSelected()).toBe(false);
+    expect(store.getState().reorderSelected("back")).toBe(false);
+    expect(store.getState().duplicateSelected()).toBe(false);
+    expect(store.getState().pasteIntoScene([rectAt("z", 0, 1)], { x: 0, y: 0 })).toBe(false);
+  });
+});

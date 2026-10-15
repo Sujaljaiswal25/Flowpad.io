@@ -39,9 +39,9 @@ describe("shortcutAction", () => {
   });
 
   it.each(["ctrlKey", "metaKey", "altKey"] as const)(
-    "never fires with %s held (Ctrl+A, Ctrl+D, Ctrl+V stay free)",
+    "single-key shortcuts never fire with %s held (Ctrl+A stays free; Ctrl+R is not the rectangle)",
     (mod) => {
-      for (const k of ["a", "d", "v", "r", "q", "Escape"]) {
+      for (const k of ["a", "r", "q", "o", "Escape"]) {
         expect(shortcutAction(key({ key: k, [mod]: true }))).toBeNull();
       }
     },
@@ -108,6 +108,69 @@ describe("undo and redo shortcuts", () => {
 
   it("modified letters never select tools", () => {
     expect(shortcutAction(key({ key: "r", ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe("edit shortcuts: duplicate, layer order, groups, clipboard", () => {
+  it.each(["ctrlKey", "metaKey"] as const)("%s+D duplicates", (mod) => {
+    expect(shortcutAction(key({ key: "d", [mod]: true }))).toEqual({ type: "duplicate" });
+  });
+
+  it("Ctrl+] / Ctrl+[ move forward and backward", () => {
+    expect(shortcutAction(key({ key: "]", ctrlKey: true }))).toEqual({
+      type: "order",
+      placement: "forward",
+    });
+    expect(shortcutAction(key({ key: "[", metaKey: true }))).toEqual({
+      type: "order",
+      placement: "backward",
+    });
+  });
+
+  it("Ctrl+Shift+] / [ move to front and back, also when Shift turns them into } and {", () => {
+    expect(
+      shortcutAction(key({ key: "}", code: "BracketRight", ctrlKey: true, shiftKey: true })),
+    ).toEqual({
+      type: "order",
+      placement: "front",
+    });
+    expect(
+      shortcutAction(key({ key: "{", code: "BracketLeft", ctrlKey: true, shiftKey: true })),
+    ).toEqual({
+      type: "order",
+      placement: "back",
+    });
+    expect(shortcutAction(key({ key: "]", ctrlKey: true, shiftKey: true }))).toEqual({
+      type: "order",
+      placement: "front",
+    });
+  });
+
+  it("falls back to the physical bracket keys when the layout reports another character", () => {
+    expect(shortcutAction(key({ key: "+", code: "BracketRight", ctrlKey: true }))).toEqual({
+      type: "order",
+      placement: "forward",
+    });
+  });
+
+  it("Ctrl+G groups and Ctrl+Shift+G ungroups", () => {
+    expect(shortcutAction(key({ key: "g", ctrlKey: true }))).toEqual({ type: "group" });
+    expect(shortcutAction(key({ key: "G", ctrlKey: true, shiftKey: true }))).toEqual({
+      type: "ungroup",
+    });
+  });
+
+  it("copy, cut and paste are listed but handled by the native clipboard events", () => {
+    expect(shortcutAction(key({ key: "c", ctrlKey: true }))).toEqual({ type: "clipboard" });
+    expect(shortcutAction(key({ key: "x", metaKey: true }))).toEqual({ type: "clipboard" });
+    expect(shortcutAction(key({ key: "v", ctrlKey: true }))).toEqual({ type: "clipboard" });
+    const labels = SHORTCUTS.filter((s) => s.action.type === "clipboard").map((s) => s.label);
+    expect(labels).toEqual(["Copy", "Cut", "Paste"]);
+  });
+
+  it("plain letters still pick tools (D is the diamond, G is nothing)", () => {
+    expect(shortcutAction(key({ key: "d" }))).toEqual({ type: "tool", tool: "diamond" });
+    expect(shortcutAction(key({ key: "g" }))).toBeNull();
   });
 });
 

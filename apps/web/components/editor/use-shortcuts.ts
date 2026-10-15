@@ -42,6 +42,27 @@ export function useShortcuts(): { spaceHeld: boolean } {
         state.setSelectionBox(null);
         return;
       }
+      // Copy, cut and paste are handled by the native clipboard events: never block them.
+      if (action.type === "clipboard") return;
+      if (
+        action.type === "duplicate" ||
+        action.type === "order" ||
+        action.type === "group" ||
+        action.type === "ungroup"
+      ) {
+        // Ctrl+D (bookmark), Cmd+[ (back) and Ctrl+G (find) keep their browser meaning
+        // unless the editor actually did something.
+        const acted =
+          action.type === "duplicate"
+            ? state.duplicateSelected()
+            : action.type === "order"
+              ? state.reorderSelected(action.placement)
+              : action.type === "group"
+                ? state.groupSelected()
+                : state.ungroupSelected();
+        if (acted) event.preventDefault();
+        return;
+      }
       if (action.type === "undo" || action.type === "redo") {
         // The store ignores them during gestures and history groups; preventDefault only
         // when something was actually undone or redone.
