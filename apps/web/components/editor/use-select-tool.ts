@@ -1,0 +1,211 @@
+"use client";
+
+import { screenToScene } from "@repo/common";
+import type { Point } from "@repo/common";
+import { useEffect, useState } from "react";
+import type { RefObject } from "react";
+import { visibleInZOrder } from "../../lib/canvas/element-props";
+import { toContainerPoint } from "../../lib/canvas/pointer";
+import {
+  boundsFromPoints,
+  idsInBox,
+  selectionAfterPointerDown,
+  selectionAfterRelease,
+  topmostHit,
+} from "../../lib/canvas/selection";
+import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { startsOnOverlay } from "./use-draw-tool";
+
+const PRIMARY_BUTTON = 0;
+/** A press must travel this far on screen before it becomes a move. */
+const MOVE_THRESHOLD_PX = 3;
+
+type Gesture =
+  | {
+      kind: "press";
+      pointerId: number;
+      startClient: Point;
+      startScene: Point;
+      hitId: string;
+      shift: boolean;
+      canDrag: boolean;
+      moving: boolean;
+    }
+  | { kind: "box"; pointerId: number; startScene: Point; base: Set<string> };
+
+/**
+ * Select tool (LLD 8.5 items 3 and 4): click and Shift-click selection, box selection and
+ * moving the selection. Positions are container-relative, converted with screenToScene.
+ * Returns whether the pointer hovers a selectable element (for the cursor).
+ */
+export function useSelectTool(containerRef: RefObject<HTMLElement | null>): {
+  hovering: boolean;
+} {
+  const store = useEditorStoreApi();
+  const [hovering, setHovering] = useState(false);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let gesture: Gesture | null = null;
+    let hoverFrame: number | null = null;
+    let lastHover: { clientX: number; clientY: number } | null = null;
+
+    const scenePoint = (event: { clientX: number; clientY: number }): Point =>
+      screenToScene(
+        toContainerPoint(event, container.getBoundingClientRect()),
+        store.getState().viewport,
+      );
+
+    const hitAt = (point: Point): string | null => {
+      const { elements, viewport } = store.getState();
+      return topmostHit(visibleInZOrder(elements), point, viewport.scale);
+    };
+
+    const release = () => {
+      if (gesture && container.hasPointerCapture(gesture.pointerId)) {
+        container.releasePointerCapture(gesture.pointerId);
+      }
+      gesture = null;
+    };
+
+    /** pointerup, pointercancel and blur all finish normally. */
+    const finish = (event?: PointerEvent) => {
+      if (!gesture) return;
+      const state = store.getState();
+      if (gesture.kind === "press") {
+        if (gesture.moving) {
+          state.endMove();
+        } else if (event?.type === "pointerup") {
+          const next = selectionAfterRelease(
+            state.selectedIds,
+            gesture.hitId,
+            gesture.shift,
+            false,
+          );
+          if (next) state.setSelection(next);
+        }
+      } else {
+        state.setSelectionBox(null);
+      }
+      release();
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== PRIMARY_BUTTON || gesture) return;
+      if (startsOnOverlay(event.target)) return;
+      const state = store.getState();
+      if (state.tool !== "selection") return;
+      event.preventDefault();
+      container.setPointerCapture(event.pointerId);
+      const point = scenePoint(event);
+      const hitId = hitAt(point);
+
+      if (hitId) {
+        const { selected, canDrag } = selectionAfterPointerDown(
+          state.selectedIds,
+          hitId,
+          event.shiftKey,
+        );
+        state.setSelection(selected);
+        gesture = {
+          kind: "press",
+          pointerId: event.pointerId,
+          startClient: { x: event.clientX, y: event.clientY },
+          startScene: point,
+          hitId,
+          shift: event.shiftKey,
+          canDrag,
+          moving: false,
+        };
+        return;
+      }
+
+      if (!event.shiftKey) state.clearSelection();
+      gesture = {
+        kind: "box",
+        pointerId: event.pointerId,
+        startScene: point,
+        base: event.shiftKey ? new Set(state.selectedIds) : new Set(),
+      };
+    };
+
+    const updateHover = () => {
+      hoverFrame = null;
+      if (!lastHover || gesture || store.getState().tool !== "selection") {
+        setHovering(false);
+        return;
+      }
+      setHovering(hitAt(scenePoint(lastHover)) !== null);
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!gesture) {
+        // Hover cursor: at most one hit test per animation frame.
+        lastHover = { clientX: event.clientX, clientY: event.clientY };
+        if (hoverFrame === null) hoverFrame = requestAnimationFrame(updateHover);
+        return;
+      }
+      if (event.pointerId !== gesture.pointerId) return;
+      const state = store.getState();
+      const point = scenePoint(event);
+
+      if (gesture.kind === "box") {
+        const box = boundsFromPoints(gesture.startScene, point);
+        state.setSelectionBox(box);
+        const ids = new Set(gesture.base);
+        for (const id of idsInBox(state.elements.values(), box)) ids.add(id);
+        state.setSelection(ids);
+        return;
+      }
+
+      if (!gesture.canDrag) return;
+      if (!gesture.moving) {
+        const distance = Math.hypot(
+          event.clientX - gesture.startClient.x,
+          event.clientY - gesture.startClient.y,
+        );
+        if (distance < MOVE_THRESHOLD_PX) return;
+        state.beginMove([...state.selectedIds]);
+        gesture.moving = true;
+      }
+      // Always the total distance from the start point, so positions never drift.
+      state.updateMove({ dx: point.x - gesture.startScene.x, dy: point.y - gesture.startScene.y });
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      if (gesture && event.pointerId === gesture.pointerId) finish(event);
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      if (gesture && event.pointerId === gesture.pointerId) finish(event);
+    };
+    const onBlur = () => finish();
+
+    // Escape is handled by the shortcut hook (it reverts a move or clears the box); here we
+    // only drop the pointer gesture.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && gesture) {
+        if (gesture.kind === "box") store.getState().setSelectionBox(null);
+        release();
+      }
+    };
+
+    container.addEventListener("pointerdown", onPointerDown);
+    container.addEventListener("pointermove", onPointerMove);
+    container.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+      container.removeEventListener("pointerdown", onPointerDown);
+      container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [containerRef, store]);
+
+  return { hovering };
+}

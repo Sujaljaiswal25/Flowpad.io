@@ -541,8 +541,20 @@ A small state machine in the store handles pointer events on the Stage:
    - **Tool lock:** a toolbar click selects a tool and clears the lock; a double-click selects and locks it; `Q` toggles the lock; Escape returns to select and unlocks. (This is unrelated to locked elements in item 7.)
    - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
 2. **Freedraw:** points closer than 1.5 px (in scene units) to the previous point are skipped, and the final path is simplified on commit.
-3. **Select tool:** click uses Konva hit detection. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
+3. **Select tool:** click uses **geometry hit-testing** (`pointInElement` in `common`), not Konva hit detection: it is pure and testable, works for culled elements, and the eraser reuses it. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
+   - The top-most selectable element under the pointer wins (`topmostHit`: top to bottom, a cheap `getElementBounds` pre-check, then `pointInElement`). The tolerance is 6 px on screen (`6 / scale` scene units), plus half the stroke width.
+   - Rectangle, ellipse and diamond: the inside is clickable only when filled or holding text; otherwise only the outline is. Lines, arrows and freedraw: distance to the path. Text: its box.
+   - Without Shift, pressing an unselected element selects only it; pressing a selected one keeps the selection so all of it can be dragged. Shift toggles. A click (no drag) on one element of a multi-selection selects only that element.
+   - Pressing empty space clears the selection (unless Shift) and starts a selection box (`selectionBox` in the store, drawn in the interaction layer). Every selectable element whose rotated bounds intersect the box is selected; with Shift the box adds to the selection.
+   - Locked and deleted elements are never selected. Right-clicks and pointer-downs on UI overlays never select or start a box.
+   - Escape clears the selection (and cancels a draft or box). The hover cursor is `move` over a selectable element, with at most one hit test per animation frame.
+   - Selected elements get a thin outline (1 px at any zoom, padded 4 px on screen, rotated with the element); several selected also get a dashed rectangle around all of them.
+   - Delete and Backspace commit tombstones for the selection and clear `selectedIds`, `activeIds` and the move state. They are ignored while typing in an input and during a move.
 4. **Move:** during `dragmove` only the Konva node moves. Position changes are committed to the store throttled to every 50 ms (so collaborators see live movement) and once more on `dragend`.
+   - A press becomes a move after 3 px on screen, so a click never moves anything.
+   - Implementation: the store holds a local `move` state (never sent): ids, start positions, copies of the originals (for the undo entry), the total distance and the part already committed. Committed positions are always **start + total distance** (no drift). The scene layer draws moving elements shifted by the not-yet-committed part (`moveOffset`), and the memo comparison includes that offset, so only moving nodes redraw between commits.
+   - `beginMove` adds the ids to `activeIds`; `endMove` (pointerup, pointercancel or window blur) commits the final position and clears them.
+   - Escape during a move reverts to the start positions. If anything was already committed, the revert is committed as new versions (versions never rewind).
 5. **Resize and rotate:** one `Konva.Transformer` attached to the selected nodes. On `transformend`, read the node's scale and rotation, convert them to new `width`, `height`, `angle`, reset scale to 1, then commit. Multi-select applies the same transform to every element.
 6. **Eraser:** deleting elements the pointer passes over, committed as tombstones on `pointerup`.
 7. **Locked elements** get `listening={false}` and cannot be selected (done in the element renderer: `groupProps` sets `listening = !locked`).

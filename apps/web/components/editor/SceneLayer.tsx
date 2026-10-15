@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { Layer } from "react-konva";
 import { visibleInZOrder } from "../../lib/canvas/element-props";
+import { moveOffset } from "../../lib/store/editor-store";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { ElementNode } from "./elements/ElementNode";
 
@@ -10,10 +11,18 @@ import { ElementNode } from "./elements/ElementNode";
 export function SceneLayer() {
   const elements = useEditorStore((state) => state.elements);
   const ordered = useMemo(() => visibleInZOrder(elements), [elements]);
+  // Only elements being moved get an offset, so only they redraw on pointer move.
+  const move = useEditorStore((state) => state.move);
+  const offset = useMemo(() => moveOffset({ move }), [move]);
+  const moving = useMemo(() => new Set(move?.ids), [move?.ids]);
   return (
     <Layer name="scene">
       {ordered.map((element) => (
-        <ElementNode key={element.id} element={element} />
+        <ElementNode
+          key={element.id}
+          element={element}
+          offset={offset && moving.has(element.id) ? offset : undefined}
+        />
       ))}
     </Layer>
   );

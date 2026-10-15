@@ -13,7 +13,11 @@ export interface KeyInput {
 }
 
 export type ShortcutAction =
-  { type: "tool"; tool: Tool } | { type: "toggleLock" } | { type: "escape" } | { type: "pan" };
+  | { type: "tool"; tool: Tool }
+  | { type: "toggleLock" }
+  | { type: "escape" }
+  | { type: "delete" }
+  | { type: "pan" };
 
 export interface Shortcut {
   /** KeyboardEvent.key in lower case ("space" for the space bar). */
@@ -36,8 +40,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     key: "escape",
     display: "Esc",
-    label: "Cancel drawing, back to select",
+    label: "Cancel, clear the selection, back to select",
     action: { type: "escape" },
+  },
+  { key: "delete", display: "Delete", label: "Delete the selection", action: { type: "delete" } },
+  {
+    key: "backspace",
+    display: "Backspace",
+    label: "Delete the selection",
+    action: { type: "delete" },
   },
   { key: "space", display: "Space", label: "Hold and drag to pan", action: { type: "pan" } },
 ];

@@ -131,3 +131,22 @@ describe("elementNodePropsEqual", () => {
     );
   });
 });
+
+describe("elementNodePropsEqual with a move offset", () => {
+  const el = createElement({ type: "rectangle", version: 3, versionNonce: 10 });
+  const at = (dx: number, dy: number) => ({ element: el, offset: { dx, dy } });
+
+  it("re-renders when the move offset changes, not when it stays the same", () => {
+    expect(elementNodePropsEqual(at(1, 2), at(1, 2))).toBe(true);
+    expect(elementNodePropsEqual({ element: el }, { element: el, offset: undefined })).toBe(true);
+    expect(elementNodePropsEqual(at(1, 2), at(1, 3))).toBe(false);
+    expect(elementNodePropsEqual({ element: el }, at(1, 0))).toBe(false);
+  });
+});
+
+describe("groupProps with a move offset", () => {
+  it("shifts the group by the offset", () => {
+    const el = createElement({ type: "rectangle", x: 10, y: 20, width: 100, height: 50 });
+    expect(groupProps(el, { dx: 5, dy: -5 })).toMatchObject({ x: 65, y: 40 });
+  });
+});

@@ -26,6 +26,12 @@ describe("shortcutAction", () => {
     expect(shortcutAction(key({ key: k.toUpperCase() }))).toEqual({ type: "tool", tool });
   });
 
+  it("Delete and Backspace delete the selection", () => {
+    expect(shortcutAction(key({ key: "Delete" }))).toEqual({ type: "delete" });
+    expect(shortcutAction(key({ key: "Backspace" }))).toEqual({ type: "delete" });
+    expect(shortcutAction(key({ key: "Backspace", ctrlKey: true }))).toBeNull();
+  });
+
   it("Q toggles the tool lock and Escape goes back to select", () => {
     expect(shortcutAction(key({ key: "q" }))).toEqual({ type: "toggleLock" });
     expect(shortcutAction(key({ key: "Escape" }))).toEqual({ type: "escape" });
@@ -61,7 +67,7 @@ describe("SHORTCUTS", () => {
 
   it("lists the lock, escape and pan shortcuts for the help dialog", () => {
     expect(SHORTCUTS.map((s) => s.action.type)).toEqual(
-      expect.arrayContaining(["toggleLock", "escape", "pan"]),
+      expect.arrayContaining(["toggleLock", "escape", "pan", "delete"]),
     );
   });
 });

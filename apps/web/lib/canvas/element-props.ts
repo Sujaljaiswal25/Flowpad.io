@@ -15,15 +15,21 @@ const DASH: Record<CanvasElement["strokeStyle"], number[] | undefined> = {
 
 const RADIANS_TO_DEGREES = 180 / Math.PI;
 
+/** Not-yet-committed move distance (scene units) for elements being dragged. */
+export interface MoveOffset {
+  dx: number;
+  dy: number;
+}
+
 /**
  * Group transform: placed at the box center with the offset at half the size, so Konva
  * rotates around the center. Children draw in local box coordinates (origin at x, y).
  */
-export function groupProps(element: CanvasElement) {
+export function groupProps(element: CanvasElement, offset?: MoveOffset) {
   const center = getElementCenter(element);
   return {
-    x: center.x,
-    y: center.y,
+    x: center.x + (offset?.dx ?? 0),
+    y: center.y + (offset?.dy ?? 0),
     offsetX: element.width / 2,
     offsetY: element.height / 2,
     rotation: element.angle * RADIANS_TO_DEGREES,
@@ -74,14 +80,17 @@ export function visibleInZOrder(elements: ReadonlyMap<string, CanvasElement>): C
 /**
  * React.memo comparison for element nodes. Every change bumps version and versionNonce,
  * and two clients can produce the same version with different nonces, so all three count.
+ * The move offset counts too, so only the elements being dragged redraw on pointer move.
  */
 export function elementNodePropsEqual(
-  prev: { element: CanvasElement },
-  next: { element: CanvasElement },
+  prev: { element: CanvasElement; offset?: MoveOffset },
+  next: { element: CanvasElement; offset?: MoveOffset },
 ): boolean {
   return (
     prev.element.id === next.element.id &&
     prev.element.version === next.element.version &&
-    prev.element.versionNonce === next.element.versionNonce
+    prev.element.versionNonce === next.element.versionNonce &&
+    (prev.offset?.dx ?? 0) === (next.offset?.dx ?? 0) &&
+    (prev.offset?.dy ?? 0) === (next.offset?.dy ?? 0)
   );
 }

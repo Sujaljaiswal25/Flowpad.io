@@ -1,8 +1,8 @@
 import { createElement } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SyncAdapter } from "../sync/sync-adapter";
-import { createEditorStore } from "./editor-store";
+import { createEditorStore, moveOffset } from "./editor-store";
 import { DEFAULT_TOOL, TOOLS } from "./tools";
 
 function fakeAdapter() {
@@ -276,5 +276,165 @@ describe("drawing", () => {
     store.getState().cancelDraft();
     expect(store.getState()).toMatchObject({ draft: null, tool: "arrow" });
     expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+});
+
+describe("selection", () => {
+  it("selectOnly, toggleSelected, setSelection and clearSelection", () => {
+    const { store } = setup();
+    const ids = () => [...store.getState().selectedIds].sort();
+    store.getState().selectOnly("a");
+    expect(ids()).toEqual(["a"]);
+    store.getState().toggleSelected("b");
+    expect(ids()).toEqual(["a", "b"]);
+    store.getState().toggleSelected("a");
+    expect(ids()).toEqual(["b"]);
+    store.getState().setSelection(["c", "d"]);
+    expect(ids()).toEqual(["c", "d"]);
+    store.getState().clearSelection();
+    expect(ids()).toEqual([]);
+  });
+
+  it("selectionBox is set and cleared", () => {
+    const { store } = setup();
+    const box = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
+    store.getState().setSelectionBox(box);
+    expect(store.getState().selectionBox).toEqual(box);
+    store.getState().setSelectionBox(null);
+    expect(store.getState().selectionBox).toBeNull();
+  });
+});
+
+describe("move", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setupMove() {
+    vi.useFakeTimers();
+    const a = createElement({ type: "rectangle", id: "a", x: 10, y: 20, width: 50, height: 50 });
+    const b = createElement({ type: "rectangle", id: "b", x: 100, y: 200, width: 50, height: 50 });
+    return { ...setup([a, b]), a, b };
+  }
+
+  it("beginMove marks the ids active and saves copies of the originals", () => {
+    const { store, a, b } = setupMove();
+    store.getState().beginMove(["a", "b"]);
+    const { move, activeIds } = store.getState();
+    expect([...activeIds].sort()).toEqual(["a", "b"]);
+    expect(move?.originals).toEqual([a, b]);
+  });
+
+  it("commits at once, then at most every 50 ms, then once more at the end", () => {
+    const { store, sent } = setupMove();
+    store.getState().beginMove(["a"]);
+    store.getState().updateMove({ dx: 1, dy: 0 });
+    expect(sent).toHaveLength(1);
+    store.getState().updateMove({ dx: 2, dy: 0 });
+    store.getState().updateMove({ dx: 3, dy: 0 });
+    expect(sent).toHaveLength(1);
+    vi.advanceTimersByTime(50);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.[0]).toMatchObject({ id: "a", x: 13 });
+    store.getState().updateMove({ dx: 4, dy: 1 });
+    store.getState().endMove();
+    expect(sent).toHaveLength(3);
+    expect(store.getState().elements.get("a")).toMatchObject({ x: 14, y: 21 });
+    expect(store.getState().move).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+
+  it("the render offset is what is not committed yet, so nothing jumps", () => {
+    const { store } = setupMove();
+    store.getState().beginMove(["a"]);
+    store.getState().updateMove({ dx: 5, dy: 5 }); // committed at once
+    store.getState().updateMove({ dx: 8, dy: 9 }); // pending
+    const state = store.getState();
+    expect(state.elements.get("a")).toMatchObject({ x: 15, y: 25 });
+    expect(moveOffset(state)).toEqual({ dx: 3, dy: 4 });
+  });
+
+  it("many small moves end at exactly start + total distance (no drift)", () => {
+    const { store } = setupMove();
+    store.getState().beginMove(["a", "b"]);
+    let total = 0;
+    for (let i = 1; i <= 1000; i++) {
+      total = i * 0.1; // the hook passes the total distance from the start point
+      store.getState().updateMove({ dx: total, dy: -total / 3 });
+      if (i % 7 === 0) vi.advanceTimersByTime(50);
+    }
+    store.getState().endMove();
+    expect(store.getState().elements.get("a")).toMatchObject({ x: 10 + total, y: 20 - total / 3 });
+    expect(store.getState().elements.get("b")).toMatchObject({
+      x: 100 + total,
+      y: 200 - total / 3,
+    });
+  });
+
+  it("a move with no distance commits nothing", () => {
+    const { store, sent } = setupMove();
+    store.getState().beginMove(["a"]);
+    store.getState().endMove();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("cancelMove before any commit just drops the move", () => {
+    const { store, sent, a } = setupMove();
+    store.getState().beginMove(["a"]);
+    store.getState().cancelMove();
+    expect(sent).toHaveLength(0);
+    expect(store.getState().elements.get("a")).toBe(a);
+    expect(store.getState().move).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+
+  it("cancelMove after commits reverts to the start positions as new versions", () => {
+    const { store, sent } = setupMove();
+    store.getState().beginMove(["a", "b"]);
+    store.getState().updateMove({ dx: 30, dy: 40 });
+    const versionAfterMove = store.getState().elements.get("a")?.version ?? 0;
+    store.getState().updateMove({ dx: 60, dy: 80 });
+    store.getState().cancelMove();
+    vi.advanceTimersByTime(200); // a pending throttled commit must not fire afterwards
+    expect(store.getState().elements.get("a")).toMatchObject({ x: 10, y: 20 });
+    expect(store.getState().elements.get("b")).toMatchObject({ x: 100, y: 200 });
+    expect(store.getState().elements.get("a")?.version).toBe(versionAfterMove + 1);
+    expect(
+      sent
+        .at(-1)
+        ?.map((el) => el.id)
+        .sort(),
+    ).toEqual(["a", "b"]);
+    expect(store.getState().move).toBeNull();
+  });
+});
+
+describe("deleteSelected", () => {
+  it("commits tombstones and clears selection, activeIds and move", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const b = createElement({ type: "ellipse", id: "b" });
+    const { store, sent } = setup([a, b]);
+    store.getState().setSelection(["a", "b"]);
+    store.getState().setActiveIds(new Set(["a"]));
+    store.getState().deleteSelected();
+    const state = store.getState();
+    expect(state.elements.get("a")).toMatchObject({ isDeleted: true, version: 2 });
+    expect(state.elements.get("b")).toMatchObject({ isDeleted: true, version: 2 });
+    expect(state.elements.size).toBe(2);
+    expect(sent).toHaveLength(1);
+    expect(state.selectedIds.size).toBe(0);
+    expect(state.activeIds.size).toBe(0);
+    expect(state.move).toBeNull();
+  });
+
+  it("does nothing during a move or without a selection", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store, sent } = setup([a]);
+    store.getState().deleteSelected();
+    store.getState().setSelection(["a"]);
+    store.getState().beginMove(["a"]);
+    store.getState().deleteSelected();
+    expect(sent).toHaveLength(0);
+    expect(store.getState().elements.get("a")?.isDeleted).toBe(false);
   });
 });

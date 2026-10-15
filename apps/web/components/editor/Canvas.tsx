@@ -13,6 +13,7 @@ import type { Size } from "./use-container-size";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
 import { useDrawTool } from "./use-draw-tool";
+import { useSelectTool } from "./use-select-tool";
 import { useWheel } from "./use-wheel";
 
 /**
@@ -33,6 +34,8 @@ export function Canvas({
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
   useDrawTool(containerRef);
+  const { hovering } = useSelectTool(containerRef);
+  const moving = useEditorStore((state) => state.move !== null);
 
   const cursor = panning
     ? "grabbing"
@@ -40,7 +43,9 @@ export function Canvas({
       ? "grab"
       : drawTool
         ? "crosshair"
-        : "default";
+        : moving || hovering
+          ? "move"
+          : "default";
 
   return (
     <div

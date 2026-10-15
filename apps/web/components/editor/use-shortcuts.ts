@@ -6,7 +6,8 @@ import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
 /**
  * Keyboard shortcuts from lib/canvas/shortcuts.ts, plus Space-to-pan. Returns whether Space
- * is held. While a draft is being drawn only Escape works (it cancels the draft).
+ * is held. While a draft is being drawn only Escape works (it cancels the draft). Delete and
+ * Backspace are ignored while typing (isTypingTarget) and during a move.
  */
 export function useShortcuts(): { spaceHeld: boolean } {
   const store = useEditorStoreApi();
@@ -25,13 +26,26 @@ export function useShortcuts(): { spaceHeld: boolean } {
       if (!action || action.type === "pan") return;
       const state = store.getState();
       if (action.type === "escape") {
+        // During a move Escape only reverts it; otherwise it cancels a draft or selection
+        // box, clears the selection and returns to the select tool.
+        if (state.move) {
+          state.cancelMove();
+          return;
+        }
         state.resetTool();
+        state.clearSelection();
+        state.setSelectionBox(null);
         return;
       }
       if (event.repeat || state.draft) return;
       event.preventDefault();
-      if (action.type === "tool") state.selectTool(action.tool);
-      else state.toggleToolLock();
+      if (action.type === "delete") {
+        if (!state.move) state.deleteSelected();
+      } else if (action.type === "tool") {
+        state.selectTool(action.tool);
+      } else {
+        state.toggleToolLock();
+      }
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code !== "Space") return;

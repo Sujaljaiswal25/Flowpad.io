@@ -1,7 +1,10 @@
 import { bumpElement } from "@repo/common";
-import type { CanvasElement, Point, Viewport } from "@repo/common";
+import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
+import type { MoveOffset } from "../canvas/element-props";
+import { createThrottle } from "../canvas/throttle";
+import type { Throttle } from "../canvas/throttle";
 import type { SyncAdapter } from "../sync/sync-adapter";
 import { DEFAULT_TOOL } from "./tools";
 import type { Tool } from "./tools";
@@ -34,6 +37,31 @@ export const DEFAULT_STYLE: CurrentStyle = {
   textAlign: "left",
 };
 
+/** Commit interval while moving, so collaborators see live movement (LLD 8.5 item 4). */
+export const MOVE_COMMIT_INTERVAL_MS = 50;
+
+/** An in-progress move of the selection. Local only; never sent to the adapter. */
+export interface MoveState {
+  ids: string[];
+  /** Positions at beginMove. Committed positions are always start + total distance. */
+  start: Map<string, Point>;
+  /** Copies of the elements at beginMove, for the undo entry (TODO(history)). */
+  originals: CanvasElement[];
+  /** Total distance from the start (scene units). */
+  delta: MoveOffset;
+  /** The part of delta already committed. */
+  committed: MoveOffset;
+  /** Whether any position was committed yet (cancel must then commit a revert). */
+  committedAny: boolean;
+}
+
+/** The not-yet-committed part of a move; the scene layer draws moving elements shifted by it. */
+export function moveOffset(state: Pick<EditorState, "move">): MoveOffset | null {
+  const { move } = state;
+  if (!move) return null;
+  return { dx: move.delta.dx - move.committed.dx, dy: move.delta.dy - move.committed.dy };
+}
+
 export interface EditorState {
   /** All elements by id, tombstones included. Elements are never removed on delete. */
   elements: Map<string, CanvasElement>;
@@ -49,6 +77,9 @@ export interface EditorState {
   /** Elements being dragged or edited locally; they ignore remote updates until released. */
   activeIds: Set<string>;
   currentStyle: CurrentStyle;
+  /** The box being dragged by the select tool (scene), drawn in the interaction layer. */
+  selectionBox: Bounds | null;
+  move: MoveState | null;
 }
 
 export interface EditorActions {
@@ -80,6 +111,21 @@ export interface EditorActions {
   completeDraft(): void;
   /** Discards the draft (Escape, pointercancel, window blur). */
   cancelDraft(): void;
+  selectOnly(id: string): void;
+  toggleSelected(id: string): void;
+  setSelection(ids: Iterable<string>): void;
+  clearSelection(): void;
+  setSelectionBox(box: Bounds | null): void;
+  /** Starts moving these elements: marks them active and saves copies for undo. */
+  beginMove(ids: readonly string[]): void;
+  /** Total distance from the start. Commits at once, then at most every 50 ms. */
+  updateMove(delta: MoveOffset): void;
+  /** Commits the final position and clears the move (pointerup, pointercancel, blur). */
+  endMove(): void;
+  /** Escape: back to the start positions (committed as new versions if needed). */
+  cancelMove(): void;
+  /** Delete / Backspace: tombstones for the selection. Ignored during a move. */
+  deleteSelected(): void;
   setViewport(viewport: Viewport): void;
   setSelectedIds(ids: Set<string>): void;
   setDraft(draft: CanvasElement | null): void;
@@ -90,67 +136,178 @@ export interface EditorActions {
 export type EditorStore = EditorState & EditorActions;
 
 export function createEditorStore(adapter: SyncAdapter) {
-  return createStore<EditorStore>()((set, get) => ({
-    elements: new Map(),
-    selectedIds: new Set(),
-    tool: DEFAULT_TOOL,
-    toolLocked: false,
-    viewport: { x: 0, y: 0, scale: 1 },
-    draft: null,
-    draftOrigin: null,
-    activeIds: new Set(),
-    currentStyle: DEFAULT_STYLE,
+  let moveThrottle: Throttle | null = null;
 
-    commit: (changed) => {
-      if (changed.length === 0) return;
-      const elements = new Map(get().elements);
-      const committed = changed.map((element) => {
-        const stored = elements.get(element.id);
-        const next = stored
-          ? bumpElement({ ...element, version: stored.version, versionNonce: stored.versionNonce })
-          : element;
-        elements.set(next.id, next);
-        return next;
-      });
-      // TODO(history): push {before, after} here once history lands (LLD 8.9).
-      set({ elements });
-      adapter.sendElements(committed);
-    },
+  return createStore<EditorStore>()((set, get) => {
+    /** Commits start + total distance for every moved element, if anything changed. */
+    const commitMove = () => {
+      const move = get().move;
+      if (!move) return;
+      if (move.delta.dx === move.committed.dx && move.delta.dy === move.committed.dy) return;
+      const { elements } = get();
+      const changed: CanvasElement[] = [];
+      for (const id of move.ids) {
+        const element = elements.get(id);
+        const start = move.start.get(id);
+        if (element && start) {
+          changed.push({ ...element, x: start.x + move.delta.dx, y: start.y + move.delta.dy });
+        }
+      }
+      get().commit(changed);
+      set({ move: { ...move, committed: { ...move.delta }, committedAny: true } });
+    };
 
-    hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
-    setTool: (tool) => set({ tool }),
-    selectTool: (tool) => set({ tool, toolLocked: false }),
-    lockTool: (tool) => set({ tool, toolLocked: true }),
-    toggleToolLock: () => set({ toolLocked: !get().toolLocked }),
-    resetTool: () => set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null }),
+    const stopThrottle = () => {
+      moveThrottle?.cancel();
+      moveThrottle = null;
+    };
 
-    beginDraft: (point) => {
-      const { tool, currentStyle, elements } = get();
-      if (!isDrawTool(tool)) return;
-      set({ draft: startDraft(tool, point, currentStyle, elements.values()), draftOrigin: point });
-    },
-    moveDraft: (point, shift) => {
-      const { draft, draftOrigin } = get();
-      if (!draft || !draftOrigin) return;
-      set({ draft: updateDraft(draft, draftOrigin, point, shift) });
-    },
-    completeDraft: () => {
-      const { draft, viewport, toolLocked } = get();
-      if (!draft) return;
-      set({ draft: null, draftOrigin: null });
-      const element = finishDraft(draft, viewport.scale);
-      if (!element) return; // A click, not a drawing: the tool stays active.
-      // TODO(history): one history entry per drawn element, pushed by commit (LLD 8.9).
-      get().commit([element]);
-      if (!toolLocked) set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
-    },
-    cancelDraft: () => set({ draft: null, draftOrigin: null }),
-    setViewport: (viewport) => set({ viewport }),
-    setSelectedIds: (selectedIds) => set({ selectedIds }),
-    setDraft: (draft) => set({ draft }),
-    setActiveIds: (activeIds) => set({ activeIds }),
-    setCurrentStyle: (style) => set({ currentStyle: { ...get().currentStyle, ...style } }),
-  }));
+    return {
+      elements: new Map(),
+      selectedIds: new Set(),
+      tool: DEFAULT_TOOL,
+      toolLocked: false,
+      viewport: { x: 0, y: 0, scale: 1 },
+      draft: null,
+      draftOrigin: null,
+      activeIds: new Set(),
+      currentStyle: DEFAULT_STYLE,
+      selectionBox: null,
+      move: null,
+
+      commit: (changed) => {
+        if (changed.length === 0) return;
+        const elements = new Map(get().elements);
+        const committed = changed.map((element) => {
+          const stored = elements.get(element.id);
+          const next = stored
+            ? bumpElement({
+                ...element,
+                version: stored.version,
+                versionNonce: stored.versionNonce,
+              })
+            : element;
+          elements.set(next.id, next);
+          return next;
+        });
+        // TODO(history): push {before, after} here once history lands (LLD 8.9).
+        set({ elements });
+        adapter.sendElements(committed);
+      },
+
+      hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
+      setTool: (tool) => set({ tool }),
+      selectTool: (tool) => set({ tool, toolLocked: false }),
+      lockTool: (tool) => set({ tool, toolLocked: true }),
+      toggleToolLock: () => set({ toolLocked: !get().toolLocked }),
+      resetTool: () =>
+        set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null }),
+
+      beginDraft: (point) => {
+        const { tool, currentStyle, elements } = get();
+        if (!isDrawTool(tool)) return;
+        set({
+          draft: startDraft(tool, point, currentStyle, elements.values()),
+          draftOrigin: point,
+        });
+      },
+      moveDraft: (point, shift) => {
+        const { draft, draftOrigin } = get();
+        if (!draft || !draftOrigin) return;
+        set({ draft: updateDraft(draft, draftOrigin, point, shift) });
+      },
+      completeDraft: () => {
+        const { draft, viewport, toolLocked } = get();
+        if (!draft) return;
+        set({ draft: null, draftOrigin: null });
+        const element = finishDraft(draft, viewport.scale);
+        if (!element) return; // A click, not a drawing: the tool stays active.
+        // TODO(history): one history entry per drawn element, pushed by commit (LLD 8.9).
+        get().commit([element]);
+        if (!toolLocked) set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
+      },
+      cancelDraft: () => set({ draft: null, draftOrigin: null }),
+      selectOnly: (id) => set({ selectedIds: new Set([id]) }),
+      toggleSelected: (id) => {
+        const selectedIds = new Set(get().selectedIds);
+        if (selectedIds.has(id)) selectedIds.delete(id);
+        else selectedIds.add(id);
+        set({ selectedIds });
+      },
+      setSelection: (ids) => set({ selectedIds: new Set(ids) }),
+      clearSelection: () => set({ selectedIds: new Set() }),
+      setSelectionBox: (selectionBox) => set({ selectionBox }),
+
+      beginMove: (ids) => {
+        const { elements } = get();
+        const moving = ids
+          .map((id) => elements.get(id))
+          .filter((el): el is CanvasElement => !!el && !el.isDeleted && !el.locked);
+        if (moving.length === 0) return;
+        stopThrottle();
+        moveThrottle = createThrottle(commitMove, MOVE_COMMIT_INTERVAL_MS);
+        set({
+          move: {
+            ids: moving.map((el) => el.id),
+            start: new Map(moving.map((el) => [el.id, { x: el.x, y: el.y }])),
+            originals: moving.map((el) => ({ ...el })),
+            delta: { dx: 0, dy: 0 },
+            committed: { dx: 0, dy: 0 },
+            committedAny: false,
+          },
+          activeIds: new Set(moving.map((el) => el.id)),
+        });
+      },
+      updateMove: (delta) => {
+        const move = get().move;
+        if (!move) return;
+        set({ move: { ...move, delta: { ...delta } } });
+        moveThrottle?.call();
+      },
+      endMove: () => {
+        if (!get().move) return;
+        stopThrottle();
+        commitMove();
+        // TODO(history): one entry for the whole move: before = move.originals, after = the
+        // committed elements (LLD 8.9).
+        set({ move: null, activeIds: new Set() });
+      },
+      cancelMove: () => {
+        const move = get().move;
+        if (!move) return;
+        stopThrottle();
+        if (move.committedAny) {
+          const { elements } = get();
+          const reverted: CanvasElement[] = [];
+          for (const id of move.ids) {
+            const element = elements.get(id);
+            const start = move.start.get(id);
+            if (element && start) reverted.push({ ...element, x: start.x, y: start.y });
+          }
+          get().commit(reverted);
+        }
+        set({ move: null, activeIds: new Set() });
+      },
+      deleteSelected: () => {
+        const { move, selectedIds, elements } = get();
+        if (move) return;
+        const deleted: CanvasElement[] = [];
+        for (const id of selectedIds) {
+          const element = elements.get(id);
+          if (element && !element.isDeleted) deleted.push({ ...element, isDeleted: true });
+        }
+        if (deleted.length === 0) return;
+        // TODO(history): one entry for the deletion (LLD 8.9).
+        get().commit(deleted);
+        set({ selectedIds: new Set(), activeIds: new Set(), move: null });
+      },
+      setViewport: (viewport) => set({ viewport }),
+      setSelectedIds: (selectedIds) => set({ selectedIds }),
+      setDraft: (draft) => set({ draft }),
+      setActiveIds: (activeIds) => set({ activeIds }),
+      setCurrentStyle: (style) => set({ currentStyle: { ...get().currentStyle, ...style } }),
+    };
+  });
 }
 
 export type EditorStoreApi = ReturnType<typeof createEditorStore>;

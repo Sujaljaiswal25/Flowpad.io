@@ -4,6 +4,7 @@ import type { CanvasElement } from "@repo/common";
 import { memo } from "react";
 import { Group } from "react-konva";
 import { elementNodePropsEqual, groupProps } from "../../../lib/canvas/element-props";
+import type { MoveOffset } from "../../../lib/canvas/element-props";
 import {
   ArrowShape,
   DiamondShape,
@@ -38,13 +39,20 @@ function renderShape(element: CanvasElement) {
  * center (LLD 8.4). Not memoized: used directly for the draft, which changes without a new
  * version.
  */
-export function ElementShape({ element }: { element: CanvasElement }) {
+export function ElementShape({ element, offset }: { element: CanvasElement; offset?: MoveOffset }) {
   return (
-    <Group id={element.id} name={`element element-${element.type}`} {...groupProps(element)}>
+    <Group
+      id={element.id}
+      name={`element element-${element.type}`}
+      {...groupProps(element, offset)}
+    >
       {renderShape(element)}
     </Group>
   );
 }
 
-/** Committed elements: re-renders only when id, version or versionNonce change. */
+/**
+ * Committed elements: re-renders only when id, version, versionNonce or the move offset
+ * change.
+ */
 export const ElementNode = memo(ElementShape, elementNodePropsEqual);

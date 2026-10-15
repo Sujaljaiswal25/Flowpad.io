@@ -13,7 +13,7 @@ const PRIMARY_BUTTON = 0;
 /** Marks UI that floats over the canvas (toolbar, zoom, dev tools); it never starts a draft. */
 export const UI_OVERLAY_ATTRIBUTE = "data-ui-overlay";
 
-function startsOnOverlay(target: EventTarget | null): boolean {
+export function startsOnOverlay(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(`[${UI_OVERLAY_ATTRIBUTE}]`) !== null;
 }
 
