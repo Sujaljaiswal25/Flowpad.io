@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { Group, Layer } from "react-konva";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { ElementShape } from "./elements/ElementNode";
+import { BindingHighlight } from "./BindingHighlight";
 import { EndpointHandles } from "./EndpointHandles";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { SelectionTransformer } from "./SelectionTransformer";
@@ -45,6 +46,7 @@ export function InteractionLayer() {
       {!editingText && <SelectionOverlay handlesShown={showHandles} />}
       {showHandles && !singleLinear && <SelectionTransformer selected={selected} />}
       {showHandles && singleLinear && <EndpointHandles element={singleLinear} />}
+      <BindingHighlight />
       <Group listening={false}>
         {pointEdit && <ElementShape element={pointEdit.preview} />}
         {draft && <ElementShape element={draft} />}

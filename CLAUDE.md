@@ -48,7 +48,8 @@ apps/
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (font
                           stacks, line height), text-measure.ts (the only text measurement),
-                          text-edit.ts (hit, layouts, fit, applyTextEdit), alt-guard.ts
+                          text-edit.ts (hit, layouts, fit, applyTextEdit), binding-preview.ts
+                          (live bound-arrow preview), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
@@ -72,11 +73,13 @@ packages/
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
                           paste.ts (pasteElements), z-order.ts (front/back/forward/backward),
                           groups.ts (group, ungroup, expandToGroups),
-                          linear-edit.ts (moveLinearPoint), style.ts
+                          linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
                           snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
                           getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
-                          getArrowheadPoints), viewport.ts (screenToScene,
+                          getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
+                          findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
+                          viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
@@ -150,6 +153,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
+- Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates must not be recomputed (`TODO(phase 4)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
 - Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `lib/test/fake-measure.ts`. Font stacks and the line height come only from `fonts.ts`, for Konva, measurement, the textarea and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).

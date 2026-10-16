@@ -12,17 +12,11 @@ export function linearPointsInScene(element: LinearElement): Point[] {
 }
 
 /**
- * The element with point `index` moved to `scenePoint`. The other points stay where they
- * are on screen; the rotation is folded into the points (angle becomes 0) and the box is
- * rebuilt as the points' bounding box with points relative to it.
+ * The element with its points at these scene positions: the rotation is folded into the
+ * points (angle becomes 0) and the box is rebuilt as the points' bounding box with points
+ * relative to it.
  */
-export function moveLinearPoint<T extends LinearElement>(
-  element: T,
-  index: number,
-  scenePoint: Point,
-): T {
-  const scene = linearPointsInScene(element);
-  scene[index] = scenePoint;
+export function withScenePoints<T extends LinearElement>(element: T, scene: readonly Point[]): T {
   const xs = scene.map((p) => p.x);
   const ys = scene.map((p) => p.y);
   const x = Math.min(...xs);
@@ -36,4 +30,18 @@ export function moveLinearPoint<T extends LinearElement>(
     angle: 0,
     points: scene.map((p) => [p.x - x, p.y - y] as [number, number]),
   };
+}
+
+/**
+ * The element with point `index` moved to `scenePoint`. The other points stay where they
+ * are on screen (see withScenePoints).
+ */
+export function moveLinearPoint<T extends LinearElement>(
+  element: T,
+  index: number,
+  scenePoint: Point,
+): T {
+  const scene = linearPointsInScene(element);
+  scene[index] = scenePoint;
+  return withScenePoints(element, scene);
 }

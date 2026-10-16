@@ -33,7 +33,10 @@ export function useDrawTool(
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    let drawing: { pointerId: number; last: Point; shift: boolean } | null = null;
+    // bind: false while Ctrl/Cmd is held (an arrow end then never binds to a shape).
+    let drawing: { pointerId: number; last: Point; shift: boolean; bind: boolean } | null = null;
+    const bindFor = (event: { ctrlKey: boolean; metaKey: boolean }) =>
+      !(event.ctrlKey || event.metaKey);
 
     const scenePoint = (event: { clientX: number; clientY: number }): Point =>
       screenToScene(
@@ -63,20 +66,26 @@ export function useDrawTool(
       event.preventDefault();
       container.setPointerCapture(event.pointerId);
       const point = scenePoint(event);
-      drawing = { pointerId: event.pointerId, last: point, shift: event.shiftKey };
-      store.getState().beginDraft(point);
+      drawing = {
+        pointerId: event.pointerId,
+        last: point,
+        shift: event.shiftKey,
+        bind: bindFor(event),
+      };
+      store.getState().beginDraft(point, { bind: drawing.bind });
     };
 
     const onPointerMove = (event: PointerEvent) => {
       if (!drawing || event.pointerId !== drawing.pointerId) return;
       drawing.last = scenePoint(event);
       drawing.shift = event.shiftKey;
-      store.getState().moveDraft(drawing.last, drawing.shift);
+      drawing.bind = bindFor(event);
+      store.getState().moveDraft(drawing.last, drawing.shift, drawing.bind);
     };
 
     const onPointerUp = (event: PointerEvent) => {
       if (!drawing || event.pointerId !== drawing.pointerId) return;
-      store.getState().moveDraft(scenePoint(event), event.shiftKey);
+      store.getState().moveDraft(scenePoint(event), event.shiftKey, bindFor(event));
       stop(false);
     };
 
@@ -84,11 +93,12 @@ export function useDrawTool(
       if (drawing && event.pointerId === drawing.pointerId) stop(true);
     };
 
-    // Pressing or releasing Shift updates the draft without moving the pointer.
+    // Pressing or releasing Shift or Ctrl/Cmd updates the draft without moving the pointer.
     const onShift = (event: KeyboardEvent) => {
-      if (!drawing || event.key !== "Shift") return;
-      drawing.shift = event.type === "keydown";
-      store.getState().moveDraft(drawing.last, drawing.shift);
+      if (!drawing || !["Shift", "Control", "Meta"].includes(event.key)) return;
+      drawing.shift = event.shiftKey;
+      drawing.bind = bindFor(event);
+      store.getState().moveDraft(drawing.last, drawing.shift, drawing.bind);
     };
 
     const onBlur = () => stop(true);

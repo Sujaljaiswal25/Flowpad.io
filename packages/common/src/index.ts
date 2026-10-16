@@ -1,3 +1,4 @@
+export * from "./binding.js";
 export * from "./bounds.js";
 export * from "./diagram-spec.js";
 export * from "./draw.js";

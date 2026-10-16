@@ -68,7 +68,9 @@ export function EndpointHandles({ element }: { element: LinearElement }) {
             onDragStart={() => store.getState().beginPointEdit(element.id, index)}
             onDragMove={(e) => {
               const state = store.getState();
-              state.updatePointEdit({ x: e.target.x(), y: e.target.y() }, e.evt.shiftKey);
+              // Ctrl/Cmd held: the end does not bind to a shape (Alt is never used for this).
+              const bind = !(e.evt.ctrlKey || e.evt.metaKey);
+              state.updatePointEdit({ x: e.target.x(), y: e.target.y() }, e.evt.shiftKey, bind);
               // Put the handle on the real (possibly snapped) endpoint. React may pass the
               // same x/y as last render, so react-konva would not reset Konva's drag position.
               const preview = store.getState().pointEdit?.preview;

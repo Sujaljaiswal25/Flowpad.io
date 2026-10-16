@@ -16,6 +16,17 @@ import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 import { SELECTION_COLOR } from "../../lib/theme";
 
 const ANCHOR_SIZE_PX = 9;
+
+/** The element data for a node right now (the same conversion for the preview and the commit). */
+function nodeElement(element: CanvasElement, node: Konva.Node): CanvasElement {
+  return elementFromNodeTransform(element, {
+    x: node.x(),
+    y: node.y(),
+    scaleX: node.scaleX(),
+    scaleY: node.scaleY(),
+    rotation: node.rotation(),
+  });
+}
 const ROTATE_ANCHOR_OFFSET_PX = 24;
 
 /**
@@ -28,6 +39,13 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
   const store = useEditorStoreApi();
   const transformerRef = useRef<Konva.Transformer>(null);
   const cancelling = useRef(false);
+  const previewFrame = useRef<number | null>(null);
+
+  const stopPreview = () => {
+    if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+    previewFrame.current = null;
+  };
+  useEffect(() => stopPreview, []);
 
   const ids = useMemo(() => transformableIds(selected), [selected]);
   const settings = useMemo(() => transformerSettings(selected), [selected]);
@@ -67,7 +85,26 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
     store.getState().beginTransform(ids);
   };
 
+  // Bound arrows follow live (LLD 8.6): at most once per animation frame, only when some
+  // arrow is bound to the transformed shapes.
+  const onTransform = () => {
+    if (previewFrame.current !== null || !store.getState().transform?.boundArrowIds.length) return;
+    previewFrame.current = requestAnimationFrame(() => {
+      previewFrame.current = null;
+      const transformer = transformerRef.current;
+      const { elements, transform } = store.getState();
+      if (!transformer || !transform) return;
+      const preview: CanvasElement[] = [];
+      for (const node of transformer.nodes()) {
+        const element = elements.get(node.id());
+        if (element) preview.push(nodeElement(element, node));
+      }
+      store.getState().previewTransform(preview);
+    });
+  };
+
   const onTransformEnd = () => {
+    stopPreview();
     const transformer = transformerRef.current;
     if (!transformer) return;
     const { elements } = store.getState();
@@ -89,15 +126,7 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
     for (const node of nodes) {
       const element = elements.get(node.id());
       if (!element) continue;
-      updated.push(
-        elementFromNodeTransform(element, {
-          x: node.x(),
-          y: node.y(),
-          scaleX: node.scaleX(),
-          scaleY: node.scaleY(),
-          rotation: node.rotation(),
-        }),
-      );
+      updated.push(nodeElement(element, node));
       // Konva nodes never keep scale: the size now lives in the element data.
       node.setAttrs({ scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 });
     }
@@ -124,6 +153,7 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
       borderStrokeWidth={1}
       rotateAnchorOffset={ROTATE_ANCHOR_OFFSET_PX}
       onTransformStart={onTransformStart}
+      onTransform={onTransform}
       onTransformEnd={onTransformEnd}
     />
   );

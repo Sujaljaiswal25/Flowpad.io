@@ -1,7 +1,13 @@
-import { MAX_TEXT_LENGTH, createElement } from "@repo/common";
+import {
+  MAX_TEXT_LENGTH,
+  createElement,
+  linearPointsInScene,
+  nearestOutlinePoint,
+} from "@repo/common";
 import type { CanvasElement, ElementOfType } from "@repo/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEXT_LINE_HEIGHT } from "../canvas/fonts";
+import { elementFromNodeTransform } from "../canvas/transform";
 import type { SyncAdapter } from "../sync/sync-adapter";
 import { fakeMeasure } from "../test/fake-measure";
 import { createEditorStore, moveOffset } from "./editor-store";
@@ -1324,5 +1330,290 @@ describe("text editing", () => {
       x: 44,
       y: 100,
     });
+  });
+});
+
+describe("arrow binding", () => {
+  // Two boxes 200 apart and an arrow bound to both (right edge of s to left edge of t).
+  const s = createElement({
+    type: "rectangle",
+    id: "s",
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    zIndex: 1,
+  });
+  const t = createElement({
+    type: "rectangle",
+    id: "t",
+    x: 300,
+    y: 0,
+    width: 100,
+    height: 100,
+    zIndex: 2,
+  });
+  const a = createElement({
+    type: "arrow",
+    id: "a",
+    x: 100,
+    y: 50,
+    width: 200,
+    height: 0,
+    points: [
+      [0, 0],
+      [200, 0],
+    ],
+    endArrowhead: "arrow",
+    startBinding: { elementId: "s", anchor: [1, 0.5] },
+    endBinding: { elementId: "t", anchor: [0, 0.5] },
+    zIndex: 3,
+  });
+  type Arrow = ElementOfType<"arrow">;
+  const arrowOf = (store: ReturnType<typeof setup>["store"], id = "a") =>
+    store.getState().elements.get(id) as Arrow;
+  const ends = (el: Arrow) => linearPointsInScene(el);
+  const near = (p: { x: number; y: number } | undefined, x: number, y: number) => {
+    expect(p?.x).toBeCloseTo(x, 6);
+    expect(p?.y).toBeCloseTo(y, 6);
+  };
+  const undoDepth = (store: ReturnType<typeof setup>["store"]) =>
+    store.getState().history.undoStack.length;
+
+  it("moving a shape moves its bound arrows in the SAME commit and undo step", () => {
+    const { store, sent } = setup([s, t, a]);
+    store.getState().beginMove(["s"]);
+    store.getState().updateMove({ dx: 0, dy: 40 });
+    store.getState().endMove();
+    for (const batch of sent) expect(batch.map((el) => el.id).sort()).toEqual(["a", "s"]);
+    near(ends(arrowOf(store))[0], 100, 90);
+    near(ends(arrowOf(store))[1], 300, 50);
+    expect(arrowOf(store).version).toBeGreaterThan(1);
+    expect(arrowOf(store).startBinding?.elementId).toBe("s");
+    expect(undoDepth(store)).toBe(1);
+    store.getState().undo();
+    near(ends(arrowOf(store))[0], 100, 50);
+    expect(store.getState().elements.get("s")?.y).toBe(0);
+  });
+
+  it("beginMove marks the bound arrows active (remote edits wait)", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().beginMove(["s"]);
+    expect([...store.getState().activeIds].sort()).toEqual(["a", "s"]);
+    expect(store.getState().move?.boundArrowIds).toEqual(["a"]);
+  });
+
+  it("an arrow moved by itself loses its bindings", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().beginMove(["a"]);
+    store.getState().updateMove({ dx: 0, dy: 200 });
+    store.getState().endMove();
+    expect(arrowOf(store)).toMatchObject({ startBinding: null, endBinding: null, y: 250 });
+  });
+
+  it("an arrow moved together with its shapes keeps its bindings", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().beginMove(["s", "t", "a"]);
+    store.getState().updateMove({ dx: 10, dy: 10 });
+    store.getState().endMove();
+    expect(arrowOf(store).startBinding?.elementId).toBe("s");
+    expect(arrowOf(store).endBinding?.elementId).toBe("t");
+    near(ends(arrowOf(store))[0], 110, 60);
+  });
+
+  it("deleting a bound shape clears the binding in the same commit; undo restores it", () => {
+    const { store, sent } = setup([s, t, a]);
+    store.getState().setSelection(["s"]);
+    store.getState().deleteSelected();
+    expect(
+      sent
+        .at(-1)
+        ?.map((el) => el.id)
+        .sort(),
+    ).toEqual(["a", "s"]);
+    expect(arrowOf(store)).toMatchObject({ isDeleted: false, startBinding: null });
+    expect(arrowOf(store).endBinding?.elementId).toBe("t");
+    expect(arrowOf(store).points).toEqual(a.points);
+    expect(undoDepth(store)).toBe(1);
+    store.getState().undo();
+    expect(arrowOf(store).startBinding?.elementId).toBe("s");
+  });
+
+  it("resizing a shape moves the arrow end onto the new outline", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().beginTransform(["s"]);
+    expect([...store.getState().activeIds].sort()).toEqual(["a", "s"]);
+    store.getState().endTransform([{ ...s, width: 150 }]);
+    near(ends(arrowOf(store))[0], 150, 50);
+  });
+
+  it("transforming an arrow without its shapes clears its bindings", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().beginTransform(["a"]);
+    store.getState().endTransform([{ ...a, y: 70 }]);
+    expect(arrowOf(store)).toMatchObject({ startBinding: null, endBinding: null, y: 70 });
+  });
+
+  it("resizing and rotating a multi-selection with a box and its arrow keeps the arrow bound", () => {
+    // What Konva does to each node: scale (2, 1.5) around the origin, then rotate 30 degrees.
+    const angle = Math.PI / 6;
+    const world = (p: { x: number; y: number }) => {
+      const x = p.x * 2;
+      const y = p.y * 1.5;
+      return {
+        x: x * Math.cos(angle) - y * Math.sin(angle),
+        y: x * Math.sin(angle) + y * Math.cos(angle),
+      };
+    };
+    const nodeFor = (el: CanvasElement) => ({
+      ...world({ x: el.x + el.width / 2, y: el.y + el.height / 2 }),
+      scaleX: 2,
+      scaleY: 1.5,
+      rotation: 30,
+    });
+    const { store } = setup([s, t, a]);
+    store.getState().beginTransform(["s", "a"]);
+    store
+      .getState()
+      .endTransform([
+        elementFromNodeTransform(s, nodeFor(s)),
+        elementFromNodeTransform(a, nodeFor(a)),
+      ]);
+    const box = store.getState().elements.get("s") as ElementOfType<"rectangle">;
+    const arrow = arrowOf(store);
+    expect(arrow.startBinding?.elementId).toBe("s");
+    const start = ends(arrow)[0];
+    // On the transformed outline, exactly where Konva put the old end.
+    expect(nearestOutlinePoint(box, start as { x: number; y: number }).distance).toBeCloseTo(0, 6);
+    const expected = world({ x: 100, y: 50 });
+    near(start, expected.x, expected.y);
+    // The end was bound to t, which did not transform with it.
+    expect(arrow.endBinding).toBeNull();
+  });
+
+  describe("drawing an arrow", () => {
+    it("binds both ends near outlines and snaps them onto the outlines", () => {
+      const { store } = setup([s, t]);
+      store.getState().selectTool("arrow");
+      store.getState().beginDraft({ x: 104, y: 50 });
+      store.getState().moveDraft({ x: 293, y: 52 }, false);
+      expect(store.getState().draft).toMatchObject({
+        startBinding: { elementId: "s" },
+        endBinding: { elementId: "t" },
+      });
+      store.getState().completeDraft();
+      const drawn = [...store.getState().elements.values()].find(
+        (el) => el.type === "arrow",
+      ) as Arrow;
+      expect(drawn.startBinding).toEqual({ elementId: "s", anchor: [1, 0.5] });
+      expect(drawn.endBinding?.elementId).toBe("t");
+      near(ends(drawn)[0], 100, 50);
+      near(ends(drawn)[1], 300, 52);
+    });
+
+    it("released elsewhere: no end binding", () => {
+      const { store } = setup([s, t]);
+      store.getState().selectTool("arrow");
+      store.getState().beginDraft({ x: 104, y: 50 });
+      store.getState().moveDraft({ x: 293, y: 52 }, false);
+      store.getState().moveDraft({ x: 200, y: 250 }, false);
+      expect(store.getState().draft).toMatchObject({ endBinding: null });
+    });
+
+    it("binding beats the Shift angle snap", () => {
+      const { store } = setup([s, t]);
+      store.getState().selectTool("arrow");
+      store.getState().beginDraft({ x: 104, y: 50 });
+      store.getState().moveDraft({ x: 295, y: 80 }, true);
+      near(ends(store.getState().draft as Arrow)[1], 300, 80);
+    });
+
+    it("Ctrl/Cmd (bind: false) disables binding", () => {
+      const { store } = setup([s, t]);
+      store.getState().selectTool("arrow");
+      store.getState().beginDraft({ x: 104, y: 50 }, { bind: false });
+      store.getState().moveDraft({ x: 293, y: 52 }, false, false);
+      const draft = store.getState().draft as Arrow;
+      expect(draft.startBinding ?? null).toBeNull();
+      expect(draft.endBinding ?? null).toBeNull();
+      near(ends(draft)[0], 104, 50);
+    });
+
+    it("lines never bind", () => {
+      const { store } = setup([s, t]);
+      store.getState().selectTool("line");
+      store.getState().beginDraft({ x: 104, y: 50 });
+      store.getState().moveDraft({ x: 293, y: 52 }, false);
+      const draft = store.getState().draft as ElementOfType<"line">;
+      expect(draft.startBinding ?? null).toBeNull();
+      expect(draft.endBinding ?? null).toBeNull();
+    });
+  });
+
+  describe("editing an arrow endpoint", () => {
+    it("released elsewhere: that end is unbound, the other end stays bound", () => {
+      const { store } = setup([s, t, a]);
+      store.getState().beginPointEdit("a", 1);
+      store.getState().updatePointEdit({ x: 200, y: 250 }, false);
+      store.getState().endPointEdit();
+      expect(arrowOf(store).endBinding).toBeNull();
+      expect(arrowOf(store).startBinding?.elementId).toBe("s");
+    });
+
+    it("released near an outline: binds and snaps; the highlight follows the target", () => {
+      const unbound = { ...a, endBinding: null };
+      const { store } = setup([s, t, unbound]);
+      store.getState().beginPointEdit("a", 1);
+      store.getState().updatePointEdit({ x: 306, y: 20 }, false);
+      expect(store.getState().pointEdit?.preview).toMatchObject({ endBinding: { elementId: "t" } });
+      store.getState().endPointEdit();
+      expect(arrowOf(store).endBinding?.elementId).toBe("t");
+      near(ends(arrowOf(store))[1], 300, 20);
+    });
+
+    it("Ctrl/Cmd (bind: false) disables binding", () => {
+      const unbound = { ...a, endBinding: null };
+      const { store } = setup([s, t, unbound]);
+      store.getState().beginPointEdit("a", 1);
+      store.getState().updatePointEdit({ x: 306, y: 20 }, false, false);
+      store.getState().endPointEdit();
+      expect(arrowOf(store).endBinding).toBeNull();
+      near(ends(arrowOf(store))[1], 306, 20);
+    });
+
+    it("never binds both ends to the same shape at the same point", () => {
+      const { store } = setup([s, t, a]);
+      store.getState().beginPointEdit("a", 1);
+      store.getState().updatePointEdit({ x: 104, y: 51 }, false);
+      store.getState().endPointEdit();
+      expect(arrowOf(store).endBinding).toBeNull();
+      expect(arrowOf(store).startBinding?.elementId).toBe("s");
+    });
+
+    it("both ends on the same shape at different points is allowed", () => {
+      const { store } = setup([s, t, a]);
+      store.getState().beginPointEdit("a", 1);
+      store.getState().updatePointEdit({ x: 50, y: 104 }, false);
+      store.getState().endPointEdit();
+      expect(arrowOf(store).endBinding?.elementId).toBe("s");
+    });
+  });
+
+  it("Alt-drag duplicate of a box and its arrow: the copy arrow is bound to the copy box", () => {
+    const { store } = setup([s, t, a]);
+    store.getState().setSelection(["s", "a"]);
+    store.getState().beginMove(["s", "a"], { duplicate: true });
+    store.getState().updateMove({ dx: 0, dy: 300 });
+    store.getState().endMove();
+    const copies = [...store.getState().elements.values()].filter(
+      (el) => !["s", "t", "a"].includes(el.id),
+    );
+    const copyBox = copies.find((el) => el.type === "rectangle");
+    const copyArrow = copies.find((el) => el.type === "arrow") as Arrow;
+    expect(copyArrow.startBinding?.elementId).toBe(copyBox?.id);
+    expect(copyArrow.endBinding ?? null).toBeNull();
+    near(ends(copyArrow)[0], 100, 350);
+    // The originals did not change.
+    expect(arrowOf(store).version).toBe(1);
   });
 });

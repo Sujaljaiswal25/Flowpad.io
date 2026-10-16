@@ -2,6 +2,11 @@ import {
   DEFAULT_FONT_SIZE,
   MAX_TEXT_LENGTH,
   applyStyle,
+  arrowsBoundTo,
+  endpointBinding,
+  findBindingTarget,
+  recomputeBoundArrows,
+  unbindMovedArrows,
   bringForward,
   bringToFront,
   bumpElement,
@@ -26,6 +31,7 @@ import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
+import { visibleInZOrder } from "../canvas/element-props";
 import type { MoveOffset } from "../canvas/element-props";
 import { DEFAULT_FONT_STACK } from "../canvas/fonts";
 import { applyTextEdit, canHoldText, fitTextElement, newTextElement } from "../canvas/text-edit";
@@ -85,6 +91,8 @@ export interface MoveState {
   duplicatedIds?: string[];
   /** Alt-drag: the selection before the duplicates replaced it (restored on cancel). */
   selectionBefore?: string[];
+  /** Arrows bound to the moving shapes (not moving themselves): previewed while dragging. */
+  boundArrowIds: string[];
 }
 
 /** The not-yet-committed part of a move; the scene layer draws moving elements shifted by it. */
@@ -99,6 +107,10 @@ export interface TransformState {
   ids: string[];
   /** Copies of the elements at transformstart (the undo entry's "before"). */
   originals: CanvasElement[];
+  /** Arrows bound to the transformed shapes (not transformed themselves). */
+  boundArrowIds: string[];
+  /** The transformed elements as of the last animation frame (bound-arrow preview). */
+  preview: CanvasElement[] | null;
 }
 
 type LinearElement = Extract<CanvasElement, { type: "line" | "arrow" }>;
@@ -185,10 +197,16 @@ export interface EditorActions {
   toggleToolLock(): void;
   /** Escape: cancel any draft, back to select, unlock. */
   resetTool(): void;
-  /** Starts a draft at a scene point if a draw tool is active. */
-  beginDraft(point: Point): void;
-  /** Updates the draft for the pointer at a scene point (Shift: square or 15 degrees). */
-  moveDraft(point: Point, shift: boolean): void;
+  /**
+   * Starts a draft at a scene point if a draw tool is active. An arrow starting near a shape
+   * outline binds there (unless bind is false: Ctrl/Cmd held).
+   */
+  beginDraft(point: Point, options?: { bind?: boolean }): void;
+  /**
+   * Updates the draft for the pointer at a scene point (Shift: square or 15 degrees). An
+   * arrow end near a shape outline snaps onto it and binds (beats Shift; bind false: never).
+   */
+  moveDraft(point: Point, shift: boolean, bind?: boolean): void;
   /**
    * Commits the draft, or discards it if it is under 3 px on screen (the tool stays). After
    * a commit an unlocked tool returns to select with the new element selected.
@@ -213,14 +231,23 @@ export interface EditorActions {
   deleteSelected(): void;
   /** transformstart: marks the ids active and saves copies for undo. */
   beginTransform(ids: readonly string[]): void;
-  /** transformend: commits the converted elements in one commit. */
+  /** During a transform (once per frame): the converted elements, for the bound-arrow preview. */
+  previewTransform(updated: readonly CanvasElement[]): void;
+  /**
+   * transformend: commits the converted elements in one commit. Arrows transformed without
+   * their bound shapes lose those bindings.
+   */
   endTransform(updated: readonly CanvasElement[]): void;
   /** Escape: drops the transform without committing (the nodes are restored by the caller). */
   cancelTransform(): void;
   /** Starts dragging endpoint `index` of a line or arrow. */
   beginPointEdit(id: string, index: number): void;
-  /** Moves the dragged endpoint to a scene point; Shift snaps to 15 degrees. */
-  updatePointEdit(point: Point, shift: boolean): void;
+  /**
+   * Moves the dragged endpoint to a scene point; Shift snaps to 15 degrees. An arrow end
+   * near a shape outline snaps onto it and binds (beats Shift); bind false (Ctrl/Cmd) or
+   * anywhere else clears that end's binding.
+   */
+  updatePointEdit(point: Point, shift: boolean, bind?: boolean): void;
   /** Commits the edited line (if it changed) and clears the edit. */
   endPointEdit(): void;
   cancelPointEdit(): void;
@@ -300,7 +327,8 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
           changed.push({ ...element, x: start.x + move.delta.dx, y: start.y + move.delta.dy });
         }
       }
-      get().commit(changed, { history: true });
+      // An arrow moved without its bound shapes loses those bindings.
+      get().commit(unbindMovedArrows(changed, new Set(move.ids)), { history: true });
       set({ move: { ...move, committed: { ...move.delta }, committedAny: true } });
     };
 
@@ -354,24 +382,39 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
 
       commit: (changed, options) => {
         if (changed.length === 0) return;
-        const elements = new Map(get().elements);
-        const committed = changed.map((element) => {
-          const stored = elements.get(element.id);
-          const next = stored
+        const stored = get().elements;
+        const elements = new Map(stored);
+        const bumpFrom = (element: CanvasElement, previous: CanvasElement | undefined) =>
+          previous
             ? bumpElement({
                 ...element,
-                version: stored.version,
-                versionNonce: stored.versionNonce,
+                version: previous.version,
+                versionNonce: previous.versionNonce,
               })
             : element;
+        const committed = changed.map((element) => {
+          const next = bumpFrom(element, elements.get(element.id));
           elements.set(next.id, next);
           return next;
         });
+        // Arrows bound to changed shapes follow them in the SAME commit (LLD 8.6): their
+        // versions bump, so they sync with the shapes. Local commits only.
+        // TODO(phase 4): remote updates must NOT run this recompute; they arrive with their
+        // arrows already moved by the sender (recomputing would bump versions in a loop).
+        const changedIds = new Set(committed.map((el) => el.id));
+        for (const arrow of recomputeBoundArrows(elements, changedIds)) {
+          // Bumped once relative to the stored version, also when the arrow itself changed.
+          const next = bumpFrom(arrow, stored.get(arrow.id) ?? elements.get(arrow.id));
+          elements.set(next.id, next);
+          let index = committed.length - 1;
+          while (index >= 0 && committed[index]?.id !== next.id) index--;
+          if (index >= 0) committed[index] = next;
+          else committed.push(next);
+        }
         const update: Partial<EditorState> = { elements };
         if (options?.history) {
-          // Built from the FINAL set of committed elements, so anything commit adds itself
-          // (e.g. bound arrows, task 1.11) is part of the same undo step.
-          const stored = get().elements;
+          // Built from the FINAL set of committed elements, so the bound arrows commit adds
+          // itself are part of the same undo step.
           const entry: HistoryEntry = {
             before: committed
               .map((el) => stored.get(el.id))
@@ -411,18 +454,42 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
       resetTool: () =>
         set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null }),
 
-      beginDraft: (point) => {
-        const { tool, currentStyle, elements } = get();
+      beginDraft: (point, options) => {
+        const { tool, currentStyle, elements, viewport } = get();
         if (!isDrawTool(tool)) return;
+        // An arrow starting near a shape outline starts ON it, bound.
+        const target =
+          tool === "arrow" && options?.bind !== false
+            ? findBindingTarget(visibleInZOrder(elements), point, viewport.scale)
+            : null;
+        const origin = target?.point ?? point;
+        const draft = startDraft(tool, origin, currentStyle, elements.values());
         set({
-          draft: startDraft(tool, point, currentStyle, elements.values()),
-          draftOrigin: point,
+          draft:
+            target && draft.type === "arrow" ? { ...draft, startBinding: target.binding } : draft,
+          draftOrigin: origin,
         });
       },
-      moveDraft: (point, shift) => {
-        const { draft, draftOrigin } = get();
+      moveDraft: (point, shift, bind = true) => {
+        const { draft, draftOrigin, elements, viewport } = get();
         if (!draft || !draftOrigin) return;
-        set({ draft: updateDraft(draft, draftOrigin, point, shift) });
+        if (draft.type !== "arrow") {
+          set({ draft: updateDraft(draft, draftOrigin, point, shift) });
+          return;
+        }
+        const other = draft.startBinding
+          ? { binding: draft.startBinding, point: draftOrigin }
+          : null;
+        const target = bind
+          ? endpointBinding(visibleInZOrder(elements), point, viewport.scale, other)
+          : null;
+        // Binding beats the Shift angle snap.
+        const next = target
+          ? updateDraft(draft, draftOrigin, target.point, false)
+          : updateDraft(draft, draftOrigin, point, shift);
+        set({
+          draft: next.type === "arrow" ? { ...next, endBinding: target?.binding ?? null } : next,
+        });
       },
       completeDraft: () => {
         const { draft, viewport, toolLocked } = get();
@@ -463,9 +530,13 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
           set({ selectedIds: new Set(copies.map((el) => el.id)) });
           moving = copies;
           duplicate = { duplicatedIds: copies.map((el) => el.id), selectionBefore };
-          // TODO(task 1.11): the bound-arrow recompute must also run for duplicates while
-          // they are dragged (arrows bound to them follow, like for a normal move).
+          // Copied arrows are bound to the copied shapes (pasteElements remaps bindings), so
+          // they follow like in a normal move.
         }
+        // Arrows bound to the moving shapes follow them (commit recomputes them; the scene
+        // layer previews them between commits) and ignore remote edits meanwhile.
+        const movingIds = new Set(moving.map((el) => el.id));
+        const boundArrowIds = arrowsBoundTo(get().elements.values(), movingIds);
         stopThrottle();
         moveThrottle = createThrottle(commitMove, MOVE_COMMIT_INTERVAL_MS);
         // All throttled commits of this move merge into one undo entry.
@@ -479,8 +550,9 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
             delta: { dx: 0, dy: 0 },
             committed: { dx: 0, dy: 0 },
             committedAny: false,
+            boundArrowIds,
           },
-          activeIds: new Set(moving.map((el) => el.id)),
+          activeIds: new Set([...movingIds, ...boundArrowIds]),
         });
       },
       updateMove: (delta) => {
@@ -549,11 +621,21 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
           .map((id) => elements.get(id))
           .filter((el): el is CanvasElement => !!el)
           .map((el) => ({ ...el }));
-        set({ transform: { ids: [...ids], originals }, activeIds: new Set(ids) });
+        const boundArrowIds = arrowsBoundTo(elements.values(), new Set(ids));
+        set({
+          transform: { ids: [...ids], originals, boundArrowIds, preview: null },
+          activeIds: new Set([...ids, ...boundArrowIds]),
+        });
+      },
+      previewTransform: (updated) => {
+        const transform = get().transform;
+        if (transform) set({ transform: { ...transform, preview: [...updated] } });
       },
       endTransform: (updated) => {
-        if (!get().transform) return;
-        if (updated.length > 0) get().commit(updated, { history: true });
+        const transform = get().transform;
+        if (!transform) return;
+        const changed = unbindMovedArrows(updated, new Set(transform.ids));
+        if (changed.length > 0) get().commit(changed, { history: true });
         set({ transform: null, activeIds: new Set() });
       },
       cancelTransform: () => set({ transform: null, activeIds: new Set() }),
@@ -568,14 +650,37 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
           activeIds: new Set([id]),
         });
       },
-      updatePointEdit: (point, shift) => {
+      updatePointEdit: (point, shift, bind = true) => {
         const edit = get().pointEdit;
         if (!edit) return;
-        const scene = linearPointsInScene(edit.original);
+        const { original } = edit;
+        const scene = linearPointsInScene(original);
         const other = edit.index === 0 ? scene[scene.length - 1] : scene[0];
-        const target = shift && other ? snapAngle(other, point) : point;
+        if (original.type !== "arrow") {
+          const target = shift && other ? snapAngle(other, point) : point;
+          set({ pointEdit: { ...edit, preview: moveLinearPoint(original, edit.index, target) } });
+          return;
+        }
+        const field = edit.index === 0 ? "startBinding" : "endBinding";
+        const otherBinding = edit.index === 0 ? original.endBinding : original.startBinding;
+        const { elements, viewport } = get();
+        const binding =
+          bind && other
+            ? endpointBinding(visibleInZOrder(elements), point, viewport.scale, {
+                binding: otherBinding,
+                point: other,
+              })
+            : null;
+        // Binding beats the Shift angle snap.
+        const end = binding?.point ?? (shift && other ? snapAngle(other, point) : point);
         set({
-          pointEdit: { ...edit, preview: moveLinearPoint(edit.original, edit.index, target) },
+          pointEdit: {
+            ...edit,
+            preview: {
+              ...moveLinearPoint(original, edit.index, end),
+              [field]: binding?.binding ?? null,
+            },
+          },
         });
       },
       endPointEdit: () => {
