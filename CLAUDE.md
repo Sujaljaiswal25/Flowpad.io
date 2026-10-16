@@ -193,4 +193,15 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Current phase
 
-Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this line as phases finish.
+Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this section as tasks finish.
+
+- **Done:** tasks 1.1 to 1.11, plus Alt-drag duplicate.
+- **Next:** 1.12 freedraw and eraser (ED-1), 1.13 performance (culling, memoization, 1,000-element scene, about 60 fps), 1.14 optional P1 extras (cut first if time is short).
+
+Patterns every change must follow:
+
+1. Elements change only through `commit(changed, { history: true })`; it bumps versions, sends to the adapter, records one undo entry and adds the recomputed bound arrows (`recomputeBoundArrows`) to the same commit. Never move bound arrows anywhere else.
+2. Continuous gestures (move, slider drag, Alt-drag duplicate) wrap their commits in `beginHistoryGroup` / `endHistoryGroup`, so they are one undo step and a cancelled gesture records nothing.
+3. Every element being dragged, transformed or edited (plus the arrows bound to it) is in `activeIds` until the gesture ends; `busy()` blocks undo, paste and other actions meanwhile.
+4. During a move only the not-yet-committed `moveOffset` is rendered (commits every 50 ms, final position = start + total distance); previews (draft, endpoint edit, bound arrows, text) are drawn from local state, never committed.
+5. Pure logic goes in `packages/common` (or `apps/web/lib/canvas`) with tests written first, including rotated cases; break the code on purpose to prove the tests catch it.
