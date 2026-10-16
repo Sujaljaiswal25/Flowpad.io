@@ -135,6 +135,8 @@ function hasModifier(event: KeyInput): boolean {
 }
 
 export function shortcutAction(event: KeyInput): ShortcutAction | null {
+  // Escape always cancels, whatever is held (e.g. Alt during an Alt-drag duplicate).
+  if (event.key === "Escape") return { type: "escape" };
   if (event.altKey) return null;
   const mod = event.ctrlKey || event.metaKey;
   const raw = event.key === " " ? "space" : event.key.toLowerCase();

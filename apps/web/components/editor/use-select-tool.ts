@@ -15,7 +15,9 @@ import {
 } from "../../lib/canvas/selection";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 import { isOverHandle } from "./handle-guard";
-import { startsOnOverlay } from "./use-draw-tool";
+import { UI_OVERLAY_ATTRIBUTE, startsOnOverlay } from "./use-draw-tool";
+import { AltGuard } from "../../lib/canvas/alt-guard";
+import { isTypingTarget } from "../../lib/canvas/shortcuts";
 import type Konva from "konva";
 
 const PRIMARY_BUTTON = 0;
@@ -33,22 +35,27 @@ type Gesture =
       shift: boolean;
       canDrag: boolean;
       moving: boolean;
+      /** Alt (Option) was held at pointerdown: the drag moves duplicates (PRD ED-7). */
+      altDuplicate: boolean;
     }
   | { kind: "box"; pointerId: number; startScene: Point; base: Set<string> };
 
 /**
  * Select tool (LLD 8.5 items 3 and 4): click and Shift-click selection, box selection and
  * moving the selection. Positions are container-relative, converted with screenToScene.
- * Returns whether the pointer hovers a selectable element (for the cursor).
+ * Alt-drag (Alt checked at pointerdown) moves duplicates instead. Returns whether the pointer
+ * hovers a selectable element and whether Alt is held (for the cursor).
  */
 export function useSelectTool(
   containerRef: RefObject<HTMLElement | null>,
   stageRef: RefObject<Konva.Stage | null>,
 ): {
   hovering: boolean;
+  altHeld: boolean;
 } {
   const store = useEditorStoreApi();
   const [hovering, setHovering] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -56,6 +63,7 @@ export function useSelectTool(
     let gesture: Gesture | null = null;
     let hoverFrame: number | null = null;
     let lastHover: { clientX: number; clientY: number } | null = null;
+    const altGuard = new AltGuard();
 
     const scenePoint = (event: { clientX: number; clientY: number }): Point =>
       screenToScene(
@@ -129,6 +137,7 @@ export function useSelectTool(
           shift: event.shiftKey,
           canDrag,
           moving: false,
+          altDuplicate: event.altKey,
         };
         return;
       }
@@ -155,6 +164,7 @@ export function useSelectTool(
       if (!gesture) {
         // Hover cursor: at most one hit test per animation frame.
         lastHover = { clientX: event.clientX, clientY: event.clientY };
+        setAltHeld(event.altKey);
         if (hoverFrame === null) hoverFrame = requestAnimationFrame(updateHover);
         return;
       }
@@ -180,7 +190,7 @@ export function useSelectTool(
           event.clientY - gesture.startClient.y,
         );
         if (distance < MOVE_THRESHOLD_PX) return;
-        state.beginMove([...state.selectedIds]);
+        state.beginMove([...state.selectedIds], { duplicate: gesture.altDuplicate });
         gesture.moving = true;
       }
       // Always the total distance from the start point, so positions never drift.
@@ -195,7 +205,36 @@ export function useSelectTool(
     const onPointerCancel = (event: PointerEvent) => {
       if (gesture && event.pointerId === gesture.pointerId) finish(event);
     };
-    const onBlur = () => finish();
+    const onBlur = () => {
+      finish();
+      altGuard.blur();
+      setAltHeld(false);
+    };
+
+    // Any pointer-down anywhere: Alt on the canvas (select tool) arms the Alt guard, a
+    // pointer-down without Alt clears it.
+    const onAnyPointerDown = (event: PointerEvent) => {
+      const onCanvas =
+        event.target instanceof Node &&
+        container.contains(event.target) &&
+        !startsOnOverlay(event.target) &&
+        store.getState().tool === "selection";
+      altGuard.pointerDown({ altKey: event.altKey, onCanvas });
+    };
+
+    // While Alt is used by a canvas gesture, cancel the Alt keydown and the next Alt keyup so
+    // a lone Alt release does not focus the browser menu (Windows, Linux).
+    const onAltKey = (event: KeyboardEvent) => {
+      if (event.key !== "Alt") return;
+      const active = document.activeElement;
+      const focusInField =
+        isTypingTarget(active) ||
+        (active instanceof Element && active.closest(`[${UI_OVERLAY_ATTRIBUTE}]`) !== null);
+      if (altGuard.shouldPrevent(event.type === "keydown" ? "keydown" : "keyup", focusInField)) {
+        event.preventDefault();
+      }
+      setAltHeld(event.type === "keydown");
+    };
 
     // Escape is handled by the shortcut hook (it reverts a move or clears the box); here we
     // only drop the pointer gesture.
@@ -212,7 +251,13 @@ export function useSelectTool(
     container.addEventListener("pointercancel", onPointerCancel);
     window.addEventListener("blur", onBlur);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onAnyPointerDown, { capture: true });
+    window.addEventListener("keydown", onAltKey);
+    window.addEventListener("keyup", onAltKey);
     return () => {
+      window.removeEventListener("pointerdown", onAnyPointerDown, { capture: true });
+      window.removeEventListener("keydown", onAltKey);
+      window.removeEventListener("keyup", onAltKey);
       if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
@@ -223,5 +268,5 @@ export function useSelectTool(
     };
   }, [containerRef, stageRef, store]);
 
-  return { hovering };
+  return { hovering, altHeld };
 }

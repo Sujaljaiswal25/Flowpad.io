@@ -33,6 +33,12 @@ describe("shortcutAction", () => {
     expect(shortcutAction(key({ key: "Backspace", ctrlKey: true }))).toBeNull();
   });
 
+  it("Escape always cancels, even with Alt (Alt-drag), Shift, Ctrl or Cmd held", () => {
+    for (const mod of ["altKey", "shiftKey", "ctrlKey", "metaKey"] as const) {
+      expect(shortcutAction(key({ key: "Escape", [mod]: true }))).toEqual({ type: "escape" });
+    }
+  });
+
   it("Q toggles the tool lock and Escape goes back to select", () => {
     expect(shortcutAction(key({ key: "q" }))).toEqual({ type: "toggleLock" });
     expect(shortcutAction(key({ key: "Escape" }))).toEqual({ type: "escape" });
@@ -41,7 +47,7 @@ describe("shortcutAction", () => {
   it.each(["ctrlKey", "metaKey", "altKey"] as const)(
     "single-key shortcuts never fire with %s held (Ctrl+A stays free; Ctrl+R is not the rectangle)",
     (mod) => {
-      for (const k of ["a", "r", "q", "o", "Escape"]) {
+      for (const k of ["a", "r", "q", "o", "Delete"]) {
         expect(shortcutAction(key({ key: k, [mod]: true }))).toBeNull();
       }
     },

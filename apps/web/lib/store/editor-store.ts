@@ -79,6 +79,10 @@ export interface MoveState {
   committed: MoveOffset;
   /** Whether any position was committed yet (cancel must then commit a revert). */
   committedAny: boolean;
+  /** Alt-drag: the duplicates being moved (cancel deletes them instead of reverting). */
+  duplicatedIds?: string[];
+  /** Alt-drag: the selection before the duplicates replaced it (restored on cancel). */
+  selectionBefore?: string[];
 }
 
 /** The not-yet-committed part of a move; the scene layer draws moving elements shifted by it. */
@@ -184,7 +188,7 @@ export interface EditorActions {
   clearSelection(): void;
   setSelectionBox(box: Bounds | null): void;
   /** Starts moving these elements: marks them active and saves copies for undo. */
-  beginMove(ids: readonly string[]): void;
+  beginMove(ids: readonly string[], options?: { duplicate?: boolean }): void;
   /** Total distance from the start. Commits at once, then at most every 50 ms. */
   updateMove(delta: MoveOffset): void;
   /** Commits the final position and clears the move (pointerup, pointercancel, blur). */
@@ -405,18 +409,34 @@ export function createEditorStore(adapter: SyncAdapter) {
       clearSelection: () => set({ selectedIds: new Set() }),
       setSelectionBox: (selectionBox) => set({ selectionBox }),
 
-      beginMove: (ids) => {
+      beginMove: (ids, options) => {
         const { elements } = get();
-        const moving = ids
+        let moving = ids
           .map((id) => elements.get(id))
           .filter((el): el is CanvasElement => !!el && !el.isDeleted && !el.locked);
         if (moving.length === 0) return;
+        let duplicate: Pick<MoveState, "duplicatedIds" | "selectionBefore"> = {};
+        if (options?.duplicate) {
+          if (busy()) return;
+          // Alt-drag: the copies are created inside the move's history group, so creation
+          // plus the final position is ONE undo step (and a cancel leaves none).
+          const selectionBefore = [...get().selectedIds];
+          get().beginHistoryGroup();
+          const copies = pasteElements(moving, { x: 0, y: 0 }, elements.values());
+          get().commit(copies, { history: true });
+          set({ selectedIds: new Set(copies.map((el) => el.id)) });
+          moving = copies;
+          duplicate = { duplicatedIds: copies.map((el) => el.id), selectionBefore };
+          // TODO(task 1.11): the bound-arrow recompute must also run for duplicates while
+          // they are dragged (arrows bound to them follow, like for a normal move).
+        }
         stopThrottle();
         moveThrottle = createThrottle(commitMove, MOVE_COMMIT_INTERVAL_MS);
         // All throttled commits of this move merge into one undo entry.
         get().beginHistoryGroup();
         set({
           move: {
+            ...duplicate,
             ids: moving.map((el) => el.id),
             start: new Map(moving.map((el) => [el.id, { x: el.x, y: el.y }])),
             originals: moving.map((el) => ({ ...el })),
@@ -444,6 +464,23 @@ export function createEditorStore(adapter: SyncAdapter) {
         const move = get().move;
         if (!move) return;
         stopThrottle();
+        if (move.duplicatedIds) {
+          // Alt-drag cancelled: delete the duplicates (created and deleted in the same group,
+          // so no undo step is recorded) and give the originals their selection back.
+          const { elements } = get();
+          const removed = move.duplicatedIds
+            .map((id) => elements.get(id))
+            .filter((el): el is CanvasElement => !!el)
+            .map((el) => ({ ...el, isDeleted: true }));
+          get().commit(removed, { history: true });
+          set({
+            move: null,
+            activeIds: new Set(),
+            selectedIds: new Set(move.selectionBefore ?? []),
+          });
+          get().endHistoryGroup();
+          return;
+        }
         if (move.committedAny) {
           const { elements } = get();
           const reverted: CanvasElement[] = [];

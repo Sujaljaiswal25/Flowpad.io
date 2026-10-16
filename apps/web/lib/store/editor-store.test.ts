@@ -923,3 +923,139 @@ describe("clipboard, duplicate, layer order and groups", () => {
     expect(store.getState().pasteIntoScene([rectAt("z", 0, 1)], { x: 0, y: 0 })).toBe(false);
   });
 });
+
+describe("Alt-drag duplicate", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const rectAt = (id: string, x: number, z: number, extra = {}) =>
+    createElement({ type: "rectangle", id, x, y: 0, width: 50, height: 50, zIndex: z, ...extra });
+  const undoDepth = (store: ReturnType<typeof setup>["store"]) =>
+    store.getState().history.undoStack.length;
+  const live = (store: ReturnType<typeof setup>["store"]) =>
+    [...store.getState().elements.values()].filter((el) => !el.isDeleted);
+
+  it("an element created and tombstoned inside one history group leaves no history entry", () => {
+    const { store } = setup();
+    const created = rectAt("n", 0, 1);
+    store.getState().beginHistoryGroup();
+    store.getState().commit([created], { history: true });
+    store
+      .getState()
+      .commit([{ ...store.getState().elements.get("n")!, isDeleted: true }], { history: true });
+    store.getState().endHistoryGroup();
+    expect(undoDepth(store)).toBe(0);
+  });
+
+  it("beginMove with duplicate creates copies on top, selects and moves them; originals untouched", () => {
+    vi.useFakeTimers();
+    const a = rectAt("a", 10, 1);
+    const b = rectAt("b", 100, 2);
+    const { store } = setup([a, b]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginMove(["a"], { duplicate: true });
+    const dupId = [...store.getState().selectedIds][0] ?? "";
+    expect(dupId).not.toBe("a");
+    expect(store.getState().move?.duplicatedIds).toEqual([dupId]);
+    expect([...store.getState().activeIds]).toEqual([dupId]);
+    expect(store.getState().elements.get(dupId)).toMatchObject({ x: 10, version: 1, zIndex: 3 });
+    store.getState().updateMove({ dx: 40, dy: 5 });
+    vi.advanceTimersByTime(60);
+    store.getState().updateMove({ dx: 70, dy: 9 });
+    store.getState().endMove();
+    expect(store.getState().elements.get(dupId)).toMatchObject({ x: 80, y: 9 });
+    expect(store.getState().elements.get("a")).toBe(a);
+    expect([...store.getState().selectedIds]).toEqual([dupId]);
+  });
+
+  it("creation plus the whole drag is ONE undo step; undo removes the duplicates", () => {
+    vi.useFakeTimers();
+    const { store } = setup([rectAt("a", 10, 1)]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginMove(["a"], { duplicate: true });
+    for (let i = 1; i <= 10; i++) {
+      store.getState().updateMove({ dx: i * 5, dy: 0 });
+      vi.advanceTimersByTime(30);
+    }
+    store.getState().endMove();
+    expect(undoDepth(store)).toBe(1);
+    expect(live(store)).toHaveLength(2);
+    store.getState().undo();
+    expect(live(store).map((el) => el.id)).toEqual(["a"]);
+  });
+
+  it("a duplicate released where it started still exists (the threshold was passed)", () => {
+    const { store } = setup([rectAt("a", 10, 1)]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginMove(["a"], { duplicate: true });
+    store.getState().endMove();
+    expect(live(store)).toHaveLength(2);
+    expect(undoDepth(store)).toBe(1);
+  });
+
+  it("cancelMove removes the duplicates, restores the selection and records no history", () => {
+    vi.useFakeTimers();
+    const { store, sent } = setup([rectAt("a", 10, 1)]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginMove(["a"], { duplicate: true });
+    const dupId = [...store.getState().selectedIds][0] ?? "";
+    store.getState().updateMove({ dx: 30, dy: 0 });
+    vi.advanceTimersByTime(60);
+    store.getState().cancelMove();
+    expect(store.getState().elements.get(dupId)?.isDeleted).toBe(true);
+    expect(sent.at(-1)?.[0]).toMatchObject({ id: dupId, isDeleted: true });
+    expect(live(store).map((el) => el.id)).toEqual(["a"]);
+    expect([...store.getState().selectedIds]).toEqual(["a"]);
+    expect(undoDepth(store)).toBe(0);
+    expect(store.getState().move).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  });
+
+  it("duplicates whole groups with new group ids and remaps arrow bindings", () => {
+    const g1 = rectAt("g1", 0, 1, { groupIds: ["g"] });
+    const g2 = rectAt("g2", 100, 2, { groupIds: ["g"] });
+    const arrow = createElement({
+      type: "arrow",
+      id: "arr",
+      zIndex: 3,
+      width: 50,
+      points: [
+        [0, 0],
+        [50, 0],
+      ],
+      startBinding: { elementId: "g1", anchor: [1, 0.5] },
+      groupIds: ["g"],
+    });
+    const { store } = setup([g1, g2, arrow]);
+    store.getState().setSelection(["g1", "g2", "arr"]);
+    store.getState().beginMove(["g1", "g2", "arr"], { duplicate: true });
+    store.getState().endMove();
+    const dups = [...store.getState().selectedIds].map((id) => store.getState().elements.get(id)!);
+    expect(dups).toHaveLength(3);
+    const groups = new Set(dups.map((el) => el.groupIds[0]));
+    expect(groups.size).toBe(1);
+    expect(groups.has("g")).toBe(false);
+    const dupArrow = dups.find((el) => el.type === "arrow");
+    const dupG1 = dups.find((el) => el.type === "rectangle" && el.x === 0);
+    expect(dupArrow?.type === "arrow" && dupArrow.startBinding?.elementId).toBe(dupG1?.id);
+  });
+
+  it("never duplicates locked elements", () => {
+    const { store } = setup([rectAt("a", 0, 1), rectAt("k", 100, 2, { locked: true })]);
+    store.getState().setSelection(["a", "k"]);
+    store.getState().beginMove(["a", "k"], { duplicate: true });
+    store.getState().endMove();
+    expect(live(store)).toHaveLength(3);
+    expect(live(store).filter((el) => el.locked)).toHaveLength(1);
+  });
+
+  it("does nothing during another gesture", () => {
+    const { store } = setup([rectAt("a", 0, 1)]);
+    store.getState().setSelection(["a"]);
+    store.getState().beginTransform(["a"]);
+    store.getState().beginMove(["a"], { duplicate: true });
+    expect(live(store)).toHaveLength(1);
+    expect(store.getState().move).toBeNull();
+  });
+});

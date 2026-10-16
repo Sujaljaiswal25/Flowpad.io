@@ -39,8 +39,9 @@ export function Canvas({
   useClipboard();
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
-  const { hovering } = useSelectTool(containerRef, stageRef);
+  const { hovering, altHeld } = useSelectTool(containerRef, stageRef);
   const moving = useEditorStore((state) => state.move !== null);
+  const duplicating = useEditorStore((state) => !!state.move?.duplicatedIds);
 
   const cursor = panning
     ? "grabbing"
@@ -48,9 +49,11 @@ export function Canvas({
       ? "grab"
       : drawTool
         ? "crosshair"
-        : moving || hovering
-          ? "move"
-          : "default";
+        : duplicating || (hovering && altHeld)
+          ? "copy"
+          : moving || hovering
+            ? "move"
+            : "default";
 
   return (
     <div
