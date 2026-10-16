@@ -129,6 +129,24 @@ export function ArrowShape({ element, hideText }: ShapeProps<"arrow">) {
   );
 }
 
+/** Smoothing for freedraw strokes (LLD 8.4). */
+const FREEDRAW_TENSION = 0.4;
+
+export function FreedrawShape({ element }: { element: ElementOf<"freedraw"> }) {
+  return (
+    <Line
+      {...strokeProps(element)}
+      fill={undefined}
+      points={(element.points ?? []).flatMap(([x, y]) => [x, y])}
+      tension={FREEDRAW_TENSION}
+      lineCap="round"
+      lineJoin="round"
+      hitStrokeWidth={LINE_HIT_STROKE_WIDTH}
+      perfectDrawEnabled={false}
+    />
+  );
+}
+
 export function TextShape({ element }: { element: ElementOf<"text"> }) {
   return (
     <Text

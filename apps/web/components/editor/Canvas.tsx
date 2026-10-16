@@ -17,6 +17,7 @@ import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
 import { useClipboard } from "./use-clipboard";
 import { useDrawTool } from "./use-draw-tool";
+import { useEraserTool } from "./use-eraser-tool";
 import { useSelectTool } from "./use-select-tool";
 import { useTextTool } from "./use-text-tool";
 import { useWheel } from "./use-wheel";
@@ -36,12 +37,14 @@ export function Canvas({
   const handTool = useEditorStore((state) => state.tool === "hand");
   const drawTool = useEditorStore((state) => isDrawTool(state.tool));
   const textTool = useEditorStore((state) => state.tool === "text");
+  const eraserTool = useEditorStore((state) => state.tool === "eraser");
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
   useClipboard();
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
+  useEraserTool(containerRef);
   const { hovering, altHeld } = useSelectTool(containerRef, stageRef);
   useTextTool(containerRef, stageRef);
   const moving = useEditorStore((state) => state.move !== null);
@@ -51,7 +54,7 @@ export function Canvas({
     ? "grabbing"
     : spaceHeld || handTool
       ? "grab"
-      : drawTool
+      : drawTool || eraserTool
         ? "crosshair"
         : textTool
           ? "text"

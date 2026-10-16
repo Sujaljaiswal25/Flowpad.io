@@ -38,7 +38,8 @@ apps/
     app/                  routes: / and /draw (page.tsx, layout.tsx)
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
-                          use-wheel, use-pan, use-shortcuts, use-draw-tool, use-select-tool,
+                          use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
+                          use-eraser-tool, use-select-tool,
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
@@ -52,6 +53,7 @@ apps/
                           (live bound-arrow preview), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
+                          eraser.ts (eraserSamples, erasableAlong),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
                           transform.ts (elementFromNodeTransform, transformer settings),
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
@@ -59,9 +61,10 @@ apps/
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
-    lib/theme.ts          theme colors (CANVAS_BACKGROUND, SELECTION_COLOR, SELECTION_BOX_FILL)
+    lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
+                          SELECTION_COLOR, SELECTION_BOX_FILL)
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
-                          move, transform, endpoint edit and delete actions),
+                          move, transform, endpoint edit, eraser and delete actions),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
@@ -75,7 +78,8 @@ packages/
                           groups.ts (group, ungroup, expandToGroups),
                           linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
-                          snapAngle, linearFromPoints, isTooSmall), geometry.ts (getElementCenter,
+                          snapAngle, linearFromPoints, isTooSmall), freedraw.ts (simplifyPoints,
+                          normalizeFreedraw, shouldAddFreedrawPoint), geometry.ts (getElementCenter,
                           getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
                           getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
                           findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
@@ -153,6 +157,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
+- Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
 - Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates must not be recomputed (`TODO(phase 4)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
 - Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `lib/test/fake-measure.ts`. Font stacks and the line height come only from `fonts.ts`, for Konva, measurement, the textarea and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
@@ -195,8 +200,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this section as tasks finish.
 
-- **Done:** tasks 1.1 to 1.11, plus Alt-drag duplicate.
-- **Next:** 1.12 freedraw and eraser (ED-1), 1.13 performance (culling, memoization, 1,000-element scene, about 60 fps), 1.14 optional P1 extras (cut first if time is short).
+- **Done:** tasks 1.1 to 1.12, plus Alt-drag duplicate.
+- **Next:** 1.13 performance (culling, memoization, 1,000-element scene, about 60 fps), 1.14 optional P1 extras (cut first if time is short).
 
 Patterns every change must follow:
 

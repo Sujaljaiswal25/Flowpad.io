@@ -9,6 +9,7 @@ import {
   ArrowShape,
   DiamondShape,
   EllipseShape,
+  FreedrawShape,
   LineShape,
   RectangleShape,
   TextShape,
@@ -29,8 +30,9 @@ function renderShape(element: CanvasElement, hideText: boolean) {
     case "text":
       return <TextShape element={element} />;
     case "freedraw":
+      return <FreedrawShape element={element} />;
     case "image":
-      return null; // Rendered in later tasks.
+      return null; // Rendered in a later task.
   }
 }
 
@@ -38,21 +40,24 @@ function renderShape(element: CanvasElement, hideText: boolean) {
  * One element: a Group at the box center, offset by half the size and rotated around the
  * center (LLD 8.4). Not memoized: used directly for the draft, which changes without a new
  * version. hideText: drawn without its text while the text is edited in the textarea.
+ * faded: marked by the eraser (preview).
  */
 export function ElementShape({
   element,
   offset,
   hideText = false,
+  faded = false,
 }: {
   element: CanvasElement;
   offset?: MoveOffset;
   hideText?: boolean;
+  faded?: boolean;
 }) {
   return (
     <Group
       id={element.id}
       name={`element element-${element.type}`}
-      {...groupProps(element, offset)}
+      {...groupProps(element, offset, faded)}
     >
       {renderShape(element, hideText)}
     </Group>
@@ -60,7 +65,7 @@ export function ElementShape({
 }
 
 /**
- * Committed elements: re-renders only when id, version, versionNonce, the move offset or
- * hideText change.
+ * Committed elements: re-renders only when id, version, versionNonce, the move offset,
+ * hideText or faded change.
  */
 export const ElementNode = memo(ElementShape, elementNodePropsEqual);

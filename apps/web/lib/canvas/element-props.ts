@@ -1,5 +1,6 @@
 import { getElementCenter } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
+import { ERASE_PREVIEW_OPACITY } from "../theme";
 import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
 
 // Pure mapping from element data to Konva props (LLD 8.4). Konva nodes are derived from
@@ -24,8 +25,9 @@ export interface MoveOffset {
 /**
  * Group transform: placed at the box center with the offset at half the size, so Konva
  * rotates around the center. Children draw in local box coordinates (origin at x, y).
+ * faded: marked by the eraser (preview), drawn at ERASE_PREVIEW_OPACITY of its opacity.
  */
-export function groupProps(element: CanvasElement, offset?: MoveOffset) {
+export function groupProps(element: CanvasElement, offset?: MoveOffset, faded = false) {
   const center = getElementCenter(element);
   return {
     x: center.x + (offset?.dx ?? 0),
@@ -33,7 +35,7 @@ export function groupProps(element: CanvasElement, offset?: MoveOffset) {
     offsetX: element.width / 2,
     offsetY: element.height / 2,
     rotation: element.angle * RADIANS_TO_DEGREES,
-    opacity: element.opacity / 100,
+    opacity: (element.opacity / 100) * (faded ? ERASE_PREVIEW_OPACITY : 1),
     listening: !element.locked,
   };
 }
@@ -81,11 +83,12 @@ export function visibleInZOrder(elements: ReadonlyMap<string, CanvasElement>): C
  * React.memo comparison for element nodes. Every change bumps version and versionNonce,
  * and two clients can produce the same version with different nonces, so all three count.
  * The move offset counts too, so only the elements being dragged redraw on pointer move, and
- * so does hideText (the shape or arrow whose text is being edited in the textarea).
+ * so does hideText (the shape or arrow whose text is being edited in the textarea) and faded
+ * (the eraser preview).
  */
 export function elementNodePropsEqual(
-  prev: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean },
-  next: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean },
+  prev: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean; faded?: boolean },
+  next: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean; faded?: boolean },
 ): boolean {
   return (
     prev.element.id === next.element.id &&
@@ -93,6 +96,7 @@ export function elementNodePropsEqual(
     prev.element.versionNonce === next.element.versionNonce &&
     (prev.offset?.dx ?? 0) === (next.offset?.dx ?? 0) &&
     (prev.offset?.dy ?? 0) === (next.offset?.dy ?? 0) &&
-    !!prev.hideText === !!next.hideText
+    !!prev.hideText === !!next.hideText &&
+    !!prev.faded === !!next.faded
   );
 }

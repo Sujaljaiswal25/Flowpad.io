@@ -31,6 +31,7 @@ import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
+import { erasableAlong } from "../canvas/eraser";
 import { visibleInZOrder } from "../canvas/element-props";
 import type { MoveOffset } from "../canvas/element-props";
 import { DEFAULT_FONT_STACK } from "../canvas/fonts";
@@ -136,6 +137,14 @@ export interface TextEditState {
   text: string;
 }
 
+/** An in-progress eraser drag (LLD 8.5 item 6). Local only; committed on pointerup. */
+export interface EraseState {
+  /** Elements to erase (whole groups, never locked ones), drawn faded meanwhile. */
+  ids: ReadonlySet<string>;
+  /** The last pointer point (scene); the next drag segment starts here. */
+  last: Point;
+}
+
 export interface EditorState {
   /** All elements by id, tombstones included. Elements are never removed on delete. */
   elements: Map<string, CanvasElement>;
@@ -157,6 +166,7 @@ export interface EditorState {
   transform: TransformState | null;
   pointEdit: PointEditState | null;
   textEdit: TextEditState | null;
+  erase: EraseState | null;
   /** Undo and redo stacks (LLD 8.9). In memory only: cleared on refresh. */
   history: History;
   /** While open, history commits merge into one pending entry (continuous actions). */
@@ -214,6 +224,14 @@ export interface EditorActions {
   completeDraft(): void;
   /** Discards the draft (Escape, pointercancel, window blur). */
   cancelDraft(): void;
+  /** Eraser pointerdown: starts a drag and marks what is under the point. */
+  beginErase(point: Point): void;
+  /** Eraser pointermove: marks everything hit along the path from the last point. */
+  eraseTo(point: Point): void;
+  /** Eraser pointerup: tombstones for every marked element in ONE commit and undo step. */
+  endErase(): void;
+  /** Escape, pointercancel, window blur: drops the drag without erasing anything. */
+  cancelErase(): void;
   selectOnly(id: string): void;
   toggleSelected(id: string): void;
   setSelection(ids: Iterable<string>): void;
@@ -338,8 +356,8 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
     };
 
     const busy = () => {
-      const { draft, move, transform, pointEdit, textEdit, historyGroup } = get();
-      return !!(draft || move || transform || pointEdit || textEdit || historyGroup);
+      const { draft, move, transform, pointEdit, textEdit, erase, historyGroup } = get();
+      return !!(draft || move || transform || pointEdit || textEdit || erase || historyGroup);
     };
 
     /** Selected live elements, grown to whole groups. */
@@ -377,6 +395,7 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
       transform: null,
       pointEdit: null,
       textEdit: null,
+      erase: null,
       history: emptyHistory(),
       historyGroup: null,
 
@@ -452,7 +471,7 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
       lockTool: (tool) => set({ tool, toolLocked: true }),
       toggleToolLock: () => set({ toolLocked: !get().toolLocked }),
       resetTool: () =>
-        set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null }),
+        set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null, erase: null }),
 
       beginDraft: (point, options) => {
         const { tool, currentStyle, elements, viewport } = get();
@@ -474,7 +493,7 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
         const { draft, draftOrigin, elements, viewport } = get();
         if (!draft || !draftOrigin) return;
         if (draft.type !== "arrow") {
-          set({ draft: updateDraft(draft, draftOrigin, point, shift) });
+          set({ draft: updateDraft(draft, draftOrigin, point, shift, viewport.scale) });
           return;
         }
         const other = draft.startBinding
@@ -498,9 +517,47 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
         const element = finishDraft(draft, viewport.scale);
         if (!element) return; // A click, not a drawing: the tool stays active.
         get().commit([element], { history: true });
-        if (!toolLocked) set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
+        // Freedraw always stays active, like a locked tool (LLD 8.5 item 1).
+        if (!toolLocked && element.type !== "freedraw") {
+          set({ tool: DEFAULT_TOOL, selectedIds: new Set([element.id]) });
+        }
       },
       cancelDraft: () => set({ draft: null, draftOrigin: null }),
+
+      beginErase: (point) => {
+        if (get().tool !== "eraser" || busy()) return;
+        set({ erase: { ids: new Set(), last: point } });
+        get().eraseTo(point);
+      },
+      eraseTo: (point) => {
+        const { erase, elements, viewport } = get();
+        if (!erase) return;
+        const hits = erasableAlong(elements.values(), erase.last, point, viewport.scale);
+        const fresh = hits.filter((id) => !erase.ids.has(id));
+        // Whole groups go together (never their locked members).
+        const ids =
+          fresh.length > 0
+            ? new Set([...erase.ids, ...expandToGroups(fresh, elements)])
+            : erase.ids;
+        set({ erase: { ids, last: point } });
+      },
+      endErase: () => {
+        const { erase, elements, selectedIds } = get();
+        if (!erase) return;
+        set({ erase: null });
+        const deleted: CanvasElement[] = [];
+        for (const id of erase.ids) {
+          const element = elements.get(id);
+          if (element && !element.isDeleted && !element.locked) {
+            deleted.push({ ...element, isDeleted: true });
+          }
+        }
+        if (deleted.length === 0) return;
+        // One commit: one undo step, bound arrows unbound in the same commit (LLD 8.6).
+        get().commit(deleted, { history: true });
+        set({ selectedIds: new Set([...selectedIds].filter((id) => !erase.ids.has(id))) });
+      },
+      cancelErase: () => set({ erase: null }),
       selectOnly: (id) => set({ selectedIds: new Set([id]) }),
       toggleSelected: (id) => {
         const selectedIds = new Set(get().selectedIds);

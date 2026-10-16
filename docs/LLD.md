@@ -530,7 +530,7 @@ Each element is a `Konva.Group` placed at the box center with `offsetX = width/2
 | diamond   | closed `Line` through the 4 edge midpoints plus optional `Text`                |
 | line      | `Line` from `points`                                                           |
 | arrow     | `Arrow` or `Line` plus arrowhead shapes, optional label `Text` at the midpoint |
-| freedraw  | `Line` from `points` with `tension: 0.4`                                       |
+| freedraw  | `Line` from `points` with `tension: 0.4`, round caps and joins                 |
 | text      | `Text` with `wrap: 'none'`                                                     |
 | image     | `Image` from `src` (decoded once and cached)                                   |
 
@@ -544,7 +544,7 @@ Rendering details:
 - Text uses `strokeColor`, `fontSize` (default 20), `fontFamily` (a font stack from `fonts.ts`, default the Sans stack) and a fixed line height of 1.25 (`TEXT_LINE_HEIGHT`). Text inside a shape is word-wrapped at the width of `getContainerTextBox` (the rectangle minus 8 px padding, or the inscribed rectangle of an ellipse `w·√½` or diamond `w/2`), aligned by `textAlign` (default center) and **centered vertically on the shape's center using its measured height** (`shapeTextLayout`). The Konva `Text` has no fixed height, because Konva drops lines that do not fit a fixed height: text taller than the shape overflows evenly above and below and is **never clipped**. Text elements use `wrap: 'none'` and `textAlign` (default left).
 - Arrows are a `Line` plus arrowhead `Line`s from `getArrowheadPoints` (not `Konva.Arrow`, which only draws filled triangles): `"arrow"` is an open chevron, `"triangle"` a closed head filled with the stroke color; size `max(10, 4·strokeWidth)`, ±30°. A missing `startArrowhead` or `endArrowhead` means **no head**; tools set them explicitly (the arrow tool sets `endArrowhead: "arrow"`).
 - The arrow label is centered on `getPolylineMidpoint` (halfway along the length), measured with `measureText` (`arrowLabelLayout`), over a rectangle (4 px padding) in the canvas background color (`CANVAS_BACKGROUND`), so it cuts the line. A label is only clickable where it overlaps the line (hit-testing has no measurement).
-- The scene layer draws elements sorted by `zIndex` (then `id`), skipping tombstones. `freedraw` and `image` are rendered in later tasks.
+- The scene layer draws elements sorted by `zIndex` (then `id`), skipping tombstones. `image` is rendered in a later task. Elements marked by the eraser are drawn at `ERASE_PREVIEW_OPACITY` (0.3, `theme.ts`) of their opacity (`faded`, part of the memo comparison).
 
 ### 8.5 Tools and interaction
 
@@ -557,11 +557,15 @@ A small state machine in the store handles pointer events on the Stage:
    - **Arrows bind** (LLD 8.6): an arrow started within 10 screen px of a shape outline starts on it, bound; while drawing, the end snaps onto a highlighted outline within 10 screen px and binds (binding beats the Shift snap). Ctrl/Cmd held disables binding. Lines never bind.
    - The draft is rendered in the interaction layer only (unmemoized, since it changes without a new version) and is never sent to the adapter before it is committed.
    - A result under **3 px on screen** (`max(w, h) · scale < 3`) is a click: the draft is discarded and the tool stays active.
-   - After a commit an unlocked tool returns to select and the new element becomes the selection; a locked tool stays active and the selection is unchanged.
+   - After a commit an unlocked tool returns to select and the new element becomes the selection; a locked tool stays active and the selection is unchanged. **Exception:** freedraw (and the eraser, item 6) always stay active, like a locked tool, and leave the selection unchanged.
    - Escape, `pointercancel` and window blur cancel the draft. While drawing, only Escape works as a shortcut.
    - **Tool lock:** a toolbar click selects a tool and clears the lock; a double-click selects and locks it; `Q` toggles the lock; Escape returns to select and unlocks. (This is unrelated to locked elements in item 7.)
-   - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, T text, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
-2. **Freedraw:** points closer than 1.5 px (in scene units) to the previous point are skipped, and the final path is simplified on commit.
+   - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, P freedraw, T text, E eraser, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
+2. **Freedraw** (`freedraw.ts` in `common`, `draw-tool.ts`): the draft starts with one point at the press; while drawing, points are relative to that origin.
+   - A pointer point closer than **1.5 screen px** (`FREEDRAW_MIN_DISTANCE_PX / scale`) to the previous one is skipped (`shouldAddFreedrawPoint`). A stroke stops collecting after `MAX_FREEDRAW_POINTS` (5,000) raw points. Shift does nothing.
+   - On pointerup the path is simplified with Ramer-Douglas-Peucker (`simplifyPoints`, tolerance **1 screen px**, `FREEDRAW_SIMPLIFY_PX / scale`) and normalized (`normalizeFreedraw`: `x, y, width, height` = the points' bounding box, points relative to it), then committed with history (one undo step).
+   - **A click draws no dot:** a stroke under 3 px on screen is discarded like any draft.
+   - A single selected stroke uses the Transformer; `elementFromNodeTransform` scales its points, so the data matches what is drawn.
 3. **Select tool:** click uses **geometry hit-testing** (`pointInElement` in `common`), not Konva hit detection: it is pure and testable, works for culled elements, and the eraser reuses it. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
    - The top-most selectable element under the pointer wins (`topmostHit`: top to bottom, a cheap `getElementBounds` pre-check, then `pointInElement`). The tolerance is 6 px on screen (`6 / scale` scene units), plus half the stroke width.
    - Rectangle, ellipse and diamond: the inside is clickable only when filled or holding text; otherwise only the outline is. Lines, arrows and freedraw: distance to the path. Text: its box.
@@ -587,7 +591,11 @@ A small state machine in the store handles pointer events on the Stage:
    - **Lines and arrows alone** do not use the Transformer: two endpoint handles edit `points[]` (`moveLinearPoint`: the rotation is folded into the points, `angle` becomes 0, the box is the points' bounding box). The line is previewed in the interaction layer while dragging and committed on dragend; Shift snaps the dragged end to 15° around the other end. For arrows the dragged end binds like when drawing (highlight, snap onto the outline, binding beats Shift, Ctrl/Cmd disables it); released elsewhere, that end's binding is cleared and the other end keeps its binding.
    - During a transform or an endpoint drag the ids (for a transform also the arrows bound to them) are in `activeIds` and copies are saved for the undo entry. Arrows transformed without their bound shapes lose those bindings. Escape cancels both without committing (the Transformer is stopped and the nodes restored from data). Delete is ignored meanwhile.
    - Collaborators see a resize when it ends (only moves commit every 50 ms).
-6. **Eraser:** deleting elements the pointer passes over, committed as tombstones on `pointerup`.
+6. **Eraser** (`eraser.ts`, `use-eraser-tool.ts`): deleting elements the pointer passes over, committed as tombstones on `pointerup`.
+   - Hits use `pointInElement` with the select tool's tolerance (6 screen px plus half the stroke). Each pointer segment is sampled in steps of at most **half the tolerance** (`eraserSamples`), so a fast drag cannot skip a thin element. **Transparent shapes are erased by their outline only** (same rule as selection); filled shapes and shapes holding text by their inside too.
+   - Locked and deleted elements are skipped. Erasing one member of a group marks the whole group (`expandToGroups`, never its locked members).
+   - While dragging, the store's local `erase` state holds the marked ids; they are drawn faded (8.4) and nothing is sent. On `pointerup` all of them become tombstones in **one** commit with **one** undo step; arrows bound to an erased shape lose that binding in the same commit (undo restores it). Erased ids leave the selection.
+   - Escape, `pointercancel` and window blur cancel the drag: nothing is erased. While dragging, only Escape works as a shortcut and `busy()` blocks undo, paste and the like. The eraser stays active after use.
 7. **Locked elements** get `listening={false}` and cannot be selected (done in the element renderer: `groupProps` sets `listening = !locked`).
 
 ### 8.6 Arrow binding
@@ -631,7 +639,7 @@ Konva has no text input of its own; its documentation (Editable Text) places an 
 - **Local history:** each user action stores `{before: CanvasElement[], after: CanvasElement[]}` (max 100). Undo re-applies `before` as **new versions** (`version + 1`, new nonce), so undo syncs like any other edit and never rewinds other people's work. Redo does the same with `after`.
   - Pure module `history.ts` in `common`: `pushEntry` (clears the redo stack, keeps 100), `undo` and `redo` (return the elements to commit as new versions of the current ones). An element missing from `before` was created by the action, so undo marks it `isDeleted: true`; redo mirrors this with `after`. Undo applies our before-state even if a collaborator changed the element since (as a newer version, never a rewind).
   - Entries are recorded by `commit(changed, { history: true })`, built from the **final** set of committed elements (including anything commit adds itself, such as bound arrows), with the stored copies as `before`.
-  - **History groups** (`beginHistoryGroup` / `endHistoryGroup`): continuous actions merge their commits into ONE entry (first before, latest after per element). A move (all its throttled commits) and an opacity slider drag are one group each; drawing, a transform, an endpoint edit, a delete and a style change are a single commit. On closing, elements whose content did not change (all fields except `version`, `versionNonce`, `updatedAt`; points compared by value) are dropped, and an entry that changed nothing is not recorded, so an Escape-reverted move leaves no undo step.
+  - **History groups** (`beginHistoryGroup` / `endHistoryGroup`): continuous actions merge their commits into ONE entry (first before, latest after per element). A move (all its throttled commits) and an opacity slider drag are one group each; drawing, a transform, an endpoint edit, a delete, an eraser drag and a style change are a single commit. On closing, elements whose content did not change (all fields except `version`, `versionNonce`, `updatedAt`; points compared by value) are dropped, and an entry that changed nothing is not recorded, so an Escape-reverted move leaves no undo step.
   - After undo or redo the selection is the entry's elements that are visible; if none, it is cleared.
   - Undo and redo are ignored during a gesture (draft, move, transform, endpoint edit), while a history group is open, and while typing in a text field (the field keeps its own undo).
   - Shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo, matched by `event.key` case-insensitively; `preventDefault` only when something was undone or redone.

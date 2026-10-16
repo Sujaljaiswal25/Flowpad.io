@@ -6,8 +6,9 @@ import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
 /**
  * Keyboard shortcuts from lib/canvas/shortcuts.ts, plus Space-to-pan. Returns whether Space
- * is held. While a draft is being drawn only Escape works (it cancels the draft). Delete and
- * Backspace are ignored while typing (isTypingTarget) and during a move.
+ * is held. While a draft is drawn or the eraser is dragged only Escape works (it cancels
+ * them; nothing is erased). Delete and Backspace are ignored while typing (isTypingTarget)
+ * and during a move.
  */
 export function useShortcuts(): { spaceHeld: boolean } {
   const store = useEditorStoreApi();
@@ -70,7 +71,7 @@ export function useShortcuts(): { spaceHeld: boolean } {
         if (acted) event.preventDefault();
         return;
       }
-      if (event.repeat || state.draft) return;
+      if (event.repeat || state.draft || state.erase) return;
       event.preventDefault();
       if (action.type === "delete") {
         if (!state.move) state.deleteSelected();

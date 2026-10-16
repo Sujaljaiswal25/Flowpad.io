@@ -2,6 +2,7 @@ import { createElement } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_STYLE } from "../store/editor-store";
+import { ERASE_PREVIEW_OPACITY } from "../theme";
 import {
   TEXT_LINE_HEIGHT,
   elementNodePropsEqual,
@@ -161,5 +162,22 @@ describe("elementNodePropsEqual while its text is edited", () => {
     expect(elementNodePropsEqual({ element: el }, { element: el, hideText: false })).toBe(true);
     expect(elementNodePropsEqual({ element: el }, { element: el, hideText: true })).toBe(false);
     expect(elementNodePropsEqual({ element: el, hideText: true }, { element: el })).toBe(false);
+  });
+});
+
+describe("eraser preview (faded)", () => {
+  const el = createElement({ type: "rectangle", opacity: 80, version: 3, versionNonce: 10 });
+
+  it("fades the group by ERASE_PREVIEW_OPACITY", () => {
+    expect(groupProps(el, undefined, true).opacity).toBeCloseTo(0.8 * ERASE_PREVIEW_OPACITY, 9);
+    expect(groupProps(el, undefined, false).opacity).toBe(0.8);
+  });
+
+  it("re-renders only when faded changes", () => {
+    expect(elementNodePropsEqual({ element: el, faded: true }, { element: el, faded: true })).toBe(
+      true,
+    );
+    expect(elementNodePropsEqual({ element: el }, { element: el, faded: false })).toBe(true);
+    expect(elementNodePropsEqual({ element: el }, { element: el, faded: true })).toBe(false);
   });
 });

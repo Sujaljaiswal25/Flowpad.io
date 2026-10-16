@@ -26,6 +26,8 @@ export function SceneLayer() {
   const move = useEditorStore((state) => state.move);
   const offset = useMemo(() => moveOffset({ move }), [move]);
   const moving = useMemo(() => new Set(move?.ids), [move?.ids]);
+  // Elements the eraser will delete on pointerup are drawn faded (whole groups).
+  const erasing = useEditorStore((state) => state.erase?.ids);
 
   // Arrows bound to dragged or transformed shapes follow them live (LLD 8.6), drawn from
   // preview data between commits. The Transformer moves its own nodes; its preview is
@@ -57,6 +59,7 @@ export function SceneLayer() {
             element={element}
             offset={offset && moving.has(element.id) ? offset : undefined}
             hideText={element.id === textEditId}
+            faded={!!erasing?.has(element.id)}
           />
         );
       })}

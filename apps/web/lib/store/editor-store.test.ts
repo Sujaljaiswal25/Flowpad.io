@@ -1,6 +1,7 @@
 import {
   MAX_TEXT_LENGTH,
   createElement,
+  getElementBounds,
   linearPointsInScene,
   nearestOutlinePoint,
 } from "@repo/common";
@@ -1615,5 +1616,216 @@ describe("arrow binding", () => {
     near(ends(copyArrow)[0], 100, 350);
     // The originals did not change.
     expect(arrowOf(store).version).toBe(1);
+  });
+});
+
+describe("freedraw", () => {
+  type Freedraw = ElementOfType<"freedraw">;
+  const strokeOf = (store: ReturnType<typeof setup>["store"]) =>
+    [...store.getState().elements.values()].find((el) => el.type === "freedraw") as Freedraw;
+
+  function scribble(store: ReturnType<typeof setup>["store"]) {
+    store.getState().beginDraft({ x: 0, y: 0 });
+    for (const point of [
+      { x: 10, y: 0 },
+      { x: 20, y: 0 },
+      { x: 30, y: 0 },
+      { x: 30, y: 40 },
+    ]) {
+      store.getState().moveDraft(point, false);
+    }
+  }
+
+  it("commits one simplified, normalized stroke as one undo step and stays active", () => {
+    const { store, sent } = setup();
+    store.getState().selectTool("freedraw");
+    store.getState().setSelectedIds(new Set(["previous"]));
+    scribble(store);
+    expect(store.getState().elements.size).toBe(0);
+    store.getState().completeDraft();
+    const stroke = strokeOf(store);
+    expect(stroke).toMatchObject({ x: 0, y: 0, width: 30, height: 40, version: 1 });
+    expect(stroke.points).toEqual([
+      [0, 0],
+      [30, 0],
+      [30, 40],
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(store.getState().history.undoStack).toHaveLength(1);
+    expect(store.getState()).toMatchObject({ tool: "freedraw", toolLocked: false, draft: null });
+    expect([...store.getState().selectedIds]).toEqual(["previous"]);
+    store.getState().undo();
+    expect(strokeOf(store).isDeleted).toBe(true);
+  });
+
+  it("skips points by screen distance, using the viewport scale", () => {
+    const { store } = setup();
+    store.getState().setViewport({ x: 0, y: 0, scale: 10 });
+    store.getState().selectTool("freedraw");
+    store.getState().beginDraft({ x: 0, y: 0 });
+    store.getState().moveDraft({ x: 0.2, y: 0 }, false); // 2 screen px: kept
+    store.getState().moveDraft({ x: 0.3, y: 0 }, false); // 1 screen px: skipped
+    expect((store.getState().draft as Freedraw).points).toHaveLength(2);
+  });
+
+  it("a click draws no dot and Escape mid-stroke commits nothing", () => {
+    const { store, adapter } = setup();
+    store.getState().selectTool("freedraw");
+    store.getState().beginDraft({ x: 5, y: 5 });
+    store.getState().completeDraft();
+    scribble(store);
+    store.getState().resetTool();
+    expect(store.getState().draft).toBeNull();
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+
+  it("a Transformer resize of one stroke scales its points (data matches the drawing)", () => {
+    const { store } = setup();
+    store.getState().selectTool("freedraw");
+    scribble(store);
+    store.getState().completeDraft();
+    const stroke = strokeOf(store);
+    store.getState().beginTransform([stroke.id]);
+    store
+      .getState()
+      .endTransform([
+        elementFromNodeTransform(stroke, { x: 100, y: 100, scaleX: 2, scaleY: 0.5, rotation: 0 }),
+      ]);
+    const resized = strokeOf(store);
+    expect(resized).toMatchObject({ x: 70, y: 90, width: 60, height: 20, version: 2 });
+    expect(resized.points).toEqual([
+      [0, 0],
+      [60, 0],
+      [60, 20],
+    ]);
+    // The drawn path (points) fills exactly the stored box.
+    expect(getElementBounds(resized)).toEqual({ minX: 70, minY: 90, maxX: 130, maxY: 110 });
+    expect(store.getState().history.undoStack).toHaveLength(2);
+  });
+});
+
+describe("eraser", () => {
+  const box = (id: string, x: number, extra: Partial<ElementOfType<"rectangle">> = {}) =>
+    createElement({
+      type: "rectangle",
+      id,
+      x,
+      y: 0,
+      width: 100,
+      height: 100,
+      fillColor: "#ffc9c9",
+      ...extra,
+    });
+  const eraser = (initial: CanvasElement[]) => {
+    const ctx = setup(initial);
+    ctx.store.getState().selectTool("eraser");
+    return ctx;
+  };
+  const previewIds = (store: ReturnType<typeof setup>["store"]) =>
+    [...(store.getState().erase?.ids ?? [])].sort();
+
+  it("previews while dragging and erases everything on release in ONE commit and undo step", () => {
+    const { store, sent } = eraser([box("a", 0), box("b", 200), box("c", 400)]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    store.getState().eraseTo({ x: 250, y: 50 });
+    expect(previewIds(store)).toEqual(["a", "b"]);
+    expect(sent).toHaveLength(0);
+    store.getState().endErase();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id).sort()).toEqual(["a", "b"]);
+    const { elements, history, erase, tool } = store.getState();
+    expect(elements.get("a")).toMatchObject({ isDeleted: true, version: 2 });
+    expect(elements.get("b")?.isDeleted).toBe(true);
+    expect(elements.get("c")?.isDeleted).toBe(false);
+    expect(history.undoStack).toHaveLength(1);
+    expect(erase).toBeNull();
+    expect(tool).toBe("eraser");
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.isDeleted).toBe(false);
+    expect(store.getState().elements.get("b")?.isDeleted).toBe(false);
+  });
+
+  it("skips locked elements", () => {
+    const { store, sent } = eraser([box("a", 0, { locked: true })]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    store.getState().endErase();
+    expect(sent).toHaveLength(0);
+    expect(store.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it("erasing one group member erases (and previews) the whole group, never locked members", () => {
+    const { store, sent } = eraser([
+      box("a", 0, { groupIds: ["g"] }),
+      box("b", 200, { groupIds: ["g"] }),
+      box("c", 400, { groupIds: ["g"], locked: true }),
+    ]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    expect(previewIds(store)).toEqual(["a", "b"]);
+    store.getState().endErase();
+    expect(sent[0]?.map((el) => el.id).sort()).toEqual(["a", "b"]);
+    expect(store.getState().elements.get("c")?.isDeleted).toBe(false);
+  });
+
+  it("cancelErase and Escape (resetTool) commit nothing", () => {
+    const { store, sent } = eraser([box("a", 0)]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    store.getState().cancelErase();
+    expect(store.getState().erase).toBeNull();
+    store.getState().beginErase({ x: 50, y: 50 });
+    store.getState().resetTool();
+    expect(store.getState().erase).toBeNull();
+    store.getState().endErase();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("does nothing unless the eraser is active; blocks undo while dragging", () => {
+    const { store } = setup([box("a", 0)]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    expect(store.getState().erase).toBeNull();
+    store.getState().commit([{ ...box("a", 0), x: 5 }], { history: true });
+    store.getState().selectTool("eraser");
+    store.getState().beginErase({ x: 500, y: 500 });
+    expect(store.getState().erase).not.toBeNull();
+    expect(store.getState().undo()).toBe(false);
+    store.getState().endErase(); // nothing hit: no commit, no entry
+    expect(store.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it("removes erased elements from the selection", () => {
+    const { store } = eraser([box("a", 0), box("b", 200)]);
+    store.getState().setSelection(["a", "b"]);
+    store.getState().beginErase({ x: 50, y: 50 });
+    store.getState().endErase();
+    expect([...store.getState().selectedIds]).toEqual(["b"]);
+  });
+
+  it("erasing a shape with a bound arrow is one commit and one undo step; undo rebinds", () => {
+    const a = createElement({
+      type: "arrow",
+      id: "a",
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 0,
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      startBinding: { elementId: "s", anchor: [1, 0.5] },
+      endBinding: { elementId: "t", anchor: [0, 0.5] },
+    });
+    const { store, sent } = eraser([box("s", 0), box("t", 300), a]);
+    store.getState().beginErase({ x: 20, y: 20 });
+    store.getState().endErase();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id).sort()).toEqual(["a", "s"]);
+    const arrow = () => store.getState().elements.get("a") as ElementOfType<"arrow">;
+    expect(arrow().startBinding).toBeNull();
+    expect(arrow().endBinding?.elementId).toBe("t");
+    expect(store.getState().history.undoStack).toHaveLength(1);
+    store.getState().undo();
+    expect(store.getState().elements.get("s")?.isDeleted).toBe(false);
+    expect(arrow().startBinding).toEqual({ elementId: "s", anchor: [1, 0.5] });
+    expect(arrow().isDeleted).toBe(false);
   });
 });

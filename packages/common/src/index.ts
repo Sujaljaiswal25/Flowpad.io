@@ -5,6 +5,7 @@ export * from "./draw.js";
 export * from "./element-factory.js";
 export * from "./element.js";
 export * from "./env.js";
+export * from "./freedraw.js";
 export * from "./geometry.js";
 export * from "./groups.js";
 export * from "./hit-test.js";
