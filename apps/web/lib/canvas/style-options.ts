@@ -1,3 +1,5 @@
+import { FONT_STACKS } from "./fonts";
+
 // Every choice the style panel offers, in one place (PRD ED-15, ED-16).
 
 export interface StyleOption<T> {
@@ -51,9 +53,9 @@ export const FONT_SIZES: readonly StyleOption<number>[] = [
 ];
 
 export const FONT_FAMILIES: readonly StyleOption<string>[] = [
-  { value: "Inter, system-ui, sans-serif", label: "Sans" },
-  { value: "Georgia, 'Times New Roman', serif", label: "Serif" },
-  { value: "ui-monospace, 'Cascadia Code', Menlo, monospace", label: "Mono" },
+  { value: FONT_STACKS.sans, label: "Sans" },
+  { value: FONT_STACKS.serif, label: "Serif" },
+  { value: FONT_STACKS.mono, label: "Mono" },
 ];
 
 export const TEXT_ALIGNS: readonly StyleOption<"left" | "center" | "right">[] = [

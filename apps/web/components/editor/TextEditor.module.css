@@ -1,0 +1,15 @@
+/* Matches Konva's text drawing: no padding, border, margin or scrollbars. */
+.editor {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  min-height: 0;
+  word-break: normal;
+  font-kerning: normal;
+  z-index: 1;
+}

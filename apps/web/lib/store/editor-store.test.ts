@@ -1,7 +1,9 @@
-import { createElement } from "@repo/common";
-import type { CanvasElement } from "@repo/common";
+import { MAX_TEXT_LENGTH, createElement } from "@repo/common";
+import type { CanvasElement, ElementOfType } from "@repo/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TEXT_LINE_HEIGHT } from "../canvas/fonts";
 import type { SyncAdapter } from "../sync/sync-adapter";
+import { fakeMeasure } from "../test/fake-measure";
 import { createEditorStore, moveOffset } from "./editor-store";
 import { DEFAULT_TOOL, TOOLS } from "./tools";
 
@@ -21,7 +23,7 @@ function fakeAdapter() {
 
 function setup(initial: CanvasElement[] = []) {
   const { adapter, sent } = fakeAdapter();
-  const store = createEditorStore(adapter);
+  const store = createEditorStore(adapter, { measureText: fakeMeasure });
   store.getState().hydrate(initial);
   return { store, adapter, sent };
 }
@@ -1057,5 +1059,270 @@ describe("Alt-drag duplicate", () => {
     store.getState().beginMove(["a"], { duplicate: true });
     expect(live(store)).toHaveLength(1);
     expect(store.getState().move).toBeNull();
+  });
+});
+
+describe("text editing", () => {
+  const LINE = 20 * TEXT_LINE_HEIGHT;
+  const undoCount = (store: ReturnType<typeof setup>["store"]) =>
+    store.getState().history.undoStack.length;
+  const textEl = (input: Partial<ElementOfType<"text">> = {}): CanvasElement =>
+    createElement({
+      type: "text",
+      id: "t",
+      x: 100,
+      y: 100,
+      width: 40,
+      height: LINE,
+      text: "abcd",
+      fontSize: 20,
+      ...input,
+    });
+  const box = createElement({ type: "rectangle", id: "box", width: 116, height: 66 });
+
+  it("createText opens an edit for a new element that is not in the store yet", () => {
+    const { store, sent } = setup();
+    store.getState().selectTool("text");
+    expect(store.getState().createText({ x: 10, y: 50 })).toBe(true);
+    const edit = store.getState().textEdit;
+    expect(edit).toMatchObject({ isNew: true, text: "" });
+    expect(edit?.element).toMatchObject({ type: "text", x: 10, y: 50 - LINE / 2 });
+    expect(store.getState().elements.size).toBe(0);
+    expect(store.getState().activeIds).toEqual(new Set([edit?.id]));
+    expect(sent).toHaveLength(0);
+  });
+
+  it("saving new text commits it once as ONE undo step, selects it, back to select", () => {
+    const { store, sent } = setup();
+    store.getState().selectTool("text");
+    store.getState().createText({ x: 10, y: 50 });
+    const id = store.getState().textEdit?.id as string;
+    store.getState().updateTextEdit("hello");
+    store.getState().endTextEdit();
+    expect(store.getState().textEdit).toBeNull();
+    expect(store.getState().elements.get(id)).toMatchObject({
+      text: "hello",
+      width: 50,
+      height: LINE,
+      x: 10,
+      version: 1,
+    });
+    expect(sent).toHaveLength(1);
+    expect(undoCount(store)).toBe(1);
+    expect(store.getState().selectedIds).toEqual(new Set([id]));
+    expect(store.getState().activeIds.size).toBe(0);
+    expect(store.getState().tool).toBe("selection");
+    store.getState().undo();
+    expect(store.getState().elements.get(id)?.isDeleted).toBe(true);
+  });
+
+  it("a locked text tool stays active after saving", () => {
+    const { store } = setup();
+    store.getState().lockTool("text");
+    store.getState().createText({ x: 0, y: 0 });
+    store.getState().updateTextEdit("a");
+    store.getState().endTextEdit();
+    expect(store.getState().tool).toBe("text");
+  });
+
+  it.each(["", "   ", "\n\t "])(
+    "new text saved as %j is discarded: no commit, no history",
+    (text) => {
+      const { store, sent } = setup();
+      store.getState().selectTool("text");
+      store.getState().createText({ x: 0, y: 0 });
+      store.getState().updateTextEdit(text);
+      store.getState().endTextEdit();
+      expect(store.getState().elements.size).toBe(0);
+      expect(sent).toHaveLength(0);
+      expect(undoCount(store)).toBe(0);
+      expect(store.getState().selectedIds.size).toBe(0);
+      expect(store.getState().tool).toBe("selection");
+    },
+  );
+
+  it("editing a text element resizes it to fit; undo restores text and size", () => {
+    const { store } = setup([textEl()]);
+    expect(store.getState().editText("t")).toBe(true);
+    expect(store.getState().textEdit).toMatchObject({ id: "t", isNew: false, text: "abcd" });
+    expect(store.getState().selectedIds).toEqual(new Set(["t"]));
+    store.getState().updateTextEdit("abcd\nefghijkl");
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("t")).toMatchObject({
+      text: "abcd\nefghijkl",
+      width: 80,
+      height: 2 * LINE,
+      version: 2,
+    });
+    expect(undoCount(store)).toBe(1);
+    store.getState().undo();
+    expect(store.getState().elements.get("t")).toMatchObject({ text: "abcd", width: 40 });
+  });
+
+  it("saving unchanged text commits nothing and records no history", () => {
+    const { store, sent } = setup([textEl()]);
+    store.getState().editText("t");
+    store.getState().endTextEdit();
+    expect(sent).toHaveLength(0);
+    expect(undoCount(store)).toBe(0);
+    expect(store.getState().selectedIds).toEqual(new Set(["t"]));
+  });
+
+  it("an emptied text element is deleted as one undo step", () => {
+    const { store } = setup([textEl()]);
+    store.getState().editText("t");
+    store.getState().updateTextEdit("  ");
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("t")?.isDeleted).toBe(true);
+    expect(store.getState().selectedIds.size).toBe(0);
+    expect(undoCount(store)).toBe(1);
+    store.getState().undo();
+    expect(store.getState().elements.get("t")).toMatchObject({ isDeleted: false, text: "abcd" });
+  });
+
+  it("a shape keeps its size; emptied, it loses its text", () => {
+    const { store } = setup([box]);
+    store.getState().editText("box");
+    store.getState().updateTextEdit("a long text that wraps over several lines");
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("box")).toMatchObject({
+      text: "a long text that wraps over several lines",
+      width: 116,
+      height: 66,
+    });
+    store.getState().editText("box");
+    store.getState().updateTextEdit("");
+    store.getState().endTextEdit();
+    const after = store.getState().elements.get("box");
+    expect(after && "text" in after).toBe(false);
+    expect(after?.isDeleted).toBe(false);
+    expect(undoCount(store)).toBe(2);
+  });
+
+  it("an arrow gets a label and keeps its points", () => {
+    const arrow = createElement({
+      type: "arrow",
+      id: "ar",
+      width: 100,
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+    });
+    const { store } = setup([arrow]);
+    store.getState().editText("ar");
+    store.getState().updateTextEdit("yes");
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("ar")).toMatchObject({
+      text: "yes",
+      points: arrow.points,
+      width: 100,
+    });
+  });
+
+  it("a second save (Escape, then the blur it causes) does nothing", () => {
+    const { store, sent } = setup([textEl()]);
+    store.getState().editText("t");
+    store.getState().updateTextEdit("changed");
+    store.getState().endTextEdit(); // Escape
+    store.getState().endTextEdit(); // blur
+    expect(sent).toHaveLength(1);
+    expect(undoCount(store)).toBe(1);
+    expect(store.getState().elements.get("t")?.version).toBe(2);
+  });
+
+  it("new text saved twice (Escape, then blur) is committed once", () => {
+    const { store, sent } = setup();
+    store.getState().createText({ x: 0, y: 0 });
+    store.getState().updateTextEdit("once");
+    store.getState().endTextEdit();
+    store.getState().endTextEdit();
+    expect(sent).toHaveLength(1);
+    expect(undoCount(store)).toBe(1);
+    expect([...store.getState().elements.values()][0]?.version).toBe(1);
+  });
+
+  it("caps the typed text at MAX_TEXT_LENGTH characters", () => {
+    const { store } = setup([box]);
+    store.getState().editText("box");
+    store.getState().updateTextEdit("x".repeat(MAX_TEXT_LENGTH + 5));
+    expect(store.getState().textEdit?.text).toHaveLength(MAX_TEXT_LENGTH);
+  });
+
+  it("refuses lines, locked, deleted and unknown elements", () => {
+    const line = createElement({ type: "line", id: "l" });
+    const { store } = setup([
+      line,
+      { ...box, id: "locked", locked: true },
+      { ...box, id: "gone", isDeleted: true },
+    ]);
+    for (const id of ["l", "locked", "gone", "missing"]) {
+      expect(store.getState().editText(id)).toBe(false);
+    }
+    expect(store.getState().textEdit).toBeNull();
+  });
+
+  it("is ignored during another gesture, and blocks undo and paste while open", () => {
+    const { store } = setup([box, textEl()]);
+    store.getState().beginMove(["box"]);
+    expect(store.getState().editText("t")).toBe(false);
+    expect(store.getState().createText({ x: 0, y: 0 })).toBe(false);
+    store.getState().endMove();
+
+    store.getState().setSelection(["box"]);
+    store.getState().deleteSelected();
+    store.getState().editText("t");
+    expect(store.getState().undo()).toBe(false);
+    expect(store.getState().pasteIntoScene([box], { x: 0, y: 0 })).toBe(false);
+    expect(store.getState().editText("t")).toBe(false); // already editing
+    store.getState().endTextEdit();
+    expect(store.getState().undo()).toBe(true);
+  });
+
+  it("an element deleted while it was edited is not brought back", () => {
+    const { store } = setup([textEl()]);
+    store.getState().editText("t");
+    store.getState().updateTextEdit("new text");
+    store.getState().commit([{ ...textEl(), isDeleted: true }]);
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("t")?.isDeleted).toBe(true);
+  });
+
+  it("a style change while editing an existing element is kept by the save", () => {
+    const { store } = setup([box]);
+    store.getState().editText("box");
+    store.getState().applyStylePatch({ fontSize: 36 });
+    store.getState().updateTextEdit("hi");
+    store.getState().endTextEdit();
+    expect(store.getState().elements.get("box")).toMatchObject({ text: "hi", fontSize: 36 });
+  });
+
+  it("a style change while typing new text applies to the new text", () => {
+    const { store } = setup();
+    store.getState().createText({ x: 0, y: 0 });
+    store.getState().applyStylePatch({ strokeColor: "#e03131", fontSize: 36 });
+    expect(store.getState().textEdit?.element).toMatchObject({
+      strokeColor: "#e03131",
+      fontSize: 36,
+    });
+    store.getState().updateTextEdit("ab");
+    store.getState().endTextEdit();
+    const saved = [...store.getState().elements.values()][0];
+    expect(saved).toMatchObject({ strokeColor: "#e03131", fontSize: 36, width: 36 });
+  });
+
+  it("a font change re-measures text elements with the real measurement", () => {
+    const { store } = setup([textEl({ textAlign: "right" })]);
+    store.getState().setSelection(["t"]);
+    store.getState().applyStylePatch({ fontFamily: "ui-monospace, monospace" });
+    // 4 characters at 0.6 x 20 px; the right edge (x 140) is kept.
+    expect(store.getState().elements.get("t")).toMatchObject({ width: 48, x: 92, height: LINE });
+    store.getState().applyStylePatch({ fontSize: 40 });
+    expect(store.getState().elements.get("t")).toMatchObject({
+      width: 96,
+      height: 40 * TEXT_LINE_HEIGHT,
+      x: 44,
+      y: 100,
+    });
   });
 });

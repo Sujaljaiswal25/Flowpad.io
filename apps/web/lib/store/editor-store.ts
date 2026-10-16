@@ -1,5 +1,6 @@
 import {
   DEFAULT_FONT_SIZE,
+  MAX_TEXT_LENGTH,
   applyStyle,
   bringForward,
   bringToFront,
@@ -26,7 +27,10 @@ import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
 import type { MoveOffset } from "../canvas/element-props";
-import { FONT_FAMILIES } from "../canvas/style-options";
+import { DEFAULT_FONT_STACK } from "../canvas/fonts";
+import { applyTextEdit, canHoldText, fitTextElement, newTextElement } from "../canvas/text-edit";
+import { measureText as konvaMeasureText } from "../canvas/text-measure";
+import type { MeasureText } from "../canvas/text-measure";
 import { createThrottle } from "../canvas/throttle";
 import type { Throttle } from "../canvas/throttle";
 import type { SyncAdapter } from "../sync/sync-adapter";
@@ -49,8 +53,6 @@ export interface CurrentStyle {
   textAlign: "left" | "center" | "right";
 }
 
-const DEFAULT_FONT_FAMILY = FONT_FAMILIES[0]?.value ?? "system-ui, sans-serif";
-
 export const DEFAULT_STYLE: CurrentStyle = {
   strokeColor: "#1e1e1e",
   fillColor: "transparent",
@@ -59,7 +61,7 @@ export const DEFAULT_STYLE: CurrentStyle = {
   opacity: 100,
   roundness: null,
   fontSize: DEFAULT_FONT_SIZE,
-  fontFamily: DEFAULT_FONT_FAMILY,
+  fontFamily: DEFAULT_FONT_STACK,
   textAlign: "left",
 };
 
@@ -111,6 +113,17 @@ export interface PointEditState {
   preview: LinearElement;
 }
 
+/** An open text edit (LLD 8.7). Local only; the result is committed when it is saved. */
+export interface TextEditState {
+  id: string;
+  /** A new text element: it is only in the store once saved (empty new text is discarded). */
+  isNew: boolean;
+  /** New text: the element to save. Existing: a copy from when the edit opened. */
+  element: CanvasElement;
+  /** What is typed so far (capped at MAX_TEXT_LENGTH). */
+  text: string;
+}
+
 export interface EditorState {
   /** All elements by id, tombstones included. Elements are never removed on delete. */
   elements: Map<string, CanvasElement>;
@@ -131,6 +144,7 @@ export interface EditorState {
   move: MoveState | null;
   transform: TransformState | null;
   pointEdit: PointEditState | null;
+  textEdit: TextEditState | null;
   /** Undo and redo stacks (LLD 8.9). In memory only: cleared on refresh. */
   history: History;
   /** While open, history commits merge into one pending entry (continuous actions). */
@@ -210,6 +224,21 @@ export interface EditorActions {
   /** Commits the edited line (if it changed) and clears the edit. */
   endPointEdit(): void;
   cancelPointEdit(): void;
+  /**
+   * Opens the text editor for an element that can hold text (text, shape, arrow), selecting
+   * it. Ignored during another gesture or edit. Returns whether it opened.
+   */
+  editText(id: string): boolean;
+  /** Opens the text editor for a new, empty text element at a scene point. */
+  createText(point: Point): boolean;
+  /** The text typed so far. */
+  updateTextEdit(text: string): void;
+  /**
+   * Saves the open edit as one undo step (nothing if unchanged; new blank text is
+   * discarded) and closes it. A second call does nothing. An unlocked text tool returns to
+   * select.
+   */
+  endTextEdit(): void;
   setViewport(viewport: Viewport): void;
   setSelectedIds(ids: Set<string>): void;
   setDraft(draft: CanvasElement | null): void;
@@ -247,8 +276,14 @@ const REORDER = {
 
 export type EditorStore = EditorState & EditorActions;
 
-export function createEditorStore(adapter: SyncAdapter) {
+export interface EditorStoreOptions {
+  /** Text measurement; Konva's by default (unit tests pass a fake, Konva cannot measure in Node). */
+  measureText?: MeasureText;
+}
+
+export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOptions = {}) {
   let moveThrottle: Throttle | null = null;
+  const measure = options.measureText ?? konvaMeasureText;
 
   return createStore<EditorStore>()((set, get) => {
     /** Commits start + total distance for every moved element, if anything changed. */
@@ -275,8 +310,8 @@ export function createEditorStore(adapter: SyncAdapter) {
     };
 
     const busy = () => {
-      const { draft, move, transform, pointEdit, historyGroup } = get();
-      return !!(draft || move || transform || pointEdit || historyGroup);
+      const { draft, move, transform, pointEdit, textEdit, historyGroup } = get();
+      return !!(draft || move || transform || pointEdit || textEdit || historyGroup);
     };
 
     /** Selected live elements, grown to whole groups. */
@@ -313,6 +348,7 @@ export function createEditorStore(adapter: SyncAdapter) {
       move: null,
       transform: null,
       pointEdit: null,
+      textEdit: null,
       history: emptyHistory(),
       historyGroup: null,
 
@@ -496,8 +532,8 @@ export function createEditorStore(adapter: SyncAdapter) {
         get().endHistoryGroup();
       },
       deleteSelected: () => {
-        const { move, transform, pointEdit, selectedIds, elements } = get();
-        if (move || transform || pointEdit) return;
+        const { move, transform, pointEdit, textEdit, selectedIds, elements } = get();
+        if (move || transform || pointEdit || textEdit) return;
         const deleted: CanvasElement[] = [];
         for (const id of selectedIds) {
           const element = elements.get(id);
@@ -549,6 +585,52 @@ export function createEditorStore(adapter: SyncAdapter) {
         if (edit.preview !== edit.original) get().commit([edit.preview], { history: true });
       },
       cancelPointEdit: () => set({ pointEdit: null, activeIds: new Set() }),
+
+      editText: (id) => {
+        const element = get().elements.get(id);
+        if (busy() || !element || !canHoldText(element)) return false;
+        set({
+          textEdit: { id, isNew: false, element: { ...element }, text: element.text ?? "" },
+          selectedIds: new Set([id]),
+          activeIds: new Set([id]),
+        });
+        return true;
+      },
+      createText: (point) => {
+        if (busy()) return false;
+        const { currentStyle, elements } = get();
+        const element = newTextElement(point, currentStyle, elements.values());
+        set({
+          textEdit: { id: element.id, isNew: true, element, text: "" },
+          selectedIds: new Set(),
+          activeIds: new Set([element.id]),
+        });
+        return true;
+      },
+      updateTextEdit: (text) => {
+        const edit = get().textEdit;
+        if (edit) set({ textEdit: { ...edit, text: text.slice(0, MAX_TEXT_LENGTH) } });
+      },
+      endTextEdit: () => {
+        const edit = get().textEdit;
+        if (!edit) return; // Already saved (Escape, then the blur it causes).
+        const { tool, toolLocked } = get();
+        set({
+          textEdit: null,
+          activeIds: new Set(),
+          ...(tool === "text" && !toolLocked ? { tool: DEFAULT_TOOL } : {}),
+        });
+        // The stored element, so style changes made while typing are kept.
+        const base = edit.isNew ? edit.element : get().elements.get(edit.id);
+        const result = base && canHoldText(base) ? applyTextEdit(base, edit.text, measure) : null;
+        if (edit.isNew && (!result || result.isDeleted)) {
+          set({ selectedIds: new Set() }); // Empty new text is discarded.
+          return;
+        }
+        if (result) get().commit([result], { history: true });
+        const saved = result ?? base;
+        set({ selectedIds: new Set(saved && !saved.isDeleted ? [edit.id] : []) });
+      },
       setViewport: (viewport) => set({ viewport }),
       setSelectedIds: (selectedIds) => set({ selectedIds }),
       setDraft: (draft) => set({ draft }),
@@ -565,7 +647,21 @@ export function createEditorStore(adapter: SyncAdapter) {
           const element = elements.get(id);
           if (element) selected.push(element);
         }
-        const changed = applyStyle(selected, valid);
+        const edit = get().textEdit;
+        if (edit?.isNew) {
+          // New text being typed is not in the store yet: style it directly.
+          const [styled] = applyStyle([edit.element], valid);
+          if (styled) set({ textEdit: { ...edit, element: styled } });
+        }
+        const changed = applyStyle(selected, valid).map((el) => {
+          // A new size or family changes the text's size: measure it for real, keeping the
+          // textAlign edge (applyStyle's ratio is only an estimate).
+          const before = elements.get(el.id);
+          if (el.type !== "text" || before?.type !== "text") return el;
+          if (el.fontSize === before.fontSize && el.fontFamily === before.fontFamily) return el;
+          const { x, y, width, height } = before;
+          return fitTextElement({ ...el, x, y, width, height }, el.text ?? "", measure);
+        });
         // One entry per change; a slider drag wraps its changes in a history group.
         if (changed.length > 0) get().commit(changed, { history: true });
       },

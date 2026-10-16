@@ -12,10 +12,16 @@ import { ShapeText } from "./ShapeText";
 
 type ElementOf<T extends CanvasElement["type"]> = Extract<CanvasElement, { type: T }>;
 
+/** While its text is edited, a shape or arrow is drawn without it (the textarea shows it). */
+interface ShapeProps<T extends CanvasElement["type"]> {
+  element: ElementOf<T>;
+  hideText?: boolean;
+}
+
 /** Lines and arrows are easy to click. */
 const LINE_HIT_STROKE_WIDTH = 12;
 
-export function RectangleShape({ element }: { element: ElementOf<"rectangle"> }) {
+export function RectangleShape({ element, hideText }: ShapeProps<"rectangle">) {
   return (
     <>
       <Rect
@@ -25,12 +31,12 @@ export function RectangleShape({ element }: { element: ElementOf<"rectangle"> })
         cornerRadius={element.roundness ?? 0}
         perfectDrawEnabled={false}
       />
-      <ShapeText element={element} text={element.text} />
+      <ShapeText element={element} text={hideText ? undefined : element.text} />
     </>
   );
 }
 
-export function EllipseShape({ element }: { element: ElementOf<"ellipse"> }) {
+export function EllipseShape({ element, hideText }: ShapeProps<"ellipse">) {
   return (
     <>
       <Ellipse
@@ -41,12 +47,12 @@ export function EllipseShape({ element }: { element: ElementOf<"ellipse"> }) {
         radiusY={element.height / 2}
         perfectDrawEnabled={false}
       />
-      <ShapeText element={element} text={element.text} />
+      <ShapeText element={element} text={hideText ? undefined : element.text} />
     </>
   );
 }
 
-export function DiamondShape({ element }: { element: ElementOf<"diamond"> }) {
+export function DiamondShape({ element, hideText }: ShapeProps<"diamond">) {
   const points = getDiamondPoints(element).flatMap((p) => [p.x, p.y]);
   return (
     <>
@@ -57,7 +63,7 @@ export function DiamondShape({ element }: { element: ElementOf<"diamond"> }) {
         lineJoin="round"
         perfectDrawEnabled={false}
       />
-      <ShapeText element={element} text={element.text} />
+      <ShapeText element={element} text={hideText ? undefined : element.text} />
     </>
   );
 }
@@ -80,7 +86,7 @@ export function LineShape({ element }: { element: ElementOf<"line"> }) {
   );
 }
 
-export function ArrowShape({ element }: { element: ElementOf<"arrow"> }) {
+export function ArrowShape({ element, hideText }: ShapeProps<"arrow">) {
   const points = element.points ?? [];
   const heads = [
     element.startArrowhead
@@ -118,7 +124,7 @@ export function ArrowShape({ element }: { element: ElementOf<"arrow"> }) {
           />
         ) : null,
       )}
-      <ArrowLabel element={element} text={element.text} points={points} />
+      <ArrowLabel element={element} text={hideText ? undefined : element.text} />
     </>
   );
 }

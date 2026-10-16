@@ -49,9 +49,12 @@ const baseFields = {
   updatedAt: z.number(),
 };
 
+/** Longest text an element may hold (the editing textarea uses the same cap). */
+export const MAX_TEXT_LENGTH = 5000;
+
 // Text elements, text inside shapes, arrow labels.
 const textFields = {
-  text: z.string().optional(),
+  text: z.string().max(MAX_TEXT_LENGTH).optional(),
   fontSize: z.number().optional(),
   fontFamily: z.string().optional(),
   textAlign: z.enum(["left", "center", "right"]).optional(),

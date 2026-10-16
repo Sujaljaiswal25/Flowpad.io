@@ -38,14 +38,17 @@ apps/
     app/                  routes: / and /draw (page.tsx, layout.tsx)
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
-                          use-wheel, use-pan, use-shortcuts, use-draw-tool, use-select-tool;
+                          use-wheel, use-pan, use-shortcuts, use-draw-tool, use-select-tool,
+                          use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
                           ToolIcon; StylePanel; DevTools (IS_DEV only, remove in task 1.13)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
-                          clipboard.ts (format, parse, ClipboardMemory), alt-guard.ts
+                          clipboard.ts (format, parse, ClipboardMemory), fonts.ts (font
+                          stacks, line height), text-measure.ts (the only text measurement),
+                          text-edit.ts (hit, layouts, fit, applyTextEdit), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
@@ -125,7 +128,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Undo and redo create **new versions** (never rewind versions) so they sync normally. Record undo steps only with `commit(changed, { history: true })`: the entry is built inside `commit` from the FINAL set of committed elements (including anything commit adds itself, e.g. bound arrows in task 1.11). Continuous actions (drag, slider) wrap their commits in `beginHistoryGroup` / `endHistoryGroup` so they are one step; no-op steps are dropped. History is in memory only (cleared on refresh).
 - Coordinates in data and in WS messages are **scene coordinates**. Convert with `screenToScene` only at the edge.
 - Shared zod schemas in `packages/common` validate every HTTP body, every WS message, and every imported JSON file. Types come from `z.infer`.
-- Text inside shapes is a `text` field on the shape, not a separate element.
+- Text inside shapes is a `text` field on the shape, not a separate element. `text` is capped at `MAX_TEXT_LENGTH` (5,000) in the schema and the textarea.
 
 ## HTTP and WebSocket rules
 
@@ -145,9 +148,10 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
 - Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `lib/canvas/clipboard.ts`); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
-- UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
+- UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
-- Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts`.
+- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `lib/test/fake-measure.ts`. Font stacks and the line height come only from `fonts.ts`, for Konva, measurement, the textarea and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
+- Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).

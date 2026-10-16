@@ -22,6 +22,7 @@ describe("shortcutAction", () => {
     ["o", "ellipse"],
     ["a", "arrow"],
     ["l", "line"],
+    ["t", "text"],
   ] as const)("%s selects the %s tool", (k, tool) => {
     expect(shortcutAction(key({ key: k }))).toEqual({ type: "tool", tool });
     expect(shortcutAction(key({ key: k.toUpperCase() }))).toEqual({ type: "tool", tool });

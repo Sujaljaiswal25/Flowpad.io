@@ -1,11 +1,11 @@
 import { getElementCenter } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
-import { DEFAULT_STYLE } from "../store/editor-store";
+import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
 
 // Pure mapping from element data to Konva props (LLD 8.4). Konva nodes are derived from
 // element data and never hold state.
 
-export const TEXT_LINE_HEIGHT = 1.25;
+export { TEXT_LINE_HEIGHT };
 
 const DASH: Record<CanvasElement["strokeStyle"], number[] | undefined> = {
   solid: undefined,
@@ -62,8 +62,8 @@ export function hasTextFields(element: CanvasElement): element is TextElement {
 export function textProps(element: CanvasElement, defaultAlign: TextAlign) {
   const text = hasTextFields(element) ? element : undefined;
   return {
-    fontSize: text?.fontSize ?? DEFAULT_STYLE.fontSize,
-    fontFamily: text?.fontFamily ?? DEFAULT_STYLE.fontFamily,
+    fontSize: fontSizeOf(text?.fontSize),
+    fontFamily: fontStackOf(text?.fontFamily),
     fill: element.strokeColor,
     lineHeight: TEXT_LINE_HEIGHT,
     align: text?.textAlign ?? defaultAlign,
@@ -80,17 +80,19 @@ export function visibleInZOrder(elements: ReadonlyMap<string, CanvasElement>): C
 /**
  * React.memo comparison for element nodes. Every change bumps version and versionNonce,
  * and two clients can produce the same version with different nonces, so all three count.
- * The move offset counts too, so only the elements being dragged redraw on pointer move.
+ * The move offset counts too, so only the elements being dragged redraw on pointer move, and
+ * so does hideText (the shape or arrow whose text is being edited in the textarea).
  */
 export function elementNodePropsEqual(
-  prev: { element: CanvasElement; offset?: MoveOffset },
-  next: { element: CanvasElement; offset?: MoveOffset },
+  prev: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean },
+  next: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean },
 ): boolean {
   return (
     prev.element.id === next.element.id &&
     prev.element.version === next.element.version &&
     prev.element.versionNonce === next.element.versionNonce &&
     (prev.offset?.dx ?? 0) === (next.offset?.dx ?? 0) &&
-    (prev.offset?.dy ?? 0) === (next.offset?.dy ?? 0)
+    (prev.offset?.dy ?? 0) === (next.offset?.dy ?? 0) &&
+    !!prev.hideText === !!next.hideText
   );
 }

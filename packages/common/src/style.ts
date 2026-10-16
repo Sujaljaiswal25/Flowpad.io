@@ -95,8 +95,8 @@ export function applyStyle(elements: Iterable<CanvasElement>, patch: StylePatch)
       next.width = element.width * ratio;
       next.height = element.height * ratio;
     }
-    // TODO(task 1.10): re-measure text width and height with the real text measurement when
-    // fontSize or fontFamily change (a new family can change the width at the same size).
+    // Without a text measurement this ratio is the best estimate; the web editor re-measures
+    // text with the real font (fontSize and fontFamily changes) before committing.
     changed.push(next as CanvasElement);
   }
   return changed;

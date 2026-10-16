@@ -23,6 +23,7 @@ export function InteractionLayer() {
   const tool = useEditorStore((state) => state.tool);
   const moving = useEditorStore((state) => state.move !== null);
   const pointEdit = useEditorStore((state) => state.pointEdit);
+  const editingText = useEditorStore((state) => state.textEdit !== null);
 
   const selected = useMemo(() => {
     const list: CanvasElement[] = [];
@@ -33,15 +34,15 @@ export function InteractionLayer() {
     return list;
   }, [elements, selectedIds]);
 
-  // Handles only with the select tool and not while the selection is being moved.
-  const showHandles = tool === "selection" && !moving && selected.length > 0;
+  // Handles only with the select tool, not while the selection is moved or text is edited.
+  const showHandles = tool === "selection" && !moving && !editingText && selected.length > 0;
   const single = selected.length === 1 ? selected[0] : undefined;
   const singleLinear =
     single && (single.type === "line" || single.type === "arrow") ? single : undefined;
 
   return (
     <Layer name="interaction">
-      <SelectionOverlay handlesShown={showHandles} />
+      {!editingText && <SelectionOverlay handlesShown={showHandles} />}
       {showHandles && !singleLinear && <SelectionTransformer selected={selected} />}
       {showHandles && singleLinear && <EndpointHandles element={singleLinear} />}
       <Group listening={false}>

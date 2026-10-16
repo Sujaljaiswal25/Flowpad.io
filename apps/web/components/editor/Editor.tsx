@@ -30,6 +30,8 @@ export function Editor() {
     });
     return () => {
       cancelled = true;
+      // An open text edit is saved before the adapter's final flush.
+      store.getState().endTextEdit();
       adapter.dispose();
     };
   }, [adapter, store]);

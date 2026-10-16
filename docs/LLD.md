@@ -88,6 +88,7 @@ interface CanvasElement {
 - `x, y` is the top-left of the unrotated box. Rotation is around the center.
 - Stored `width` and `height` are always non-negative. Tools normalize the box when drawing (task 1.4); for lines and arrows, `points` are relative to `x, y` and the box is their bounding box.
 - Text inside a shape is a field on the shape (`text`), not a separate element. Arrow labels are drawn at the arrow midpoint. This avoids container binding (PRD ED-14).
+- `text` is at most `MAX_TEXT_LENGTH` (5,000) characters, enforced by the schema and by the editing textarea (`maxLength`, and the store caps what is typed).
 - Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt = Date.now()`.
 - Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
 - New elements get `zIndex = max + 1`. Reordering sets a value between two neighbours, so only one element changes.
@@ -122,7 +123,7 @@ Unknown fields are stripped. Validation also enforces `opacity` 0..100, binding 
 
 - Patch values are validated: colors are non-empty (only `fillColor` may be `"transparent"`), `strokeWidth` > 0, `opacity` 0..100, `fontSize` ≥ 8 (`MIN_FONT_SIZE`, shared with the Transformer), `strokeStyle` and `textAlign` from their enums. Unknown keys and invalid values are ignored.
 - `applyStyle` returns copies of only the elements that change (versions untouched; `commit` bumps them) and skips tombstones.
-- When `fontSize` changes on a `text` element, its width and height scale by the font-size ratio (default size 20), keeping the top-left. Shapes holding text keep their size (the text re-wraps). A `fontFamily` change keeps the size for now; task 1.10 re-measures text with real measurement.
+- When `fontSize` changes on a `text` element, `applyStyle` (pure, no measurement) scales its width and height by the font-size ratio (default size 20), keeping the top-left. The web store then **re-measures** text elements whose `fontSize` or `fontFamily` changed with the real measurement (`fitTextElement`, LLD 8.7), keeping the `textAlign` edge. Shapes holding text keep their size (the text re-wraps).
 
 ### 3.2 Merge rule (used by client and server)
 
@@ -540,9 +541,9 @@ Rendering details:
 - Rotation: `angle` (radians) times `180 / π` for Konva's degrees. Opacity is set on the Group so text fades with its shape. Locked elements get `listening={false}`.
 - `fillColor: "transparent"` draws no fill, so only the outline is hit (selection may revisit this).
 - `cornerRadius` is `roundness`; Konva clamps it to half the shorter side.
-- Text uses `strokeColor`, `fontSize` (default 20), `fontFamily` (default from the editor style) and a fixed line height of 1.25. Text inside a shape is centered (horizontally and vertically) and word-wrapped inside `getContainerTextBox`: the rectangle minus 8 px padding, or the inscribed rectangle of an ellipse (`w·√½`) or diamond (`w/2`). Text elements use `wrap: 'none'` and `textAlign` (default left).
+- Text uses `strokeColor`, `fontSize` (default 20), `fontFamily` (a font stack from `fonts.ts`, default the Sans stack) and a fixed line height of 1.25 (`TEXT_LINE_HEIGHT`). Text inside a shape is word-wrapped at the width of `getContainerTextBox` (the rectangle minus 8 px padding, or the inscribed rectangle of an ellipse `w·√½` or diamond `w/2`), aligned by `textAlign` (default center) and **centered vertically on the shape's center using its measured height** (`shapeTextLayout`). The Konva `Text` has no fixed height, because Konva drops lines that do not fit a fixed height: text taller than the shape overflows evenly above and below and is **never clipped**. Text elements use `wrap: 'none'` and `textAlign` (default left).
 - Arrows are a `Line` plus arrowhead `Line`s from `getArrowheadPoints` (not `Konva.Arrow`, which only draws filled triangles): `"arrow"` is an open chevron, `"triangle"` a closed head filled with the stroke color; size `max(10, 4·strokeWidth)`, ±30°. A missing `startArrowhead` or `endArrowhead` means **no head**; tools set them explicitly (the arrow tool sets `endArrowhead: "arrow"`).
-- The arrow label sits at `getPolylineMidpoint` (halfway along the length) over a rectangle in the canvas background color (`CANVAS_BACKGROUND`), so it cuts the line.
+- The arrow label is centered on `getPolylineMidpoint` (halfway along the length), measured with `measureText` (`arrowLabelLayout`), over a rectangle (4 px padding) in the canvas background color (`CANVAS_BACKGROUND`), so it cuts the line. A label is only clickable where it overlaps the line (hit-testing has no measurement).
 - The scene layer draws elements sorted by `zIndex` (then `id`), skipping tombstones. `freedraw` and `image` are rendered in later tasks.
 
 ### 8.5 Tools and interaction
@@ -558,7 +559,7 @@ A small state machine in the store handles pointer events on the Stage:
    - After a commit an unlocked tool returns to select and the new element becomes the selection; a locked tool stays active and the selection is unchanged.
    - Escape, `pointercancel` and window blur cancel the draft. While drawing, only Escape works as a shortcut.
    - **Tool lock:** a toolbar click selects a tool and clears the lock; a double-click selects and locks it; `Q` toggles the lock; Escape returns to select and unlocks. (This is unrelated to locked elements in item 7.)
-   - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
+   - **Shortcuts** (all defined in `apps/web/lib/canvas/shortcuts.ts` as `SHORTCUTS`, for a later help dialog): V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, T text, Q lock, Escape, Space (hold to pan). They never fire with Ctrl, Cmd or Alt held.
 2. **Freedraw:** points closer than 1.5 px (in scene units) to the previous point are skipped, and the final path is simplified on commit.
 3. **Select tool:** click uses **geometry hit-testing** (`pointInElement` in `common`), not Konva hit detection: it is pure and testable, works for culled elements, and the eraser reuses it. Shift-click toggles. Dragging empty space draws a selection box, tested against each element's rotated bounding box.
    - The top-most selectable element under the pointer wins (`topmostHit`: top to bottom, a cheap `getElementBounds` pre-check, then `pointInElement`). The tolerance is 6 px on screen (`6 / scale` scene units), plus half the stroke width.
@@ -596,7 +597,17 @@ A small state machine in the store handles pointer events on the Stage:
 
 ### 8.7 Text editing
 
-Double-click opens an HTML `<textarea>` placed over the element and styled to match (position and size use the viewport transform, font size multiplied by scale). On blur or Escape the value is committed and the element is resized to fit. Konva has no native text input, so this overlay is the standard approach.
+Konva has no text input of its own; its documentation (Editable Text) places an HTML `<textarea>` over the hidden text node. We do the same with a plain textarea in the canvas container (`TextEditor.tsx`), not `react-konva-utils`.
+
+- **Opening** (`use-text-tool.ts`): the text tool (`T`) click and a select-tool **double-click** both hit-test with `textEditHit`: the normal top-most hit, except that the inside of a rectangle, ellipse or diamond counts even when transparent. A text element, shape or arrow under the pointer is edited (its whole text); a line, freedraw or image does nothing on double-click (the text tool creates new text there instead); empty canvas creates a new text element (`newTextElement`: current style, left edge at the click, first line vertically centered on it). Locked and deleted elements are never edited. Opening is ignored during any other gesture.
+- **State** (store `textEdit: { id, isNew, element, text }`, local only): the id is in `activeIds` (remote edits wait) and selected; `busy()` includes it, so undo, redo, paste, duplicate, layer order and groups wait. A **new** text element lives only in `textEdit` until it is saved, so collaborators never see empty text. Style panel changes while typing apply to the stored element (existing) or to `textEdit.element` (new) and show at once.
+- **Overlay** (`textOverlayLayout`, pure): the textarea box is the element's text box in scene coordinates through the viewport transform (container-relative screen px); font size times the zoom; the same font stack, line height 1.25, color, opacity and alignment as Konva; no padding, border, margin, resize or scrollbars. Rotation is CSS `rotate(angle rad)` around the element's center (`transform-origin` inside the textarea). Text elements and labels use `white-space: pre` and get extra width on the side away from the alignment edge (`CARET_SLACK_EM` = 0.5 em) so the caret never scrolls; shape text uses `pre-wrap` at the text box width and re-centers vertically. Arrow labels sit on the canvas background color. The overlay re-measures on every input, so a text element grows while typing exactly as it will be saved, and it follows pan and zoom while open. While editing, Konva hides the text: a text element is not drawn, a shape or arrow is drawn without its text (`hideText` is part of the memo comparison); the Transformer, handles and selection outlines are hidden.
+- **Keys:** Enter inserts a newline. Escape, Ctrl/Cmd+Enter and blur save (Escape does not reach the canvas shortcuts). Enter and Escape are ignored while an IME composition is active (`isComposing` or keyCode 229). Canvas shortcuts, clipboard handling and the Alt guard ignore the textarea (it is a typing target and marked `data-ui-overlay`); its own undo (Ctrl+Z) stays native.
+- **Saving** (`endTextEdit`, then `applyTextEdit`, pure): the text is capped at 5,000 characters. Blank text (empty or whitespace only) deletes a text element and removes the `text` field of a shape or arrow; **new** blank text is discarded (no commit, no history). A text element is resized to fit with `fitTextElement`: the point on its top edge at the `textAlign` position (left edge, center, right edge) stays fixed in the scene, also when rotated. A shape keeps its size (the text wraps inside, centered); an arrow keeps its points. The result goes through `commit(…, { history: true })` as **one undo step**; unchanged text commits nothing. The element is selected afterwards (nothing if deleted) and an unlocked text tool returns to select. A second save does nothing, so Escape followed by the blur it causes saves once. An element deleted while it was edited is not brought back.
+- **When else it saves:** a pointer-down on the canvas outside the textarea saves and does nothing else (no selection, no box, no new text); the middle button still pans and the wheel still pans and zooms with the editor open. `pagehide` and `visibilitychange` → hidden save an open edit; their listeners are on `window` in the **capture phase** so they run before the LocalAdapter's own listeners flush the scene. Unmounting the editor saves before `adapter.dispose()`.
+- **Measurement** (`text-measure.ts`, the only place that measures text): two reusable `Konva.Text` probes (no wrap; word wrap at a width) with line height 1.25 and padding 0, so measured sizes match what Konva draws. Height is the number of lines (at least one) times `fontSize · 1.25`. Pure code takes a `MeasureText` parameter; the store gets Konva's by default and a fake in unit tests (Konva cannot measure in Node).
+- **Fonts:** one set of font stacks (`apps/web/lib/canvas/fonts.ts`: `FONT_STACKS`, `DEFAULT_FONT_STACK`, `TEXT_LINE_HEIGHT`) is used verbatim by Konva rendering, Konva measurement, the textarea CSS and (later) the SVG export. Only system fonts are used now. If web fonts are added, text must be **re-measured after `document.fonts.ready`**, otherwise sizes measured with a fallback font stay wrong.
+- **Known limits:** textarea wrapping and Konva word wrap can differ by a word in rare cases (very long words, unusual spaces); Konva has no per-character styling.
 
 ### 8.8 Performance (target 60 fps with 1,000 elements)
 
@@ -630,17 +641,18 @@ All export runs on the client, so no export endpoints exist.
 
 **SVG (own serializer).** A pure function `elementsToSvg(elements, { padding, background, scale }): string` in `common`. It uses the same geometry helpers as the Konva renderer (`getElementBounds`, `getArrowheadPoints`, `getDiamondPoints`) so both outputs match.
 
-| Element        | SVG output                                                                                                  |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| rectangle      | `<rect>` with `rx` from `roundness`, clamped to half the shorter side (as Konva does)                       |
-| ellipse        | `<ellipse>`                                                                                                 |
-| diamond        | `<polygon>` with 4 points                                                                                   |
-| line, freedraw | `<polyline>` or smoothed `<path>`                                                                           |
-| arrow          | `<path>` for the line plus explicit arrowhead `<path>`/`<polygon>` (no `<marker>`, so output matches Konva) |
-| text           | `<text>` with one `<tspan>` per line, fixed line height, XML-escaped                                        |
-| image          | `<image>` with the data URI                                                                                 |
+| Element        | SVG output                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| rectangle      | `<rect>` with `rx` from `roundness`, clamped to half the shorter side (as Konva does)                                                                                                      |
+| ellipse        | `<ellipse>`                                                                                                                                                                                |
+| diamond        | `<polygon>` with 4 points                                                                                                                                                                  |
+| line, freedraw | `<polyline>` or smoothed `<path>`                                                                                                                                                          |
+| arrow          | `<path>` for the line plus explicit arrowhead `<path>`/`<polygon>` (no `<marker>`, so output matches Konva)                                                                                |
+| text           | `<text>` with one `<tspan>` per line, fixed line height, XML-escaped                                                                                                                       |
+| shape text     | the same `<text>` output, wrapped like `shapeTextLayout` and centered on the shape; **never clipped** (no `clipPath`), overflowing text extends above and below the shape as on the canvas |
+| image          | `<image>` with the data URI                                                                                                                                                                |
 
-Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray` for dashed and dotted, `viewBox` from the combined bounds plus padding, and a background `<rect>` when requested. Fonts use a fallback stack and are not embedded in v1. Tombstones (`isDeleted`) are skipped.
+Common handling: `transform="rotate(angle cx cy)"`, `opacity`, `stroke-dasharray` for dashed and dotted, `viewBox` from the combined bounds plus padding, and a background `<rect>` when requested. Fonts use the same stacks as the canvas (`FONT_STACKS` in `fonts.ts`) and are not embedded in v1. Tombstones (`isDeleted`) are skipped.
 
 ## 10. Security and Limits
 

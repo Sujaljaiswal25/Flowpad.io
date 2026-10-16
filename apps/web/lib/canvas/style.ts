@@ -2,7 +2,7 @@ import { DEFAULT_FONT_SIZE, STYLE_FIELDS, styleFieldApplies } from "@repo/common
 import type { CanvasElement, ElementType, StyleField, StylePatch } from "@repo/common";
 import type { Tool } from "../store/tools";
 import { isDrawTool } from "./draw-tool";
-import { FONT_FAMILIES } from "./style-options";
+import { DEFAULT_FONT_STACK } from "./fonts";
 
 // What the style panel shows: which elements or defaults it edits, and the common value of
 // each field (or MIXED).
@@ -12,14 +12,12 @@ export type Mixed = typeof MIXED;
 
 export type CommonStyle = { [K in StyleField]?: StylePatch[K] | Mixed };
 
-const DEFAULT_FONT_FAMILY = (FONT_FAMILIES[0] as { value: string }).value;
-
 /** The value an element effectively uses (renderer defaults for missing text fields). */
 function effectiveValue(element: CanvasElement, field: StyleField): unknown {
   const value = (element as Record<string, unknown>)[field];
   if (value !== undefined) return value;
   if (field === "fontSize") return DEFAULT_FONT_SIZE;
-  if (field === "fontFamily") return DEFAULT_FONT_FAMILY;
+  if (field === "fontFamily") return DEFAULT_FONT_STACK;
   if (field === "textAlign") return element.type === "text" ? "left" : "center";
   return undefined;
 }

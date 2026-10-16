@@ -11,12 +11,14 @@ import { CANVAS_BACKGROUND } from "../../lib/theme";
 import styles from "./Canvas.module.css";
 import { InteractionLayer } from "./InteractionLayer";
 import { SceneLayer } from "./SceneLayer";
+import { TextEditor } from "./TextEditor";
 import type { Size } from "./use-container-size";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
 import { useClipboard } from "./use-clipboard";
 import { useDrawTool } from "./use-draw-tool";
 import { useSelectTool } from "./use-select-tool";
+import { useTextTool } from "./use-text-tool";
 import { useWheel } from "./use-wheel";
 
 /**
@@ -33,6 +35,7 @@ export function Canvas({
   const viewport = useEditorStore((state) => state.viewport);
   const handTool = useEditorStore((state) => state.tool === "hand");
   const drawTool = useEditorStore((state) => isDrawTool(state.tool));
+  const textTool = useEditorStore((state) => state.tool === "text");
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
@@ -40,6 +43,7 @@ export function Canvas({
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
   const { hovering, altHeld } = useSelectTool(containerRef, stageRef);
+  useTextTool(containerRef, stageRef);
   const moving = useEditorStore((state) => state.move !== null);
   const duplicating = useEditorStore((state) => !!state.move?.duplicatedIds);
 
@@ -49,11 +53,13 @@ export function Canvas({
       ? "grab"
       : drawTool
         ? "crosshair"
-        : duplicating || (hovering && altHeld)
-          ? "copy"
-          : moving || hovering
-            ? "move"
-            : "default";
+        : textTool
+          ? "text"
+          : duplicating || (hovering && altHeld)
+            ? "copy"
+            : moving || hovering
+              ? "move"
+              : "default";
 
   return (
     <div
@@ -78,6 +84,7 @@ export function Canvas({
           <Layer name="overlay" listening={false} />
         </Stage>
       )}
+      <TextEditor />
     </div>
   );
 }

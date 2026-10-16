@@ -1,11 +1,11 @@
 "use client";
 
-import { getPolylineMidpoint } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
-import Konva from "konva";
 import { useMemo } from "react";
 import { Rect, Text } from "react-konva";
 import { textProps } from "../../../lib/canvas/element-props";
+import { arrowLabelLayout } from "../../../lib/canvas/text-edit";
+import { measureText } from "../../../lib/canvas/text-measure";
 import { CANVAS_BACKGROUND } from "../../../lib/theme";
 
 const LABEL_PADDING = 4;
@@ -14,43 +14,36 @@ const LABEL_PADDING = 4;
 export function ArrowLabel({
   element,
   text,
-  points,
 }: {
-  element: CanvasElement;
+  element: Extract<CanvasElement, { type: "arrow" }>;
   text: string | undefined;
-  points: readonly (readonly [number, number])[];
 }) {
-  const font = textProps(element, "center");
-  const size = useMemo(() => {
-    if (!text) return null;
-    const probe = new Konva.Text({
-      text,
-      fontSize: font.fontSize,
-      fontFamily: font.fontFamily,
-      lineHeight: font.lineHeight,
-    });
-    const measured = { width: probe.width(), height: probe.height() };
-    probe.destroy();
-    return measured;
-  }, [text, font.fontSize, font.fontFamily, font.lineHeight]);
-
-  const midpoint = getPolylineMidpoint(points);
-  if (!text || !size || !midpoint) return null;
-  const x = midpoint.x - size.width / 2;
-  const y = midpoint.y - size.height / 2;
+  const layout = useMemo(
+    () => (text ? arrowLabelLayout(element, text, measureText) : null),
+    [element, text],
+  );
+  if (!text || !layout) return null;
 
   return (
     <>
       <Rect
-        x={x - LABEL_PADDING}
-        y={y - LABEL_PADDING}
-        width={size.width + LABEL_PADDING * 2}
-        height={size.height + LABEL_PADDING * 2}
+        x={layout.x - LABEL_PADDING}
+        y={layout.y - LABEL_PADDING}
+        width={layout.width + LABEL_PADDING * 2}
+        height={layout.height + LABEL_PADDING * 2}
         fill={CANVAS_BACKGROUND}
         listening={false}
         perfectDrawEnabled={false}
       />
-      <Text {...font} text={text} x={x} y={y} perfectDrawEnabled={false} />
+      <Text
+        {...textProps(element, "center")}
+        text={text}
+        x={layout.x}
+        y={layout.y}
+        width={layout.width}
+        listening={false}
+        perfectDrawEnabled={false}
+      />
     </>
   );
 }

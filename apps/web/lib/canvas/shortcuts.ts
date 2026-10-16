@@ -53,6 +53,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { key: "o", display: "O", label: "Ellipse", action: { type: "tool", tool: "ellipse" } },
   { key: "a", display: "A", label: "Arrow", action: { type: "tool", tool: "arrow" } },
   { key: "l", display: "L", label: "Line", action: { type: "tool", tool: "line" } },
+  { key: "t", display: "T", label: "Text", action: { type: "tool", tool: "text" } },
   { key: "q", display: "Q", label: "Keep the tool active (lock)", action: { type: "toggleLock" } },
   {
     key: "escape",

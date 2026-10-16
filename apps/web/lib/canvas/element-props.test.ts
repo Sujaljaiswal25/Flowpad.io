@@ -150,3 +150,16 @@ describe("groupProps with a move offset", () => {
     expect(groupProps(el, { dx: 5, dy: -5 })).toMatchObject({ x: 65, y: 40 });
   });
 });
+
+describe("elementNodePropsEqual while its text is edited", () => {
+  const el = createElement({ type: "rectangle", text: "hi", version: 3, versionNonce: 10 });
+
+  it("re-renders when the text is hidden or shown again (the textarea replaces it)", () => {
+    expect(
+      elementNodePropsEqual({ element: el, hideText: true }, { element: el, hideText: true }),
+    ).toBe(true);
+    expect(elementNodePropsEqual({ element: el }, { element: el, hideText: false })).toBe(true);
+    expect(elementNodePropsEqual({ element: el }, { element: el, hideText: true })).toBe(false);
+    expect(elementNodePropsEqual({ element: el, hideText: true }, { element: el })).toBe(false);
+  });
+});

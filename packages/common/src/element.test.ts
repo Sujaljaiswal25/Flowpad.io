@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasElementSchema, elementTypeSchema } from "./element.js";
+import { MAX_TEXT_LENGTH, canvasElementSchema, elementTypeSchema } from "./element.js";
 
 const base = {
   id: "el-1",
@@ -53,6 +53,17 @@ describe("canvasElementSchema", () => {
 
   it.each(Object.entries(validByType))("accepts a valid %s element", (_type, element) => {
     expect(canvasElementSchema.parse(element)).toEqual(element);
+  });
+
+  it("caps text at MAX_TEXT_LENGTH characters", () => {
+    const at = { ...validByType.text, text: "x".repeat(MAX_TEXT_LENGTH) };
+    const over = { ...validByType.text, text: "x".repeat(MAX_TEXT_LENGTH + 1) };
+    expect(MAX_TEXT_LENGTH).toBe(5000);
+    expect(canvasElementSchema.safeParse(at).success).toBe(true);
+    expect(canvasElementSchema.safeParse(over).success).toBe(false);
+    expect(
+      canvasElementSchema.safeParse({ ...validByType.rectangle, text: over.text }).success,
+    ).toBe(false);
   });
 
   it("accepts a tombstone", () => {

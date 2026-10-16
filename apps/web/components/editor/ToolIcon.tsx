@@ -12,6 +12,7 @@ const PATHS: Partial<Record<Tool, React.ReactNode>> = {
   ellipse: <ellipse cx="10" cy="10" rx="7.2" ry="5.4" />,
   arrow: <path d="M4 16 16 4m0 0H9m7 0v7" />,
   line: <path d="M4 16 16 4" />,
+  text: <path d="M4.5 5V3.8h11V5M10 3.8v12.4m-2.4 0h4.8" />,
 };
 
 export function ToolIcon({ tool }: { tool: Tool }) {
