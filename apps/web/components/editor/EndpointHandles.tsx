@@ -62,6 +62,7 @@ export function EndpointHandles({ element }: { element: LinearElement }) {
             stroke={SELECTION_COLOR}
             strokeWidth={1}
             strokeScaleEnabled={false}
+            perfectDrawEnabled={false}
             draggable
             onMouseEnter={(e) => setCursor(e, "pointer")}
             onMouseLeave={(e) => setCursor(e, "")}

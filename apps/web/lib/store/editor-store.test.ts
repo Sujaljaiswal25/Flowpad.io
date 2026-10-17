@@ -1829,3 +1829,36 @@ describe("eraser", () => {
     expect(arrow().isDeleted).toBe(false);
   });
 });
+
+describe("applyRemoteElements", () => {
+  const a = createElement({ type: "rectangle", id: "a", version: 3, versionNonce: 5 });
+  const b = createElement({ type: "ellipse", id: "b", version: 3, versionNonce: 5 });
+
+  it("stores winners as given (no bump), in ONE store update, without history or sending", () => {
+    const { store, adapter } = setup([a, b]);
+    let updates = 0;
+    store.subscribe(() => updates++);
+    const newer = { ...a, x: 99, version: 4 };
+    const fresh = createElement({ type: "diamond", id: "c" });
+    store.getState().applyRemoteElements([newer, fresh]);
+    expect(updates).toBe(1);
+    expect(store.getState().elements.get("a")).toBe(newer);
+    expect(store.getState().elements.get("c")).toBe(fresh);
+    expect(store.getState().history.undoStack).toHaveLength(0);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+  });
+
+  it("drops stale copies (shouldAccept) and elements being edited locally (activeIds)", () => {
+    const { store } = setup([a, b]);
+    store.getState().setActiveIds(new Set(["b"]));
+    let updates = 0;
+    store.subscribe(() => updates++);
+    store.getState().applyRemoteElements([
+      { ...a, x: 1, version: 2 },
+      { ...b, x: 1, version: 9 },
+    ]);
+    expect(updates).toBe(0);
+    expect(store.getState().elements.get("a")).toBe(a);
+    expect(store.getState().elements.get("b")).toBe(b);
+  });
+});

@@ -488,6 +488,7 @@ Next.js `middleware.ts` checks for the `token` cookie on protected routes and re
 - Interface: `load(): Promise<CanvasElement[]>`, `sendElements(elements)`, `status`, `subscribeStatus(listener)`, `dispose()` (flushes pending work).
 - **LocalAdapter** stores `{ version: 1, elements }` under `excalclone:guest-scene`. Load validates each element with `canvasElementSchema` and ignores invalid data. Autosave is debounced by 500 ms and also runs at once on `visibilitychange` (hidden), `pagehide` and `dispose()`. Tombstones are not saved locally, since a guest scene never syncs. If storage cannot be written, the status is `offline`.
 - The editor never talks to the WebSocket directly. It calls `commit(changedElements)`, which updates the store, pushes history, and hands the changes to the adapter.
+- **Remote and batch updates** go through a `FrameBatcher` (`lib/sync/frame-batcher.ts`: one copy per id, the one `shouldAccept` prefers) into the store's `applyRemoteElements` at most once per animation frame: winners are stored as given (no bump, no history, not sent back) in one store update, and elements in `activeIds` are skipped. `TODO(phase 4)`: the WsAdapter feeds it.
 
 ## 8. Konva Rendering Approach
 
@@ -499,11 +500,11 @@ Konva needs the browser canvas, so the editor component is loaded with `dynamic(
 
 ### 8.2 Layers
 
-| Layer             | Contains                                                | Notes                                                                                                                    |
-| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Scene layer       | All committed elements                                  | Each element is a memoized React component keyed by id. Re-renders only if its `id`, `version` or `versionNonce` changed |
-| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer                                                           |
-| Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events                                                                            |
+| Layer             | Contains                                                | Notes                                                                                                                                                                                                                                  |
+| ----------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scene layer       | Committed elements inside the viewport (culled, 8.8)    | `listening={false}` (no hit graph; selection is geometry hit-testing). Each element subscribes to its own data and re-renders only if its `id`, `version` or `versionNonce` (or its move offset, preview, `hideText`, `faded`) changed |
+| Interaction layer | The `draft` element, the Transformer, the selection box | Redrawn on every pointer move without touching the scene layer                                                                                                                                                                         |
+| Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events                                                                                                                                                                                          |
 
 The dot grid is a CSS background on the container (scaled with zoom), not Konva nodes.
 
@@ -538,7 +539,7 @@ Style fields map directly: `stroke`, `fill`, `strokeWidth`, `dash` (dashed `[8, 
 
 Rendering details:
 
-- Rotation: `angle` (radians) times `180 / π` for Konva's degrees. Opacity is set on the Group so text fades with its shape. Locked elements get `listening={false}`.
+- Rotation: `angle` (radians) times `180 / π` for Konva's degrees. Opacity is set on the Group so text fades with its shape. The whole scene layer is `listening={false}` (8.8); `groupProps` still sets `listening = !locked`.
 - `fillColor: "transparent"` draws no fill, so only the outline is hit (selection may revisit this).
 - `cornerRadius` is `roundness`; Konva clamps it to half the shorter side.
 - Text uses `strokeColor`, `fontSize` (default 20), `fontFamily` (a font stack from `fonts.ts`, default the Sans stack) and a fixed line height of 1.25 (`TEXT_LINE_HEIGHT`). Text inside a shape is word-wrapped at the width of `getContainerTextBox` (the rectangle minus 8 px padding, or the inscribed rectangle of an ellipse `w·√½` or diamond `w/2`), aligned by `textAlign` (default center) and **centered vertically on the shape's center using its measured height** (`shapeTextLayout`). The Konva `Text` has no fixed height, because Konva drops lines that do not fit a fixed height: text taller than the shape overflows evenly above and below and is **never clipped**. Text elements use `wrap: 'none'` and `textAlign` (default left).
@@ -596,7 +597,7 @@ A small state machine in the store handles pointer events on the Stage:
    - Locked and deleted elements are skipped. Erasing one member of a group marks the whole group (`expandToGroups`, never its locked members).
    - While dragging, the store's local `erase` state holds the marked ids; they are drawn faded (8.4) and nothing is sent. On `pointerup` all of them become tombstones in **one** commit with **one** undo step; arrows bound to an erased shape lose that binding in the same commit (undo restores it). Erased ids leave the selection.
    - Escape, `pointercancel` and window blur cancel the drag: nothing is erased. While dragging, only Escape works as a shortcut and `busy()` blocks undo, paste and the like. The eraser stays active after use.
-7. **Locked elements** get `listening={false}` and cannot be selected (done in the element renderer: `groupProps` sets `listening = !locked`).
+7. **Locked elements** cannot be selected (geometry hit-testing skips them). The scene layer does not listen at all; `groupProps` still sets `listening = !locked`.
 
 ### 8.6 Arrow binding
 
@@ -628,11 +629,17 @@ Konva has no text input of its own; its documentation (Editable Text) places an 
 
 ### 8.8 Performance (target 60 fps with 1,000 elements)
 
-- Elements are rendered only if their bounding box intersects the viewport plus a margin (culling), recomputed on pan and zoom.
-- Per-element memoization and per-id store selectors, so updating one element does not re-render the others.
-- `perfectDrawEnabled={false}` on shapes, `listening={false}` on anything non-interactive, and `layer.batchDraw()` instead of immediate redraws.
-- Remote updates are applied in batches per animation frame.
+- **Culling** (`culling.ts`, `use-visible-ids.ts`): the scene layer renders only elements whose **drawn** bounds (`renderBounds`: rotated box plus half the stroke width, arrowheads, shape text overflowing above or below, arrow labels with their padding; cached per element object) meet the visible scene box plus a margin of 10% of the screen per side (`CULL_MARGIN`). It is recomputed at most once per animation frame on pan and zoom, and at once when elements, the selection or a gesture change. Selected, moving, transformed and edited elements and the arrows bound to them are always rendered (the Transformer and previews need their nodes). The id list keeps its identity while unchanged, so the layer does not re-render.
+- **Culling is on-screen only:** PNG and SVG export render every element. Culled nodes are destroyed and recreated when they come back, so expensive per-element state (decoded images, measured text) must live outside components (module caches keyed by element or `src`), never in component state.
+- **Per-element subscriptions** (`scene-selectors.ts`): each scene element subscribes to its own data with selectors that return primitives or stable references (element object, move offset numbers, `hidden`, `hideText`, `faded`, bound-arrow preview from a one-entry cache), so a commit of one element re-renders only that node. Element nodes are `React.memo` on `id`, `version`, `versionNonce` and those props.
+- `perfectDrawEnabled={false}` on every shape; `listening={false}` on the scene and overlay layers and on everything non-interactive in the interaction layer. Redraws go through react-konva's `batchDraw` (no direct `draw()` calls).
+- **Pointer input is coalesced** to one store update per animation frame for moves and pans (`frame-coalescer.ts`); the last value is flushed before the gesture ends. The Transformer finds its nodes with one pass over the scene layer's children (never `findOne` per id).
+- Remote and batch updates are applied once per animation frame (7.2, `FrameBatcher`).
 - Interaction layer separation means dragging or drawing redraws only a few nodes.
+- **Measuring:** DevTools (development only, not in production bundles) inserts 1,000 elements, "dense" (3,000 x 2,000, a few hundred on screen) or "spread" (20,000 x 20,000), from `stress-scene.ts`. `apps/web/scripts/measure-commit.ts` times `commit()` in that scene (target under about 5 ms). Measure fps on the production build (`next build` + `next start`).
+- **Known performance limits** (production build, measured in task 1.13). Both fixes are deferred until real usage shows a need:
+  - All 1,000 elements visible at once (zoomed out): about 22 fps at 4x CPU throttling, because Konva redraws every element each frame. Possible fix: cache the scene layer as a bitmap while panning or zooming.
+  - Undo after moving 300 elements: about 0.3 s at normal speed, mostly the Transformer re-measuring 300 nodes. Possible fix: a lighter Transformer (one bounding box, no per-node measuring) for big selections.
 
 ### 8.9 History and remote edits
 

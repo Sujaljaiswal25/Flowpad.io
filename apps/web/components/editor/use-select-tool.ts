@@ -4,7 +4,9 @@ import { expandToGroups, screenToScene } from "@repo/common";
 import type { Point } from "@repo/common";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
-import { visibleInZOrder } from "../../lib/canvas/element-props";
+import type { MoveOffset } from "../../lib/canvas/element-props";
+import { createFrameCoalescer } from "../../lib/canvas/frame-coalescer";
+import { sceneOrder } from "../../lib/canvas/scene-selectors";
 import { toContainerPoint } from "../../lib/canvas/pointer";
 import {
   boundsFromPoints,
@@ -62,6 +64,10 @@ export function useSelectTool(
     if (!container) return;
     let gesture: Gesture | null = null;
     let hoverFrame: number | null = null;
+    // Move updates reach the store at most once per animation frame (LLD 8.8).
+    const moveUpdates = createFrameCoalescer<MoveOffset>((delta) =>
+      store.getState().updateMove(delta),
+    );
     let lastHover: { clientX: number; clientY: number } | null = null;
     const altGuard = new AltGuard();
 
@@ -76,10 +82,11 @@ export function useSelectTool(
 
     const hitAt = (point: Point): string | null => {
       const { elements, viewport } = store.getState();
-      return topmostHit(visibleInZOrder(elements), point, viewport.scale);
+      return topmostHit(sceneOrder(elements), point, viewport.scale);
     };
 
     const release = () => {
+      moveUpdates.cancel();
       if (gesture && container.hasPointerCapture(gesture.pointerId)) {
         container.releasePointerCapture(gesture.pointerId);
       }
@@ -92,6 +99,7 @@ export function useSelectTool(
       const state = store.getState();
       if (gesture.kind === "press") {
         if (gesture.moving) {
+          moveUpdates.flush(); // the last position first
           state.endMove();
         } else if (event?.type === "pointerup") {
           const next = selectionAfterRelease(
@@ -194,7 +202,7 @@ export function useSelectTool(
         gesture.moving = true;
       }
       // Always the total distance from the start point, so positions never drift.
-      state.updateMove({ dx: point.x - gesture.startScene.x, dy: point.y - gesture.startScene.y });
+      moveUpdates.push({ dx: point.x - gesture.startScene.x, dy: point.y - gesture.startScene.y });
     };
 
     const onPointerUp = (event: PointerEvent) => {
@@ -259,6 +267,7 @@ export function useSelectTool(
       window.removeEventListener("keydown", onAltKey);
       window.removeEventListener("keyup", onAltKey);
       if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+      moveUpdates.cancel();
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);

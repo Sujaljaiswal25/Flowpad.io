@@ -82,7 +82,7 @@ export function Canvas({
           scaleX={viewport.scale}
           scaleY={viewport.scale}
         >
-          <SceneLayer />
+          <SceneLayer size={size} />
           <InteractionLayer />
           <Layer name="overlay" listening={false} />
         </Stage>

@@ -167,6 +167,9 @@ export function shapeTextLayout(
   return { x: box.x, y: element.height / 2 - height / 2, width: box.width, height };
 }
 
+/** Background padding around an arrow label (it hides the line under the text). */
+export const ARROW_LABEL_PADDING = 4;
+
 /** Where an arrow label is drawn: centered on the arrow's midpoint. */
 export function arrowLabelLayout(
   element: Extract<CanvasElement, { type: "arrow" }>,

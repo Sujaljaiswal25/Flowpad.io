@@ -4,11 +4,12 @@ import type { CanvasElement } from "@repo/common";
 import { useMemo } from "react";
 import { Rect, Text } from "react-konva";
 import { textProps } from "../../../lib/canvas/element-props";
-import { arrowLabelLayout } from "../../../lib/canvas/text-edit";
+import {
+  ARROW_LABEL_PADDING as LABEL_PADDING,
+  arrowLabelLayout,
+} from "../../../lib/canvas/text-edit";
 import { measureText } from "../../../lib/canvas/text-measure";
 import { CANVAS_BACKGROUND } from "../../../lib/theme";
-
-const LABEL_PADDING = 4;
 
 /** Arrow label centered on the arrow's midpoint, over a background that hides the line. */
 export function ArrowLabel({

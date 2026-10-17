@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { createFrameCoalescer } from "../../lib/canvas/frame-coalescer";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
 const PRIMARY_BUTTON = 0;
@@ -27,6 +28,14 @@ export function usePan(
     const container = containerRef.current;
     if (!container) return;
     let drag: { pointerId: number; lastX: number; lastY: number } | null = null;
+    // Deltas are summed and applied at most once per animation frame (LLD 8.8).
+    const panBy = createFrameCoalescer<{ dx: number; dy: number }>(
+      ({ dx, dy }) => {
+        const { viewport, setViewport } = store.getState();
+        setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy });
+      },
+      (a, b) => ({ dx: a.dx + b.dx, dy: a.dy + b.dy }),
+    );
 
     const onPointerDown = (event: PointerEvent) => {
       const handTool = store.getState().tool === "hand";
@@ -49,12 +58,12 @@ export function usePan(
       const dy = event.clientY - drag.lastY;
       drag.lastX = event.clientX;
       drag.lastY = event.clientY;
-      const { viewport, setViewport } = store.getState();
-      setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy });
+      panBy.push({ dx, dy });
     };
 
     const onPointerEnd = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.pointerId) return;
+      panBy.flush();
       if (container.hasPointerCapture(event.pointerId)) {
         container.releasePointerCapture(event.pointerId);
       }
@@ -73,6 +82,7 @@ export function usePan(
     container.addEventListener("pointercancel", onPointerEnd);
     container.addEventListener("mousedown", onMouseDown);
     return () => {
+      panBy.cancel();
       container.removeEventListener("pointerdown", onPointerDown, { capture: true });
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerEnd);

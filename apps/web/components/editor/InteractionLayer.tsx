@@ -1,7 +1,7 @@
 "use client";
 
 import type { CanvasElement } from "@repo/common";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Group, Layer } from "react-konva";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { ElementShape } from "./elements/ElementNode";
@@ -17,7 +17,7 @@ import { SelectionTransformer } from "./SelectionTransformer";
  * hit; everything else is listening={false}. The draft and preview change without a new
  * version, so they use the unmemoized ElementShape.
  */
-export function InteractionLayer() {
+export const InteractionLayer = memo(function InteractionLayer() {
   const draft = useEditorStore((state) => state.draft);
   const elements = useEditorStore((state) => state.elements);
   const selectedIds = useEditorStore((state) => state.selectedIds);
@@ -53,4 +53,4 @@ export function InteractionLayer() {
       </Group>
     </Layer>
   );
-}
+});

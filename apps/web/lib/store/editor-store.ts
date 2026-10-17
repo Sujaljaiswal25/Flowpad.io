@@ -14,6 +14,7 @@ import {
   groupElements,
   pasteElements,
   sendBackward,
+  shouldAccept,
   sendToBack,
   ungroupElements,
   emptyHistory,
@@ -196,6 +197,12 @@ export interface EditorActions {
   undo(): boolean;
   /** Same with the after-state of the latest undone entry. */
   redo(): boolean;
+  /**
+   * Remote or batch updates (fed once per animation frame by a FrameBatcher, LLD 8.8): stores
+   * the copies `shouldAccept` prefers, as given (no bump, no history, not sent back), in one
+   * store update. Elements in activeIds are skipped. TODO(phase 4): called by the WsAdapter.
+   */
+  applyRemoteElements(elements: readonly CanvasElement[]): void;
   /** Replaces the scene with loaded elements. Does not bump or send them. */
   hydrate(elements: readonly CanvasElement[]): void;
   setTool(tool: Tool): void;
@@ -465,6 +472,17 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
       undo: () => (busy() ? false : applyHistoryStep(undoHistory(get().history, get().elements))),
       redo: () => (busy() ? false : applyHistoryStep(redoHistory(get().history, get().elements))),
 
+      applyRemoteElements: (incoming) => {
+        const { elements, activeIds } = get();
+        let next: Map<string, CanvasElement> | null = null;
+        for (const element of incoming) {
+          if (activeIds.has(element.id) || !shouldAccept(elements.get(element.id), element))
+            continue;
+          next ??= new Map(elements);
+          next.set(element.id, element);
+        }
+        if (next) set({ elements: next });
+      },
       hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
       setTool: (tool) => set({ tool }),
       selectTool: (tool) => set({ tool, toolLocked: false }),

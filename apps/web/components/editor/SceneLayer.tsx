@@ -1,68 +1,45 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Layer } from "react-konva";
-import { movedByOffset, previewBoundArrows } from "../../lib/canvas/binding-preview";
-import { visibleInZOrder } from "../../lib/canvas/element-props";
-import { moveOffset } from "../../lib/store/editor-store";
+import { elementSelectors } from "../../lib/canvas/scene-selectors";
 import { useEditorStore } from "../../lib/store/editor-store-context";
+import type { Size } from "./use-container-size";
+import { useVisibleIds } from "./use-visible-ids";
 import { ElementNode, ElementShape } from "./elements/ElementNode";
 
-/** Committed elements, bottom to top by zIndex. Tombstones are not drawn. */
-export function SceneLayer() {
-  const elements = useEditorStore((state) => state.elements);
-  // An endpoint edit draws its preview in the interaction layer; a text element being edited
-  // is replaced by the textarea. A shape or arrow being edited is drawn without its text.
-  const editingId = useEditorStore((state) => state.pointEdit?.id);
-  const textEditId = useEditorStore((state) => state.textEdit?.id);
-  const ordered = useMemo(
-    () =>
-      visibleInZOrder(elements).filter(
-        (el) => el.id !== editingId && !(el.id === textEditId && el.type === "text"),
-      ),
-    [elements, editingId, textEditId],
-  );
-  // Only elements being moved get an offset, so only they redraw on pointer move.
-  const move = useEditorStore((state) => state.move);
-  const offset = useMemo(() => moveOffset({ move }), [move]);
-  const moving = useMemo(() => new Set(move?.ids), [move?.ids]);
-  // Elements the eraser will delete on pointerup are drawn faded (whole groups).
-  const erasing = useEditorStore((state) => state.erase?.ids);
-
-  // Arrows bound to dragged or transformed shapes follow them live (LLD 8.6), drawn from
-  // preview data between commits. The Transformer moves its own nodes; its preview is
-  // updated at most once per animation frame.
-  const transform = useEditorStore((state) => state.transform);
-  const previewArrows = useMemo(() => {
-    if (move && offset && (offset.dx !== 0 || offset.dy !== 0)) {
-      return previewBoundArrows(
-        elements,
-        movedByOffset(elements, move.ids, offset),
-        move.boundArrowIds,
-      );
-    }
-    if (transform?.preview) {
-      return previewBoundArrows(elements, transform.preview, transform.boundArrowIds);
-    }
-    return null;
-  }, [elements, move, offset, transform]);
-
+/**
+ * Committed elements, bottom to top by zIndex, culled to the viewport (LLD 8.8). Tombstones are
+ * not drawn. Nothing here is hit by Konva (selection is geometry hit-testing), so the layer does
+ * not listen and Konva draws no hit graph for it.
+ */
+export const SceneLayer = memo(function SceneLayer({ size }: { size: Size }) {
+  const ids = useVisibleIds(size);
   return (
-    <Layer name="scene">
-      {ordered.map((element) => {
-        const preview = previewArrows?.get(element.id);
-        // Preview data changes without a new version, so it skips the memoized node.
-        if (preview) return <ElementShape key={element.id} element={preview} />;
-        return (
-          <ElementNode
-            key={element.id}
-            element={element}
-            offset={offset && moving.has(element.id) ? offset : undefined}
-            hideText={element.id === textEditId}
-            faded={!!erasing?.has(element.id)}
-          />
-        );
-      })}
+    <Layer name="scene" listening={false}>
+      {ids.map((id) => (
+        <SceneElement key={id} id={id} />
+      ))}
     </Layer>
   );
-}
+});
+
+/**
+ * One element, subscribed to its own data only: a commit of another element does not
+ * re-render it. Moving elements get the not-yet-committed offset; arrows bound to dragged or
+ * transformed shapes are drawn from preview data (unmemoized, it changes without a version).
+ */
+const SceneElement = memo(function SceneElement({ id }: { id: string }) {
+  const element = useEditorStore(useMemo(() => elementSelectors.element(id), [id]));
+  const dx = useEditorStore(useMemo(() => elementSelectors.offsetX(id), [id]));
+  const dy = useEditorStore(useMemo(() => elementSelectors.offsetY(id), [id]));
+  const hidden = useEditorStore(useMemo(() => elementSelectors.hidden(id), [id]));
+  const hideText = useEditorStore(useMemo(() => elementSelectors.hideText(id), [id]));
+  const faded = useEditorStore(useMemo(() => elementSelectors.faded(id), [id]));
+  const preview = useEditorStore(useMemo(() => elementSelectors.preview(id), [id]));
+  const offset = useMemo(() => (dx !== 0 || dy !== 0 ? { dx, dy } : undefined), [dx, dy]);
+
+  if (!element || element.isDeleted || hidden) return null;
+  if (preview) return <ElementShape element={preview} />;
+  return <ElementNode element={element} offset={offset} hideText={hideText} faded={faded} />;
+});

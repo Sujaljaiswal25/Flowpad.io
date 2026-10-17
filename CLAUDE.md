@@ -43,7 +43,8 @@ apps/
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
-                          ToolIcon; StylePanel; DevTools (IS_DEV only, remove in task 1.13)
+                          ToolIcon; StylePanel; DevTools (IS_DEV only: insert 1,000 elements
+                          dense/spread, clear scene); use-visible-ids (culled scene ids)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
@@ -53,7 +54,9 @@ apps/
                           (live bound-arrow preview), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
-                          eraser.ts (eraserSamples, erasableAlong),
+                          eraser.ts (eraserSamples, erasableAlong), culling.ts (renderBounds,
+                          viewBounds, createCuller), scene-selectors.ts (per-element store
+                          selectors, sceneOrder), frame-coalescer.ts, stress-scene.ts (dev),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
                           transform.ts (elementFromNodeTransform, transformer settings),
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
@@ -66,7 +69,9 @@ apps/
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
-    lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage)
+    lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage),
+                          frame-batcher.ts (remote/batch updates once per animation frame)
+    scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
@@ -165,6 +170,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).
+- Performance (LLD 8.8): the scene layer is `listening={false}` and culled (`renderBounds` includes stroke, arrowheads and overflowing text; selected, moving and edited elements are always rendered). Scene elements subscribe per id through `scene-selectors.ts`; selectors must return primitives or stable references. Culled nodes are recreated, so expensive per-element state (decoded images, measurements) lives in module caches, never in component state; exports render everything. Moves and pans reach the store once per animation frame (`frame-coalescer.ts`); remote/batch updates go through `FrameBatcher` -> `applyRemoteElements`. Never `findOne` per id for many nodes. Measure fps on the production build.
 - Theme colors used from code live in `apps/web/lib/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.
 - Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
 - Target: 60 fps with 1,000 elements.
@@ -200,8 +206,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this section as tasks finish.
 
-- **Done:** tasks 1.1 to 1.12, plus Alt-drag duplicate.
-- **Next:** 1.13 performance (culling, memoization, 1,000-element scene, about 60 fps), 1.14 optional P1 extras (cut first if time is short).
+- **Done:** tasks 1.1 to 1.13, plus Alt-drag duplicate.
+- **Skipped for now:** 1.14 optional P1 extras.
+- **Next:** phase 2 (see `docs/PLAN.md`).
 
 Patterns every change must follow:
 

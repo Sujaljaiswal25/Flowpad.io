@@ -57,9 +57,12 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
     const transformer = transformerRef.current;
     const scene = transformer?.getStage()?.findOne<Konva.Layer>(".scene");
     if (!transformer || !scene) return;
+    // Element groups are the scene layer's direct children: one pass, not a tree search per
+    // id (findOne per id is O(selected x nodes), seconds for a 300-element selection).
+    const byId = new Map(scene.getChildren().map((node) => [node.id(), node]));
     const nodes = ids
-      .map((id) => scene.findOne<Konva.Group>(`#${id}`))
-      .filter((node): node is Konva.Group => !!node);
+      .map((id) => byId.get(id))
+      .filter((node): node is Konva.Group => node?.getClassName() === "Group");
     transformer.nodes(nodes);
     transformer.forceUpdate();
     transformer.getLayer()?.batchDraw();
