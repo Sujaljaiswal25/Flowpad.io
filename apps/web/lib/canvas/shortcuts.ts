@@ -2,7 +2,7 @@ import type { Tool } from "../store/tools";
 
 // Every keyboard shortcut of the canvas, in one place so a help dialog can list them.
 // Single-key shortcuts never fire with Ctrl, Cmd or Alt held, so Ctrl/Cmd+A, D, V and friends
-// keep their usual meaning. Only the entries marked `mod` (undo, redo) need Ctrl or Cmd.
+// keep their usual meaning. Only the entries marked `mod` need Ctrl or Cmd.
 // Keys are matched by KeyboardEvent.key, case-insensitively, so they follow the keyboard
 // layout. Nothing fires while typing in a text field (see isTypingTarget).
 
@@ -28,6 +28,9 @@ export type ShortcutAction =
   | { type: "ungroup" }
   /** Copy, cut, paste: listed for the help dialog, handled by the native clipboard events. */
   | { type: "clipboard" }
+  /** Save and open a JSON file: handled by MainMenu, which owns the file actions. */
+  | { type: "saveFile" }
+  | { type: "openFile" }
   | { type: "pan" };
 
 export interface Shortcut {
@@ -128,6 +131,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "Ungroup",
     action: { type: "ungroup" },
   },
+  {
+    key: "s",
+    mod: true,
+    display: "Ctrl/Cmd+S",
+    label: "Save to file (JSON)",
+    action: { type: "saveFile" },
+  },
+  { key: "o", mod: true, display: "Ctrl/Cmd+O", label: "Open file", action: { type: "openFile" } },
 ];
 
 /** Shift turns some keys into other characters on common layouts. */

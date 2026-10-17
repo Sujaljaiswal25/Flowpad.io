@@ -1,9 +1,12 @@
 import {
+  MAX_SCENE_ELEMENTS,
   MAX_TEXT_LENGTH,
   createElement,
   getElementBounds,
   linearPointsInScene,
   nearestOutlinePoint,
+  parseScene,
+  serializeScene,
 } from "@repo/common";
 import type { CanvasElement, ElementOfType } from "@repo/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1860,5 +1863,115 @@ describe("applyRemoteElements", () => {
     expect(updates).toBe(0);
     expect(store.getState().elements.get("a")).toBe(a);
     expect(store.getState().elements.get("b")).toBe(b);
+  });
+});
+
+describe("importScene (JSON import)", () => {
+  const box = (id: string, x: number, z: number, extra = {}) =>
+    createElement({ type: "rectangle", id, x, y: 0, width: 100, height: 100, zIndex: z, ...extra });
+  const scene = () => [
+    box("s", 0, 1, { groupIds: ["g"], text: "start" }),
+    box("t", 300, 2, { groupIds: ["g"] }),
+    createElement({
+      type: "arrow",
+      id: "a",
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 0,
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      startBinding: { elementId: "s", anchor: [1, 0.5] },
+      endBinding: { elementId: "t", anchor: [0, 0.5] },
+      zIndex: 3,
+    }),
+  ];
+  const live = (store: ReturnType<typeof setup>["store"]) =>
+    [...store.getState().elements.values()].filter((el) => !el.isDeleted);
+
+  /** Content without ids, versions and zIndex numbers; groups and bindings by position. */
+  const content = (elements: CanvasElement[]) => {
+    const sorted = [...elements].sort((p, q) => p.zIndex - q.zIndex);
+    const index = new Map(sorted.map((el, i) => [el.id, i]));
+    const groups = new Map<string, number>();
+    return sorted.map((el) => {
+      const rest: Record<string, unknown> = { ...el };
+      for (const key of ["id", "version", "versionNonce", "updatedAt", "zIndex"]) delete rest[key];
+      rest.groupIds = el.groupIds.map((g) => {
+        if (!groups.has(g)) groups.set(g, groups.size);
+        return groups.get(g);
+      });
+      for (const key of ["startBinding", "endBinding"] as const) {
+        const binding = key in el ? (el as Record<string, unknown>)[key] : undefined;
+        if (binding && typeof binding === "object" && "elementId" in binding) {
+          rest[key] = { ...binding, elementId: index.get(binding.elementId as string) };
+        }
+      }
+      return rest;
+    });
+  };
+
+  it("serialize -> parse -> Replace gives the same content with new ids", () => {
+    const original = scene();
+    const { store } = setup([box("old", 900, 1)]);
+    const parsed = parseScene(JSON.stringify(serializeScene(original)));
+    expect(store.getState().importScene(parsed.elements, "replace", { x: 0, y: 0 })).toBe(
+      "imported",
+    );
+    const imported = live(store);
+    expect(content(imported)).toEqual(content(original));
+    expect(imported.map((el) => el.id)).not.toContain("s");
+    // Groups kept together, arrows bound to the right new elements.
+    const byText = imported.find((el) => "text" in el && el.text === "start");
+    const arrow = imported.find((el) => el.type === "arrow");
+    const other = imported.find((el) => el !== byText && el !== arrow);
+    expect(arrow && "startBinding" in arrow && arrow.startBinding?.elementId).toBe(byText?.id);
+    expect(arrow && "endBinding" in arrow && arrow.endBinding?.elementId).toBe(other?.id);
+    expect(byText?.groupIds).toEqual(other?.groupIds);
+    expect(byText?.groupIds[0]).not.toBe("g");
+  });
+
+  it("Replace tombstones the old scene in ONE commit with ONE undo step", () => {
+    const { store, sent } = setup([box("old", 900, 1)]);
+    store.getState().setSelection(["old"]);
+    store.getState().importScene(scene(), "replace", { x: 0, y: 0 });
+    expect(sent).toHaveLength(1);
+    expect(store.getState().history.undoStack).toHaveLength(1);
+    expect(store.getState().elements.get("old")?.isDeleted).toBe(true);
+    expect(store.getState().selectedIds.size).toBe(0);
+    expect(store.getState().undo()).toBe(true);
+    expect(live(store).map((el) => el.id)).toEqual(["old"]);
+  });
+
+  it("Add keeps the scene, moves by the offset, selects the copies, one undo step", () => {
+    const { store, sent } = setup([box("old", 900, 1)]);
+    store.getState().importScene([box("n", 0, 1)], "add", { x: 50, y: 60 });
+    expect(sent).toHaveLength(1);
+    expect(store.getState().history.undoStack).toHaveLength(1);
+    const [copyId] = [...store.getState().selectedIds];
+    expect(store.getState().elements.get(copyId ?? "")).toMatchObject({ x: 50, y: 60, zIndex: 2 });
+    expect(live(store)).toHaveLength(2);
+    store.getState().undo();
+    expect(live(store).map((el) => el.id)).toEqual(["old"]);
+  });
+
+  it("Add refuses to exceed the element limit; nothing changes", () => {
+    const existing = Array.from({ length: MAX_SCENE_ELEMENTS - 1 }, (_, i) => box(`e${i}`, 0, i));
+    const { store, sent } = setup(existing);
+    const two = [box("n1", 0, 1), box("n2", 0, 2)];
+    expect(store.getState().importScene(two, "add", { x: 0, y: 0 })).toBe("tooMany");
+    expect(sent).toHaveLength(0);
+    expect(store.getState().importScene(two, "replace", { x: 0, y: 0 })).toBe("imported");
+  });
+
+  it("does nothing while busy or when there is nothing to import", () => {
+    const { store, sent } = setup([box("old", 900, 1)]);
+    expect(store.getState().importScene([], "add", { x: 0, y: 0 })).toBe("empty");
+    store.getState().beginTransform(["old"]);
+    expect(store.getState().isBusy()).toBe(true);
+    expect(store.getState().importScene(scene(), "replace", { x: 0, y: 0 })).toBe("busy");
+    expect(sent).toHaveLength(0);
   });
 });

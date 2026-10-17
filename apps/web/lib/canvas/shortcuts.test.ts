@@ -50,7 +50,7 @@ describe("shortcutAction", () => {
   it.each(["ctrlKey", "metaKey", "altKey"] as const)(
     "single-key shortcuts never fire with %s held (Ctrl+A stays free; Ctrl+R is not the rectangle)",
     (mod) => {
-      for (const k of ["a", "r", "q", "o", "Delete"]) {
+      for (const k of ["a", "r", "q", "e", "Delete"]) {
         expect(shortcutAction(key({ key: k, [mod]: true }))).toBeNull();
       }
     },
@@ -180,6 +180,21 @@ describe("edit shortcuts: duplicate, layer order, groups, clipboard", () => {
   it("plain letters still pick tools (D is the diamond, G is nothing)", () => {
     expect(shortcutAction(key({ key: "d" }))).toEqual({ type: "tool", tool: "diamond" });
     expect(shortcutAction(key({ key: "g" }))).toBeNull();
+  });
+});
+
+describe("file shortcuts", () => {
+  it("Ctrl/Cmd+S saves and Ctrl/Cmd+O opens a JSON file, case-insensitively", () => {
+    expect(shortcutAction(key({ key: "s", ctrlKey: true }))).toEqual({ type: "saveFile" });
+    expect(shortcutAction(key({ key: "S", metaKey: true }))).toEqual({ type: "saveFile" });
+    expect(shortcutAction(key({ key: "o", ctrlKey: true }))).toEqual({ type: "openFile" });
+    expect(shortcutAction(key({ key: "O", metaKey: true }))).toEqual({ type: "openFile" });
+  });
+
+  it("plain O is still the ellipse; Alt or Shift with S do not save", () => {
+    expect(shortcutAction(key({ key: "o" }))).toEqual({ type: "tool", tool: "ellipse" });
+    expect(shortcutAction(key({ key: "s", ctrlKey: true, altKey: true }))).toBeNull();
+    expect(shortcutAction(key({ key: "s", ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 });
 

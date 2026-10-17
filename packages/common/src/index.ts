@@ -13,6 +13,7 @@ export * from "./history.js";
 export * from "./linear-edit.js";
 export * from "./merge.js";
 export * from "./paste.js";
+export * from "./scene-file.js";
 export * from "./style.js";
 export * from "./viewport.js";
 export * from "./z-order.js";

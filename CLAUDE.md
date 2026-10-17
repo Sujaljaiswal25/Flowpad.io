@@ -43,7 +43,8 @@ apps/
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
-                          ToolIcon; StylePanel; DevTools (IS_DEV only: insert 1,000 elements
+                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O) +
+                          ImportDialog; DevTools (IS_DEV only: insert 1,000 elements
                           dense/spread, clear scene); use-visible-ids (culled scene ids)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
@@ -62,6 +63,8 @@ apps/
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
                           (palette, widths, sizes, fonts: the only place for these choices),
                           element-props.ts (element -> Konva props, z-order, memo compare)
+    lib/export/           download.ts (exportFileName, downloadBlob), import-scene.ts
+                          (readSceneFile, addOffset, replaceViewport)
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
@@ -79,7 +82,8 @@ packages/
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
-                          paste.ts (pasteElements), z-order.ts (front/back/forward/backward),
+                          paste.ts (pasteElements), scene-file.ts (serializeScene,
+                          parseScene), z-order.ts (front/back/forward/backward),
                           groups.ts (group, ungroup, expandToGroups),
                           linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
@@ -206,9 +210,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done.
+- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
-- Now: 2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, then optional 2.5 and 2.6.
+- Now: 2.2 PNG, 2.3 SVG, 2.4 export dialog (goes into `MainMenu`), then optional 2.5 and 2.6.
 
 Patterns every change must follow:
 

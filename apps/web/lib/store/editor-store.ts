@@ -23,6 +23,7 @@ import {
   redo as redoHistory,
   undo as undoHistory,
   linearPointsInScene,
+  MAX_SCENE_ELEMENTS,
   moveLinearPoint,
   snapAngle,
   validStylePatch,
@@ -317,7 +318,19 @@ export interface EditorActions {
   groupSelected(): boolean;
   /** Ctrl/Cmd+Shift+G: removes the outermost group of the selected elements. */
   ungroupSelected(): boolean;
+  /** A gesture, text edit or history group is in progress (most actions are ignored). */
+  isBusy(): boolean;
+  /**
+   * JSON import (LLD 9): copies of `source` with new ids, groups and bindings
+   * (pasteElements), moved by `offset`, in ONE commit with ONE undo step. "replace" also
+   * tombstones every live element in that commit and clears the selection; "add" selects
+   * the copies. Returns "imported", or why nothing changed.
+   */
+  importScene(source: readonly CanvasElement[], mode: ImportMode, offset: Point): ImportResult;
 }
+
+export type ImportMode = "replace" | "add";
+export type ImportResult = "imported" | "busy" | "empty" | "tooMany";
 
 const REORDER = {
   front: bringToFront,
@@ -887,6 +900,24 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
         if (changed.length === 0) return false;
         get().commit(changed, { history: true });
         return true;
+      },
+      isBusy: busy,
+      importScene: (source, mode, offset) => {
+        if (busy()) return "busy";
+        const { elements } = get();
+        const pasted = pasteElements(source, offset, elements.values());
+        if (pasted.length === 0) return "empty";
+        const live = [...elements.values()].filter((el) => !el.isDeleted);
+        const total = pasted.length + (mode === "add" ? live.length : 0);
+        if (total > MAX_SCENE_ELEMENTS) return "tooMany";
+        const removed = mode === "replace" ? live.map((el) => ({ ...el, isDeleted: true })) : [];
+        get().commit([...removed, ...pasted], { history: true });
+        set({
+          selectedIds: new Set(mode === "add" ? pasted.map((el) => el.id) : []),
+          tool: DEFAULT_TOOL,
+          toolLocked: false,
+        });
+        return "imported";
       },
     };
   });

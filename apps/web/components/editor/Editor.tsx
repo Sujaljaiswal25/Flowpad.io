@@ -7,6 +7,7 @@ import { EditorStoreProvider } from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
 import { Canvas } from "./Canvas";
 import { DevTools } from "./DevTools";
+import { MainMenu } from "./MainMenu";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import styles from "./Editor.module.css";
@@ -40,6 +41,7 @@ export function Editor() {
     <EditorStoreProvider store={store}>
       <div className={styles.root}>
         <Canvas containerRef={containerRef} size={size} />
+        <MainMenu size={size} />
         <Toolbar />
         <StylePanel />
         <ZoomControls size={size} />
