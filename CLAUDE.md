@@ -204,11 +204,11 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Current phase
 
-Phase 1: Core editor, guest mode (see `docs/PLAN.md`). Update this section as tasks finish.
+Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
 
-- **Done:** tasks 1.1 to 1.13, plus Alt-drag duplicate.
-- **Skipped for now:** 1.14 optional P1 extras.
-- **Next:** phase 2 (see `docs/PLAN.md`).
+- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done.
+- Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
+- Now: 2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, then optional 2.5 and 2.6.
 
 Patterns every change must follow:
 
@@ -217,3 +217,11 @@ Patterns every change must follow:
 3. Every element being dragged, transformed or edited (plus the arrows bound to it) is in `activeIds` until the gesture ends; `busy()` blocks undo, paste and other actions meanwhile.
 4. During a move only the not-yet-committed `moveOffset` is rendered (commits every 50 ms, final position = start + total distance); previews (draft, endpoint edit, bound arrows, text) are drawn from local state, never committed.
 5. Pure logic goes in `packages/common` (or `apps/web/lib/canvas`) with tests written first, including rotated cases; break the code on purpose to prove the tests catch it.
+
+Export rules (phase 2):
+
+6. Export renders ALL live elements: no culling, no tombstones, zIndex order. Selection-only export uses the selected elements.
+7. PNG and SVG must use the same geometry helpers as the canvas renderers, so they match. `packages/common` has no DOM: text measurement and wrapping are injected.
+8. SVG output is untrusted-input safe: XML-escape all text and attributes, sanitize colors and font families.
+9. Imported files (JSON, and later PNG or SVG) are untrusted: size limit, validate with `parseScene`, drop invalid elements, give imported elements new ids via `pasteElements`, and apply Replace or Add as ONE commit with ONE history entry.
+10. Export and import run in the browser only. No server endpoints, and they work for guests.
