@@ -72,6 +72,14 @@ describe("expandToGroups", () => {
     expect([...expandToGroups(["d"], all)]).toEqual(["d"]);
   });
 
+  it("includes locked members with includeLocked (export), never deleted ones", () => {
+    const locked = rect("l", { groupIds: ["g"], locked: true });
+    const deleted = rect("x", { groupIds: ["g"], isDeleted: true });
+    const withHidden = mapOf(a, b, locked, deleted);
+    const ids = expandToGroups(["a"], withHidden, { includeLocked: true });
+    expect([...ids].sort()).toEqual(["a", "b", "l"]);
+  });
+
   it("never includes locked or deleted members", () => {
     const locked = rect("l", { groupIds: ["g"], locked: true });
     const deleted = rect("x", { groupIds: ["g"], isDeleted: true });

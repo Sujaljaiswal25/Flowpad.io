@@ -8,6 +8,7 @@ import { downloadBlob, exportFileName } from "../../lib/export/download";
 import { addOffset, readSceneFile, replaceViewport } from "../../lib/export/import-scene";
 import type { ImportMode, ImportResult } from "../../lib/store/editor-store";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { ExportImageDialog } from "./ExportImageDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { ImportState } from "./ImportDialog";
 import styles from "./MainMenu.module.css";
@@ -21,19 +22,20 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
 
 /**
  * Top-left main menu: save the scene as JSON and open a JSON file (PRD EXP-2, EXP-3).
- * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O). The export dialog
- * (task 2.4) will be added here.
+ * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), and opens the plain
+ * PNG export (PRD EXP-1; the full export dialog replaces it in task 2.4).
  */
 export function MainMenu({ size }: { size: Size }) {
   const store = useEditorStoreApi();
   const [open, setOpen] = useState(false);
   const [importState, setImportState] = useState<ImportState | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Bumped on every pick and on close, so a late read of an old file is ignored. */
   const readId = useRef(0);
-  const dialogOpen = importState !== null;
+  const dialogOpen = importState !== null || exportOpen;
 
   const save = () => {
     setOpen(false);
@@ -48,6 +50,18 @@ export function MainMenu({ size }: { size: Size }) {
     setOpen(false);
     store.getState().endTextEdit();
     inputRef.current?.click();
+  };
+
+  const openExport = () => {
+    setOpen(false);
+    // Text being typed is saved first, so it is exported.
+    store.getState().endTextEdit();
+    setExportOpen(true);
+  };
+
+  const closeExport = () => {
+    setExportOpen(false);
+    buttonRef.current?.focus();
   };
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -164,6 +178,15 @@ export function MainMenu({ size }: { size: Size }) {
               Open file...
               <span className={styles.key}>Ctrl/Cmd+O</span>
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.item}
+              onMouseDown={noFocus}
+              onClick={openExport}
+            >
+              Export image...
+            </button>
           </div>
         )}
         <input
@@ -176,6 +199,7 @@ export function MainMenu({ size }: { size: Size }) {
           onChange={(event) => void onFile(event)}
         />
       </div>
+      {exportOpen && <ExportImageDialog onClose={closeExport} />}
       {importState && (
         <ImportDialog
           state={importState}

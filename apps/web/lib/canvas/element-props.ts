@@ -1,4 +1,4 @@
-import { getElementCenter } from "@repo/common";
+import { getElementCenter, hasTextFields } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { ERASE_PREVIEW_OPACITY } from "../theme";
 import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
@@ -6,7 +6,7 @@ import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
 // Pure mapping from element data to Konva props (LLD 8.4). Konva nodes are derived from
 // element data and never hold state.
 
-export { TEXT_LINE_HEIGHT };
+export { TEXT_LINE_HEIGHT, hasTextFields };
 
 const DASH: Record<CanvasElement["strokeStyle"], number[] | undefined> = {
   solid: undefined,
@@ -51,14 +51,6 @@ export function strokeProps(element: CanvasElement) {
 }
 
 type TextAlign = "left" | "center" | "right";
-
-const TEXT_TYPES = ["rectangle", "diamond", "ellipse", "text", "arrow"] as const;
-type TextElement = Extract<CanvasElement, { type: (typeof TEXT_TYPES)[number] }>;
-
-/** Element types that carry text fields (LLD 3.1). */
-export function hasTextFields(element: CanvasElement): element is TextElement {
-  return (TEXT_TYPES as readonly string[]).includes(element.type);
-}
 
 /** Font props for text, shape text and arrow labels. Text uses the stroke color. */
 export function textProps(element: CanvasElement, defaultAlign: TextAlign) {

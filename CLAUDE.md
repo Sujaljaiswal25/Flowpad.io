@@ -43,28 +43,33 @@ apps/
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
-                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O) +
-                          ImportDialog; DevTools (IS_DEV only: insert 1,000 elements
+                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O,
+                          Export image...) + ImportDialog, ExportImageDialog (plain PNG until
+                          2.4), Modal (shared focus trap/Escape); ExportStage (off-screen
+                          export stage); DevTools (IS_DEV only: insert 1,000 elements
                           dense/spread, clear scene); use-visible-ids (culled scene ids)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
-                          clipboard.ts (format, parse, ClipboardMemory), fonts.ts (font
-                          stacks, line height), text-measure.ts (the only text measurement),
-                          text-edit.ts (hit, layouts, fit, applyTextEdit), binding-preview.ts
+                          clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
+                          the font stacks from common), text-measure.ts (the only text
+                          measurement), text-edit.ts (hit, fit, applyTextEdit; re-exports the
+                          layouts from common), binding-preview.ts
                           (live bound-arrow preview), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
-                          eraser.ts (eraserSamples, erasableAlong), culling.ts (renderBounds,
-                          viewBounds, createCuller), scene-selectors.ts (per-element store
-                          selectors, sceneOrder), frame-coalescer.ts, stress-scene.ts (dev),
+                          eraser.ts (eraserSamples, erasableAlong), culling.ts (viewBounds,
+                          createCuller; renderBounds is in common), scene-selectors.ts (per-element store
+                          selectors, sceneOrder, selectHasContent), frame-coalescer.ts, stress-scene.ts (dev),
                           selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
                           transform.ts (elementFromNodeTransform, transformer settings),
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
                           (palette, widths, sizes, fonts: the only place for these choices),
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/export/           download.ts (exportFileName, downloadBlob), import-scene.ts
-                          (readSceneFile, addOffset, replaceViewport)
+                          (readSceneFile, addOffset, replaceViewport), png.ts (exportPng),
+                          limits.ts (canvas size limits, fitExportScale), export-elements.ts
+                          (elementsToExport), after-paint.ts
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
@@ -83,8 +88,11 @@ packages/
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
                           paste.ts (pasteElements), scene-file.ts (serializeScene,
-                          parseScene), z-order.ts (front/back/forward/backward),
-                          groups.ts (group, ungroup, expandToGroups),
+                          parseScene), fonts.ts (FONT_STACKS, TEXT_LINE_HEIGHT), text-layout.ts
+                          (MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields),
+                          render-bounds.ts (renderBounds, getExportBounds, exportPixelSize),
+                          fake-measure.ts (fakeMeasure for tests), z-order.ts (front/back/forward/backward),
+                          groups.ts (group, ungroup, expandToGroups with includeLocked),
                           linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
                           snapAngle, linearFromPoints, isTooSmall), freedraw.ts (simplifyPoints,
@@ -168,7 +176,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
 - Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates must not be recomputed (`TODO(phase 4)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
-- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `lib/test/fake-measure.ts`. Font stacks and the line height come only from `fonts.ts`, for Konva, measurement, the textarea and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
+- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
@@ -210,9 +218,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import.
+- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
-- Now: 2.2 PNG, 2.3 SVG, 2.4 export dialog (goes into `MainMenu`), then optional 2.5 and 2.6.
+- Now: 2.3 SVG (reuse `getExportBounds` and `exportPixelSize`), 2.4 export dialog (replaces `ExportImageDialog`), then optional 2.5 and 2.6.
 
 Patterns every change must follow:
 

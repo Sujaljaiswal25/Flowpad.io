@@ -1,3 +1,4 @@
+import type { MeasureText } from "@repo/common";
 import Konva from "konva";
 import { TEXT_LINE_HEIGHT } from "./fonts";
 
@@ -6,21 +7,7 @@ import { TEXT_LINE_HEIGHT } from "./fonts";
 // with a canvas. Code that must run in Node (the store's unit tests) takes a MeasureText as a
 // parameter instead of importing this.
 
-export interface MeasureInput {
-  text: string;
-  fontSize: number;
-  /** A font stack from fonts.ts. */
-  fontFamily: string;
-  /** Word-wrap at this width (text inside a shape). Without it nothing wraps. */
-  maxWidth?: number;
-}
-
-export interface TextSize {
-  width: number;
-  height: number;
-}
-
-export type MeasureText = (input: MeasureInput) => TextSize;
+export type { MeasureInput, MeasureText, TextSize } from "@repo/common";
 
 // Two reusable probes: one never gets a width (auto width, no wrap), one wraps at a width.
 let singleLine: Konva.Text | null = null;

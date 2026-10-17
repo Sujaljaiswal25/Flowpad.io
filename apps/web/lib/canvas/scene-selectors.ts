@@ -24,6 +24,11 @@ export function sceneOrder(elements: ReadonlyMap<string, CanvasElement>): readon
   return ordered;
 }
 
+/** Whether the scene has any live element (dialogs: "nothing to export", Replace hint). */
+export function selectHasContent(state: Pick<EditorState, "elements">): boolean {
+  return sceneOrder(state.elements).length > 0;
+}
+
 /**
  * Ids that are rendered even when off-screen: the Transformer, moves, previews and editors
  * need their nodes (selected, moving, transformed, edited, and arrows bound to them).

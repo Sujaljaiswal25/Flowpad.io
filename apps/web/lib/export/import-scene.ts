@@ -7,14 +7,11 @@ import {
 } from "@repo/common";
 import type { CanvasElement, ParseSceneResult, Point, Viewport } from "@repo/common";
 import { viewBounds } from "../canvas/culling";
+import { afterPaint } from "./after-paint";
 
 // JSON import (LLD 9): read and parse once, then place the content.
 
 type Size = { width: number; height: number };
-
-/** Waits until the browser has painted (so a "Loading..." state shows before parsing). */
-const afterPaint = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 /** Reads and parses a picked file. Never throws; errors are short and user-facing. */
 export async function readSceneFile(file: File): Promise<ParseSceneResult> {

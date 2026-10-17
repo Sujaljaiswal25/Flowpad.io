@@ -5,7 +5,12 @@ import { createEditorStore } from "../store/editor-store";
 import type { EditorStore } from "../store/editor-store";
 import type { SyncAdapter } from "../sync/sync-adapter";
 import { fakeMeasure } from "../test/fake-measure";
-import { alwaysRenderedIds, elementSelectors, sceneOrder } from "./scene-selectors";
+import {
+  alwaysRenderedIds,
+  elementSelectors,
+  sceneOrder,
+  selectHasContent,
+} from "./scene-selectors";
 
 const adapter: SyncAdapter = {
   status: "saved",
@@ -128,6 +133,23 @@ describe("sceneOrder", () => {
     const { elements } = store.getState();
     expect(sceneOrder(elements)).toBe(sceneOrder(elements));
     expect(sceneOrder(elements).map((el) => el.id)).toEqual(["s", "t", "o", "a"]);
+  });
+});
+
+describe("selectHasContent", () => {
+  it("is true only with a live element", () => {
+    const live = createElement({ type: "rectangle", id: "a" });
+    const gone = { ...createElement({ type: "rectangle", id: "b" }), isDeleted: true };
+    expect(selectHasContent({ elements: new Map() })).toBe(false);
+    expect(selectHasContent({ elements: new Map([["b", gone]]) })).toBe(false);
+    expect(
+      selectHasContent({
+        elements: new Map([
+          ["a", live],
+          ["b", gone],
+        ]),
+      }),
+    ).toBe(true);
   });
 });
 

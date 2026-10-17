@@ -1,19 +1,30 @@
 import {
+  ARROW_LABEL_PADDING,
   MAX_TEXT_LENGTH,
+  arrowLabelLayout,
   createElement,
-  getContainerTextBox,
-  getPolylineMidpoint,
+  hasTextFields,
   sceneToScreen,
+  shapeTextLayout,
 } from "@repo/common";
-import type { CanvasElement, ElementOfType, Point, Viewport } from "@repo/common";
+import type {
+  CanvasElement,
+  ElementOfType,
+  LocalRect,
+  MeasureText,
+  Point,
+  Viewport,
+} from "@repo/common";
 import type { CurrentStyle } from "../store/editor-store";
-import { hasTextFields } from "./element-props";
 import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
 import { topmostHit } from "./selection";
-import type { MeasureText } from "./text-measure";
 
 // Text editing (LLD 8.7, PRD ED-14): which element a double-click edits, what a finished
 // edit commits, and where the editing textarea goes. Pure: measurement is passed in.
+// Shape text and arrow label layouts live in common (text-layout.ts); re-exported here.
+
+export { ARROW_LABEL_PADDING, arrowLabelLayout, shapeTextLayout };
+export type { LocalRect };
 
 type TextElement = ElementOfType<"text">;
 type TextHolder = Extract<
@@ -21,14 +32,6 @@ type TextHolder = Extract<
   { type: "text" | "rectangle" | "diamond" | "ellipse" | "arrow" }
 >;
 type TextAlign = "left" | "center" | "right";
-
-/** A local rectangle inside the element's unrotated box (origin at x, y). */
-export interface LocalRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 /** Room for the caret in the textarea, in font sizes, on the side away from the align edge. */
 export const CARET_SLACK_EM = 0.5;
@@ -147,45 +150,6 @@ export function applyTextEdit(
   if (text === element.text) return null;
   if (element.type === "text") return fitTextElement(element, text, measure);
   return { ...element, text };
-}
-
-/** Where shape text is drawn: wrapped in the shape's text box, centered vertically. */
-export function shapeTextLayout(
-  element: CanvasElement,
-  text: string,
-  measure: MeasureText,
-): LocalRect {
-  const box = getContainerTextBox(element);
-  const fontSize = fontSizeOf(hasTextFields(element) ? element.fontSize : undefined);
-  const { height } = measure({
-    text,
-    fontSize,
-    fontFamily: fontStackOf(hasTextFields(element) ? element.fontFamily : undefined),
-    maxWidth: box.width,
-  });
-  // Text taller than the shape overflows evenly above and below; it is never clipped.
-  return { x: box.x, y: element.height / 2 - height / 2, width: box.width, height };
-}
-
-/** Background padding around an arrow label (it hides the line under the text). */
-export const ARROW_LABEL_PADDING = 4;
-
-/** Where an arrow label is drawn: centered on the arrow's midpoint. */
-export function arrowLabelLayout(
-  element: Extract<CanvasElement, { type: "arrow" }>,
-  text: string,
-  measure: MeasureText,
-): LocalRect {
-  const { width, height } = measure({
-    text,
-    fontSize: fontSizeOf(element.fontSize),
-    fontFamily: fontStackOf(element.fontFamily),
-  });
-  const mid = getPolylineMidpoint(element.points ?? []) ?? {
-    x: element.width / 2,
-    y: element.height / 2,
-  };
-  return { x: mid.x - width / 2, y: mid.y - height / 2, width, height };
 }
 
 /** CSS for the editing textarea, in container-relative screen pixels. */

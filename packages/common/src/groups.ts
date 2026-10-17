@@ -32,15 +32,17 @@ export function ungroupElements(elements: readonly CanvasElement[]): CanvasEleme
 }
 
 /**
- * The ids plus every member of their outermost groups. Locked and deleted elements are
- * never included (they cannot be selected).
+ * The ids plus every member of their outermost groups. Deleted elements are never included;
+ * locked ones only with `includeLocked` (export takes whole groups, but locked elements
+ * cannot be selected or edited).
  */
 export function expandToGroups(
   ids: Iterable<string>,
   all: ReadonlyMap<string, CanvasElement>,
+  options: { includeLocked?: boolean } = {},
 ): Set<string> {
   const selectable = (el: CanvasElement | undefined): el is CanvasElement =>
-    !!el && !el.isDeleted && !el.locked;
+    !!el && !el.isDeleted && (!el.locked || !!options.includeLocked);
   const result = new Set<string>();
   const groups = new Set<string>();
   for (const id of ids) {
