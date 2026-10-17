@@ -7,7 +7,7 @@ import {
   parseClipboard,
   serializeClipboard,
 } from "../../lib/canvas/clipboard";
-import { isTypingTarget } from "../../lib/canvas/shortcuts";
+import { isModalOpen, isTypingTarget } from "../../lib/canvas/shortcuts";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 import { UI_OVERLAY_ATTRIBUTE } from "./use-draw-tool";
 
@@ -25,6 +25,7 @@ export function useClipboard(): void {
     const ignore = (event: ClipboardEvent) => {
       const active = document.activeElement;
       return (
+        isModalOpen() ||
         isTypingTarget(event.target) ||
         isTypingTarget(active) ||
         (active instanceof Element && active.closest(`[${UI_OVERLAY_ATTRIBUTE}]`) !== null)

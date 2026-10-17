@@ -7,7 +7,10 @@
 }
 
 .dialog {
+  display: flex;
+  flex-direction: column;
   width: min(380px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
   padding: 20px;
   border-radius: 12px;
   background: #ffffff;
@@ -23,6 +26,7 @@
 }
 
 .title {
+  flex: none;
   margin: 0 0 12px;
   font-size: 16px;
   font-weight: 600;
@@ -42,7 +46,14 @@
   color: #c92a2a;
 }
 
+/* Scrolls on short windows; the title and the actions stay visible. */
+.body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .actions {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

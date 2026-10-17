@@ -1,4 +1,5 @@
 import { elementsToSvg } from "@repo/common";
+import type { CanvasElement } from "@repo/common";
 import { fontMetrics, measureText, wrapText } from "../canvas/text-measure";
 import { CANVAS_BACKGROUND } from "../theme";
 import { elementsToExport } from "./export-elements";
@@ -19,6 +20,26 @@ export interface SvgExportOptions {
 
 export type SvgResult = { blob: Blob } | { error: string };
 
+/**
+ * The SVG text for elements already chosen for export (light theme colors). The dialog's
+ * preview uses this too, so the preview is exactly the exported file at scale 1.
+ */
+export function sceneSvg(
+  elements: readonly CanvasElement[],
+  options: Pick<SvgExportOptions, "scale" | "background" | "padding">,
+): string {
+  return elementsToSvg(
+    elements,
+    {
+      padding: options.padding,
+      scale: options.scale,
+      background: options.background ? CANVAS_BACKGROUND : null,
+      labelBackground: CANVAS_BACKGROUND,
+    },
+    { measureText, wrapText, fontMetrics },
+  );
+}
+
 /** The scene (or the selection) as an SVG file. Never throws; errors are user-facing. */
 export async function exportSvg(scene: ExportScene, options: SvgExportOptions): Promise<SvgResult> {
   const elements = elementsToExport(scene.elements, scene.selectedIds, options.selectionOnly);
@@ -26,17 +47,7 @@ export async function exportSvg(scene: ExportScene, options: SvgExportOptions): 
   // Text is measured and wrapped with the real font, not a fallback that is still loading.
   await document.fonts.ready;
   try {
-    const svg = elementsToSvg(
-      elements,
-      {
-        padding: options.padding,
-        scale: options.scale,
-        background: options.background ? CANVAS_BACKGROUND : null,
-        labelBackground: CANVAS_BACKGROUND,
-      },
-      { measureText, wrapText, fontMetrics },
-    );
-    return { blob: new Blob([svg], { type: "image/svg+xml" }) };
+    return { blob: new Blob([sceneSvg(elements, options)], { type: "image/svg+xml" }) };
   } catch {
     return { error: "The SVG could not be created." };
   }

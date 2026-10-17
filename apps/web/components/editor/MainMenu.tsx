@@ -8,7 +8,7 @@ import { downloadBlob, exportFileName } from "../../lib/export/download";
 import { addOffset, readSceneFile, replaceViewport } from "../../lib/export/import-scene";
 import type { ImportMode, ImportResult } from "../../lib/store/editor-store";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
-import { ExportImageDialog } from "./ExportImageDialog";
+import { ExportDialog } from "./ExportDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { ImportState } from "./ImportDialog";
 import styles from "./MainMenu.module.css";
@@ -22,8 +22,8 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
 
 /**
  * Top-left main menu: save the scene as JSON and open a JSON file (PRD EXP-2, EXP-3).
- * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), and opens the plain
- * PNG export (PRD EXP-1; the full export dialog replaces it in task 2.4).
+ * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), and opens the
+ * export dialog (PRD EXP-6: PNG or SVG with a live preview; no shortcut, see LLD 9).
  */
 export function MainMenu({ size }: { size: Size }) {
   const store = useEditorStoreApi();
@@ -199,7 +199,7 @@ export function MainMenu({ size }: { size: Size }) {
           onChange={(event) => void onFile(event)}
         />
       </div>
-      {exportOpen && <ExportImageDialog onClose={closeExport} />}
+      {exportOpen && <ExportDialog onClose={closeExport} />}
       {importState && (
         <ImportDialog
           state={importState}

@@ -1,13 +1,16 @@
-// Times elementsToSvg on the dense 1,000-element stress scene (task 2.3, target well under
-// 1 s). Development only; uses the fake measurement (the real export adds Konva measuring,
-// timed in the browser check). Run from apps/web: npx tsx scripts/measure-svg.ts
+// Times elementsToSvg on the dense stress scene (task 2.3: 1,000 elements, well under 1 s;
+// task 2.4: 3,000 elements for the preview limit, about 300 ms). Development only; uses the
+// fake measurement (the real export adds Konva measuring, timed in the browser checks).
+// Run from apps/web: npx tsx scripts/measure-svg.ts [count]
 import { elementsToSvg, fakeFontMetrics, fakeMeasure, fakeWrapText } from "@repo/common";
 import { generateStressScene } from "../lib/canvas/stress-scene";
 
+const count = Number(process.argv[2] ?? 1000);
 const scene = generateStressScene({
   layout: "dense",
   origin: { x: 0, y: 0 },
   measure: fakeMeasure,
+  count,
 });
 const deps = { measureText: fakeMeasure, wrapText: fakeWrapText, fontMetrics: fakeFontMetrics };
 const options = { padding: 16, background: "#ffffff", scale: 1 };

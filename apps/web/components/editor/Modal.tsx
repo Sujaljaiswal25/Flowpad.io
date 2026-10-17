@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 import styles from "./Modal.module.css";
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled)";
@@ -17,6 +17,10 @@ interface ModalProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusKey?: unknown;
   busy?: boolean;
+  /** Extra class for the dialog box (e.g. a wider dialog). */
+  className?: string;
+  /** Action buttons: outside the scrolling body, so they stay reachable on short windows. */
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -25,7 +29,16 @@ interface ModalProps {
  * there; Escape closes; keys never reach the canvas shortcuts behind it. The caller
  * returns focus to whatever opened it.
  */
-export function Modal({ title, onClose, initialFocusRef, focusKey, busy, children }: ModalProps) {
+export function Modal({
+  title,
+  onClose,
+  initialFocusRef,
+  focusKey,
+  busy,
+  className,
+  footer,
+  children,
+}: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
@@ -66,10 +79,12 @@ export function Modal({ title, onClose, initialFocusRef, focusKey, busy, childre
   };
 
   return (
-    <div className={styles.backdrop} data-ui-overlay="">
+    // A press on the backdrop must not move focus out of the dialog (to the page, where keys
+    // would reach the canvas shortcuts).
+    <div className={styles.backdrop} data-ui-overlay="" onMouseDown={keepFocus}>
       <div
         ref={dialogRef}
-        className={styles.dialog}
+        className={className ? `${styles.dialog} ${className}` : styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -80,8 +95,13 @@ export function Modal({ title, onClose, initialFocusRef, focusKey, busy, childre
         <h2 id={titleId} className={styles.title}>
           {title}
         </h2>
-        {children}
+        <div className={styles.body}>{children}</div>
+        {footer && <div className={styles.actions}>{footer}</div>}
       </div>
     </div>
   );
+}
+
+function keepFocus(event: MouseEvent<HTMLDivElement>) {
+  if (event.target === event.currentTarget) event.preventDefault();
 }

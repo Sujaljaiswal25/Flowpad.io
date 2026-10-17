@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isPanKey, isTypingTarget, shortcutAction } from "../../lib/canvas/shortcuts";
+import { isModalOpen, isPanKey, isTypingTarget, shortcutAction } from "../../lib/canvas/shortcuts";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
 /**
@@ -16,7 +16,7 @@ export function useShortcuts(): { spaceHeld: boolean } {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return;
+      if (isTypingTarget(event.target) || isModalOpen()) return;
       if (isPanKey(event)) {
         // Stops page scrolling and keeps a focused button from being pressed.
         event.preventDefault();

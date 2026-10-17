@@ -174,6 +174,15 @@ export function isPanKey(event: KeyInput): boolean {
   return event.code === "Space" && !hasModifier(event);
 }
 
+/**
+ * True while a modal dialog (import, export) is open: canvas shortcuts and clipboard events
+ * are ignored, wherever focus is.
+ */
+export function isModalOpen(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 /** True when the key press belongs to a text field, not the canvas. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;

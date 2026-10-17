@@ -26,6 +26,30 @@ export function ImportDialog({ state, onReplace, onAdd, onClose }: ImportDialogP
   const loading = state.status === "loading";
   const empty = state.status === "ready" && state.elements.length === 0;
 
+  const footer = (
+    <>
+      {state.status === "ready" && !empty && (
+        <>
+          <button type="button" className={styles.button} onClick={onReplace}>
+            Replace canvas
+            {hasContent && <span className={styles.hint}>Undo restores the current drawing</span>}
+          </button>
+          <button
+            ref={addRef}
+            type="button"
+            className={`${styles.button} ${styles.primary}`}
+            onClick={onAdd}
+          >
+            Add to canvas
+          </button>
+        </>
+      )}
+      <button type="button" className={styles.button} onClick={onClose}>
+        {state.status === "ready" && !empty ? "Cancel" : "Close"}
+      </button>
+    </>
+  );
+
   return (
     <Modal
       title="Open file"
@@ -33,6 +57,7 @@ export function ImportDialog({ state, onReplace, onAdd, onClose }: ImportDialogP
       initialFocusRef={addRef}
       focusKey={state.status}
       busy={loading}
+      footer={footer}
     >
       {loading && <p className={styles.text}>Loading...</p>}
       {state.status === "error" && (
@@ -60,27 +85,6 @@ export function ImportDialog({ state, onReplace, onAdd, onClose }: ImportDialogP
           )}
         </>
       )}
-      <div className={styles.actions}>
-        {state.status === "ready" && !empty && (
-          <>
-            <button type="button" className={styles.button} onClick={onReplace}>
-              Replace canvas
-              {hasContent && <span className={styles.hint}>Undo restores the current drawing</span>}
-            </button>
-            <button
-              ref={addRef}
-              type="button"
-              className={`${styles.button} ${styles.primary}`}
-              onClick={onAdd}
-            >
-              Add to canvas
-            </button>
-          </>
-        )}
-        <button type="button" className={styles.button} onClick={onClose}>
-          {state.status === "ready" && !empty ? "Cancel" : "Close"}
-        </button>
-      </div>
     </Modal>
   );
 }

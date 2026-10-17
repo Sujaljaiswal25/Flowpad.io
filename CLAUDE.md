@@ -44,9 +44,9 @@ apps/
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
                           ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O,
-                          Export image...) + ImportDialog, ExportImageDialog (plain PNG until
-                          2.4), Modal (shared focus trap/Escape); ExportStage (off-screen
-                          export stage); DevTools (IS_DEV only: insert 1,000 elements
+                          Export image...) + ImportDialog, ExportDialog + ExportPreview (PNG
+                          or SVG, live SVG preview), Modal (shared focus trap, Escape,
+                          scrolling body, footer); ExportStage (off-screen export stage); DevTools (IS_DEV only: insert 1,000 elements
                           dense/spread, clear scene); use-visible-ids (culled scene ids)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
@@ -70,7 +70,8 @@ apps/
                           (readSceneFile, addOffset, replaceViewport), png.ts (exportPng), svg.ts
                           (exportSvg),
                           limits.ts (canvas size limits, fitExportScale), export-elements.ts
-                          (elementsToExport), after-paint.ts
+                          (elementsToExport), export-options.ts (dialog options, session
+                          memory, outputSize, PREVIEW_MAX_ELEMENTS), after-paint.ts
     lib/config.ts         NEXT_PUBLIC_* env
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
@@ -176,7 +177,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
 - Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `lib/canvas/clipboard.ts`); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events.
-- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field, and `preventDefault` only when the shortcut acts.
+- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
@@ -223,9 +224,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export. 2.3 SVG export.
+- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export. 2.3 SVG export. 2.4 export dialog.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
-- Now: 2.4 export dialog (replaces `ExportImageDialog`), then optional 2.5 and 2.6.
+- Now: optional 2.5 and 2.6.
 
 Patterns every change must follow:
 
