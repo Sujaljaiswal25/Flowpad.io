@@ -53,7 +53,7 @@ apps/
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
                           the font stacks from common), text-measure.ts (the only text
-                          measurement), text-edit.ts (hit, fit, applyTextEdit; re-exports the
+                          measurement: measureText, wrapText, fontMetrics), text-edit.ts (hit, fit, applyTextEdit; re-exports the
                           layouts from common), binding-preview.ts
                           (live bound-arrow preview), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
@@ -67,7 +67,8 @@ apps/
                           (palette, widths, sizes, fonts: the only place for these choices),
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/export/           download.ts (exportFileName, downloadBlob), import-scene.ts
-                          (readSceneFile, addOffset, replaceViewport), png.ts (exportPng),
+                          (readSceneFile, addOffset, replaceViewport), png.ts (exportPng), svg.ts
+                          (exportSvg),
                           limits.ts (canvas size limits, fitExportScale), export-elements.ts
                           (elementsToExport), after-paint.ts
     lib/config.ts         NEXT_PUBLIC_* env
@@ -79,7 +80,9 @@ apps/
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
     lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage),
                           frame-batcher.ts (remote/batch updates once per animation frame)
-    scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene)
+    scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
+                          measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
+                          vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx)
   http-server/src/        index.ts, app.ts (Express), config.ts (env)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
@@ -91,7 +94,9 @@ packages/
                           parseScene), fonts.ts (FONT_STACKS, TEXT_LINE_HEIGHT), text-layout.ts
                           (MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields),
                           render-bounds.ts (renderBounds, getExportBounds, exportPixelSize),
-                          fake-measure.ts (fakeMeasure for tests), z-order.ts (front/back/forward/backward),
+                          svg/ (elements-to-svg.ts; escape.ts: escapeXml, sanitizeColor,
+                          sanitizeFontFamily; tension-path.ts: Konva tension), fake-measure.ts
+                          (fakeMeasure, fakeWrapText, fakeFontMetrics for tests), z-order.ts (front/back/forward/backward),
                           groups.ts (group, ungroup, expandToGroups with includeLocked),
                           linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
                           (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
@@ -218,9 +223,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export.
+- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export. 2.3 SVG export.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
-- Now: 2.3 SVG (reuse `getExportBounds` and `exportPixelSize`), 2.4 export dialog (replaces `ExportImageDialog`), then optional 2.5 and 2.6.
+- Now: 2.4 export dialog (replaces `ExportImageDialog`), then optional 2.5 and 2.6.
 
 Patterns every change must follow:
 
@@ -233,7 +238,7 @@ Patterns every change must follow:
 Export rules (phase 2):
 
 6. Export renders ALL live elements: no culling, no tombstones, zIndex order. Selection-only export uses the selected elements.
-7. PNG and SVG must use the same geometry helpers as the canvas renderers, so they match. `packages/common` has no DOM: text measurement and wrapping are injected.
+7. PNG and SVG must use the same geometry helpers as the canvas renderers, so they match. `packages/common` has no DOM: text measurement, wrapping and font metrics are injected. SVG text baselines follow Konva's math (`fontMetrics`), never `dominant-baseline`. Check renderer or serializer changes with `scripts/svg-parity.ts`.
 8. SVG output is untrusted-input safe: XML-escape all text and attributes, sanitize colors and font families.
 9. Imported files (JSON, and later PNG or SVG) are untrusted: size limit, validate with `parseScene`, drop invalid elements, give imported elements new ids via `pasteElements`, and apply Replace or Add as ONE commit with ONE history entry.
 10. Export and import run in the browser only. No server endpoints, and they work for guests.

@@ -6,6 +6,7 @@ import { afterPaint } from "../../lib/export/after-paint";
 import { downloadBlob, exportFileName } from "../../lib/export/download";
 import type { ExportScale } from "../../lib/export/limits";
 import { exportPng } from "../../lib/export/png";
+import { exportSvg } from "../../lib/export/svg";
 import { useEditorStore, useEditorStoreApi } from "../../lib/store/editor-store-context";
 import { Modal } from "./Modal";
 import styles from "./Modal.module.css";
@@ -13,15 +14,18 @@ import styles from "./Modal.module.css";
 /** Scene units around the exported content. */
 export const EXPORT_PADDING = 16;
 const SCALES: readonly ExportScale[] = [1, 2, 3];
+const FORMATS = ["png", "svg"] as const;
+type Format = (typeof FORMATS)[number];
 
 /**
- * Plain PNG export (PRD EXP-1): scale, background and selection only. The full export
- * dialog (PNG and SVG, preview) replaces this in task 2.4.
+ * Plain image export (PRD EXP-1, EXP-4): PNG or SVG, background and selection only, and a
+ * scale for PNG (SVG is vector: always 1). The full export dialog replaces this in task 2.4.
  */
 export function ExportImageDialog({ onClose }: { onClose(): void }) {
   const store = useEditorStoreApi();
   const hasContent = useEditorStore(selectHasContent);
   const hasSelection = useEditorStore((s) => s.selectedIds.size > 0);
+  const [format, setFormat] = useState<Format>("png");
   const [scale, setScale] = useState<ExportScale>(2);
   const [background, setBackground] = useState(true);
   const [selectionOnly, setSelectionOnly] = useState(false);
@@ -38,20 +42,25 @@ export function ExportImageDialog({ onClose }: { onClose(): void }) {
     setMessage(null);
     try {
       await afterPaint(); // "Exporting..." shows before the work starts.
-      const result = await exportPng(store.getState(), {
-        scale,
+      const options = {
         background,
         padding: EXPORT_PADDING,
         selectionOnly: selectionOnly && hasSelection,
-      });
+      };
+      const scene = store.getState();
+      const result =
+        format === "png"
+          ? await exportPng(scene, { ...options, scale })
+          : { ...(await exportSvg(scene, { ...options, scale: 1 })), scale };
       if ("error" in result) {
         setMessage({ text: result.error, error: true });
         return;
       }
-      downloadBlob(result.blob, exportFileName(new Date(), "png"));
-      if (result.scale < scale) {
+      downloadBlob(result.blob, exportFileName(new Date(), format));
+      const used = result.scale;
+      if (used < scale) {
         setMessage({
-          text: `Exported at ${result.scale}× (${scale}× would be larger than the browser allows).`,
+          text: `Exported at ${used}× (${scale}× would be larger than the browser allows).`,
           error: false,
         });
         return;
@@ -77,9 +86,24 @@ export function ExportImageDialog({ onClose }: { onClose(): void }) {
     >
       <fieldset className={styles.field} disabled={exporting}>
         <legend>Format</legend>
-        <span>PNG</span>
+        <div className={styles.choices}>
+          {FORMATS.map((value) => (
+            <label key={value} className={styles.choice}>
+              <input
+                type="radio"
+                name="export-format"
+                checked={format === value}
+                onChange={() => {
+                  setFormat(value);
+                  setMessage(null);
+                }}
+              />
+              {value.toUpperCase()}
+            </label>
+          ))}
+        </div>
       </fieldset>
-      <fieldset className={styles.field} disabled={exporting}>
+      <fieldset className={styles.field} disabled={exporting} hidden={format === "svg"}>
         <legend>Scale</legend>
         <div className={styles.choices}>
           {SCALES.map((value) => (
@@ -130,7 +154,7 @@ export function ExportImageDialog({ onClose }: { onClose(): void }) {
           onClick={() => void run()}
           disabled={exporting || !hasContent}
         >
-          {exporting ? "Exporting..." : "Export PNG"}
+          {exporting ? "Exporting..." : `Export ${format.toUpperCase()}`}
         </button>
       </div>
     </Modal>

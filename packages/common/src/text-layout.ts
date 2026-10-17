@@ -21,6 +21,26 @@ export interface TextSize {
 
 export type MeasureText = (input: MeasureInput) => TextSize;
 
+/**
+ * The lines `text` is drawn as when word-wrapped at `maxWidth` (shape text). Same wrapping
+ * as MeasureText with maxWidth, so the line count matches its height.
+ */
+export type WrapText = (
+  text: string,
+  fontSize: number,
+  fontFamily: string,
+  maxWidth: number,
+) => string[];
+
+/**
+ * The font's ascent and descent above and below the alphabetic baseline (canvas
+ * fontBoundingBoxAscent / Descent of "M", as Konva.Text uses to place each line).
+ */
+export type FontMetrics = (
+  fontSize: number,
+  fontFamily: string,
+) => { ascent: number; descent: number };
+
 /** A local rectangle inside the element's unrotated box (origin at x, y). */
 export interface LocalRect {
   x: number;

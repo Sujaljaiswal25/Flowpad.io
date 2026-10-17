@@ -110,6 +110,10 @@
   border: none;
 }
 
+.field[hidden] {
+  display: none;
+}
+
 .field legend,
 .label {
   float: left;

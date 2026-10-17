@@ -1,0 +1,397 @@
+// PNG vs SVG parity check (task 2.3). Development tooling, not part of the app, pnpm test or
+// CI. Needs the dev server (pnpm dev) and an installed Chrome (playwright-core never
+// downloads browsers). Run from apps/web:
+//   npx tsx scripts/svg-parity.ts [url]        (default http://localhost:3000/draw)
+// It loads a fixture with every element type, exports it through the app as PNG (2x) and
+// SVG, rasterizes the SVG in the same browser at the PNG's size, and reports the share of
+// differing pixels plus the largest connected differing region. Images are saved to a
+// temp folder (printed at the end).
+import { createElement } from "@repo/common";
+import type { CanvasElement } from "@repo/common";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import type { Page } from "playwright-core";
+
+const APP_URL = process.argv[2] ?? "http://localhost:3000/draw";
+const SCALE = 2;
+/** A channel difference above this counts as a differing pixel (anti-aliasing is below). */
+const THRESHOLD = 40;
+
+const el = (input: Record<string, unknown>) => createElement(input as never) as CanvasElement;
+let z = 0;
+const next = () => ++z;
+
+/** Every element type and the tricky cases: rotation, wrapping, overflow, Unicode, negatives. */
+function fixture(): CanvasElement[] {
+  const rotated = el({
+    type: "rectangle",
+    id: "rotated",
+    x: 520,
+    y: 40,
+    width: 160,
+    height: 90,
+    angle: 0.6,
+    fillColor: "#d0bfff",
+    text: "Rotated text in a rotated shape",
+    zIndex: next(),
+  });
+  const wave = Array.from(
+    { length: 24 },
+    (_, i) => [i * 10, Math.sin(i / 2.5) * 25 + 25] as [number, number],
+  );
+  return [
+    el({
+      type: "rectangle",
+      id: "neg",
+      x: -260,
+      y: -180,
+      width: 140,
+      height: 70,
+      fillColor: "#ffec99",
+      text: "Negative coords",
+      zIndex: next(),
+    }),
+    el({
+      type: "rectangle",
+      id: "rounded",
+      x: 20,
+      y: 20,
+      width: 180,
+      height: 90,
+      roundness: 18,
+      fillColor: "#ffc9c9",
+      strokeWidth: 3,
+      text: "Rounded box with text that wraps onto lines",
+      zIndex: next(),
+    }),
+    el({
+      type: "ellipse",
+      id: "ellipse",
+      x: 240,
+      y: 20,
+      width: 200,
+      height: 110,
+      angle: -0.35,
+      fillColor: "#a5d8ff",
+      text: "Rotated ellipse",
+      textAlign: "left",
+      zIndex: next(),
+    }),
+    el({
+      type: "diamond",
+      id: "diamond",
+      x: 20,
+      y: 160,
+      width: 180,
+      height: 120,
+      strokeStyle: "dashed",
+      fillColor: "#b2f2bb",
+      opacity: 50,
+      text: "Dashed, 50%",
+      zIndex: next(),
+    }),
+    el({
+      type: "rectangle",
+      id: "overflow",
+      x: 240,
+      y: 190,
+      width: 90,
+      height: 30,
+      text: "Text much taller than its small shape overflows above and below",
+      fontSize: 14,
+      zIndex: next(),
+    }),
+    rotated,
+    el({
+      type: "line",
+      id: "line",
+      x: 380,
+      y: 170,
+      width: 120,
+      height: 80,
+      strokeStyle: "dotted",
+      strokeWidth: 3,
+      points: [
+        [0, 0],
+        [60, 80],
+        [120, 10],
+      ],
+      zIndex: next(),
+    }),
+    el({
+      type: "arrow",
+      id: "arrow",
+      x: 380,
+      y: 300,
+      width: 220,
+      height: 0,
+      points: [
+        [0, 0],
+        [220, -150],
+      ],
+      startArrowhead: "triangle",
+      endArrowhead: "arrow",
+      endBinding: { elementId: "rotated", anchor: [0, 0.5] },
+      text: "bound label",
+      zIndex: next(),
+    }),
+    el({
+      type: "arrow",
+      id: "thick",
+      x: 40,
+      y: 330,
+      width: 200,
+      height: 40,
+      strokeWidth: 4,
+      points: [
+        [0, 0],
+        [100, 40],
+        [200, 0],
+      ],
+      endArrowhead: "triangle",
+      strokeStyle: "dashed",
+      zIndex: next(),
+    }),
+    el({
+      type: "freedraw",
+      id: "free",
+      x: 40,
+      y: 400,
+      width: 230,
+      height: 50,
+      strokeWidth: 3,
+      points: wave,
+      zIndex: next(),
+    }),
+    el({
+      type: "text",
+      id: "left",
+      x: 320,
+      y: 380,
+      width: 0,
+      height: 75,
+      text: "Left aligned\nsecond line\n3",
+      zIndex: next(),
+    }),
+    el({
+      type: "text",
+      id: "center",
+      x: 480,
+      y: 380,
+      width: 180,
+      height: 50,
+      text: "Centered\nmulti-line text",
+      textAlign: "center",
+      fontFamily: "Georgia, 'Times New Roman', serif",
+      zIndex: next(),
+    }),
+    el({
+      type: "text",
+      id: "right",
+      x: 480,
+      y: 450,
+      width: 180,
+      height: 50,
+      text: "Right aligned\nmono",
+      textAlign: "right",
+      fontFamily: "ui-monospace, 'Cascadia Code', Menlo, monospace",
+      zIndex: next(),
+    }),
+    el({
+      type: "text",
+      id: "unicode",
+      x: 40,
+      y: 480,
+      width: 0,
+      height: 30,
+      text: "Grüße · 漢字 · Ωμέγα · 😀 ✓ ★",
+      fontSize: 22,
+      strokeColor: "#1971c2",
+      zIndex: next(),
+    }),
+  ];
+}
+
+async function exportFile(page: Page, format: "PNG" | "SVG"): Promise<Buffer> {
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await page.getByRole("menuitem", { name: /Export image/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(format, { exact: true }).check();
+  if (format === "PNG") await dialog.getByLabel(`${SCALE}×`, { exact: true }).check();
+  await dialog.getByLabel("Background").setChecked(true);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("button", { name: `Export ${format}` }).click(),
+  ]);
+  const path = await download.path();
+  await dialog.waitFor({ state: "detached" });
+  return readFileSync(path);
+}
+
+interface Comparison {
+  width: number;
+  height: number;
+  differing: number;
+  largestRegion: number;
+  svgRaster: string;
+  diff: string;
+}
+
+/** Runs in the page: rasterize the SVG at the PNG's size, diff, find connected regions. */
+async function compare(
+  page: Page,
+  png: Buffer,
+  svg: string,
+  threshold: number,
+): Promise<Comparison> {
+  return page.evaluate(
+    async ({ pngB64, svgText, threshold }) => {
+      const load = (src: string) =>
+        new Promise<HTMLImageElement>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error("image failed to load"));
+          img.src = src;
+        });
+      const pngImg = await load(`data:image/png;base64,${pngB64}`);
+      const svgUrl = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
+      const svgImg = await load(svgUrl);
+      const { width, height } = pngImg;
+      const pixels = (img: HTMLImageElement) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+        ctx.drawImage(img, 0, 0, width, height);
+        return { canvas, data: ctx.getImageData(0, 0, width, height).data };
+      };
+      const a = pixels(pngImg);
+      const b = pixels(svgImg);
+      URL.revokeObjectURL(svgUrl);
+      const mask = new Uint8Array(width * height);
+      let differing = 0;
+      for (let i = 0; i < mask.length; i++) {
+        const o = i * 4;
+        let max = 0;
+        for (let c = 0; c < 4; c++)
+          max = Math.max(max, Math.abs((a.data[o + c] ?? 0) - (b.data[o + c] ?? 0)));
+        if (max > threshold) {
+          mask[i] = 1;
+          differing++;
+        }
+      }
+      // Largest 8-connected region of differing pixels.
+      const seen = new Uint8Array(mask.length);
+      let largestRegion = 0;
+      const stack: number[] = [];
+      for (let start = 0; start < mask.length; start++) {
+        if (!mask[start] || seen[start]) continue;
+        let size = 0;
+        stack.push(start);
+        seen[start] = 1;
+        while (stack.length) {
+          const i = stack.pop() as number;
+          size++;
+          const x = i % width;
+          const y = (i - x) / width;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+              const j = ny * width + nx;
+              if (mask[j] && !seen[j]) {
+                seen[j] = 1;
+                stack.push(j);
+              }
+            }
+        }
+        largestRegion = Math.max(largestRegion, size);
+      }
+      // Diff image: the PNG faded, differing pixels in red.
+      const out = document.createElement("canvas");
+      out.width = width;
+      out.height = height;
+      const ctx = out.getContext("2d") as CanvasRenderingContext2D;
+      ctx.globalAlpha = 0.25;
+      ctx.drawImage(pngImg, 0, 0);
+      ctx.globalAlpha = 1;
+      const diff = ctx.getImageData(0, 0, width, height);
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i]) continue;
+        diff.data.set([230, 0, 0, 255], i * 4);
+      }
+      ctx.putImageData(diff, 0, 0);
+      return {
+        width,
+        height,
+        differing,
+        largestRegion,
+        svgRaster: b.canvas.toDataURL("image/png"),
+        diff: out.toDataURL("image/png"),
+      };
+    },
+    { pngB64: png.toString("base64"), svgText: svg, threshold },
+  );
+}
+
+async function main() {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const context = await browser.newContext({
+    acceptDownloads: true,
+    viewport: { width: 1280, height: 800 },
+  });
+  // tsx (esbuild) wraps named functions in a __name() helper that the page does not have.
+  await context.addInitScript({ content: "window.__name = (fn) => fn;" });
+  const page = await context.newPage();
+  try {
+    await run(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function run(page: Page) {
+  await page.goto(APP_URL);
+  await page.waitForSelector("canvas");
+  await page.getByRole("button", { name: "Main menu" }).waitFor();
+
+  const outDir = join(tmpdir(), `excalclone-parity-${Date.now()}`);
+  mkdirSync(outDir, { recursive: true });
+  const scene = join(outDir, "fixture.json");
+  writeFileSync(scene, JSON.stringify({ type: "excalclone", version: 1, elements: fixture() }));
+  await page.getByRole("button", { name: "Main menu" }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("menuitem", { name: /Open file/ }).click(),
+  ]);
+  await chooser.setFiles(scene);
+  await page.getByRole("button", { name: /Replace canvas/ }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+
+  const png = await exportFile(page, "PNG");
+  const svg = (await exportFile(page, "SVG")).toString("utf8");
+  const result = await compare(page, png, svg, THRESHOLD);
+
+  const dataUrl = (url: string) => Buffer.from(url.split(",")[1] ?? "", "base64");
+  writeFileSync(join(outDir, "export.png"), png);
+  writeFileSync(join(outDir, "export.svg"), svg);
+  writeFileSync(join(outDir, "svg-raster.png"), dataUrl(result.svgRaster));
+  writeFileSync(join(outDir, "diff.png"), dataUrl(result.diff));
+
+  const total = result.width * result.height;
+  const percent = (100 * result.differing) / total;
+  console.log(`size            ${result.width} x ${result.height} px (PNG ${SCALE}x)`);
+  console.log(
+    `differing       ${result.differing} px = ${percent.toFixed(3)}% (channel delta > ${THRESHOLD})`,
+  );
+  console.log(`largest region  ${result.largestRegion} px (8-connected)`);
+  console.log(`images          ${outDir}`);
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
