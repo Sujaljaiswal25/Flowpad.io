@@ -269,17 +269,22 @@ model UsageCounter {
 
 ```
 src/
-  index.ts            app setup, CORS, cookie parser, error handler
-  routes/             auth.ts, canvases.ts, members.ts, shareLinks.ts, ai.ts, users.ts
-  middleware/         requireAuth, requireRole(minRole), validate(zodSchema), rateLimit
+  index.ts            reads config, builds the logger, listens; closes the server on SIGTERM/SIGINT
+  app.ts              createApp({ webOrigin, logger, authRateLimiter? }): no env, no listen (tests use it)
+  routes/             health.ts, auth.ts, canvases.ts, members.ts, shareLinks.ts, ai.ts, users.ts
+  middleware/         errorHandler, notFound, originCheck, validate(schema, source), rateLimit,
+                      requireAuth, requireRole(minRole)
   services/           canvasService, aiService, layoutService, wsNotifier
-  lib/                jwt, password, gemini
+  lib/                appError, logger, jwt, password, gemini
 ```
 
+- Middleware order: pino-http, helmet, CORS (only `WEB_ORIGIN`, normalized once with `new URL(...).origin`, with credentials), origin check, auth rate limit, `express.json` (1 MB), cookie-parser, routes, not found, error handler. Express 5 forwards rejected async handlers to the error handler, so no async wrapper.
 - `requireAuth` reads the JWT cookie and sets `req.user`.
 - `requireRole(min)` loads the user's `CanvasMember` row and compares roles (OWNER > EDITOR > VIEWER). A non-member gets `404`, not `403`, so canvas ids cannot be probed.
-- `validate` parses the body or params with the shared zod schema and returns `400 VALIDATION_ERROR`.
-- IP rate limit on `/auth/*` (10 requests per minute). Body size limit 1 MB.
+- `validate(schema, 'body' | 'params' | 'query')` parses with the shared zod schema and returns `400 VALIDATION_ERROR` with `details: { issues: [{ path, message }] }` (never the submitted values). Express 5 `req.query` is read-only, so parsed query values go to `res.locals.query`. JSON is enforced implicitly: a non-JSON body is not parsed and fails the schema.
+- Error handler: `AppError(code, status, message, details?)` is sent as 5.4. Body-parser errors become `PAYLOAD_TOO_LARGE` (over 1 MB) or `VALIDATION_ERROR`. Anything else (including non-Error throws) is logged and sent as `INTERNAL` with a generic message, never the message or stack. If headers were already sent, the error goes to Express.
+- IP rate limit on `/auth/*` (10 requests per minute, any path under `/auth`, sends `Retry-After`). The store is in memory: it resets on restart and is not shared between instances. `trust proxy` is off, so the key is the socket address. TODO(hosting): set `trust proxy` to the proxy hop count when hosting is decided.
+- Logging: pino and pino-http. Request bodies are never logged. Redacted paths: `req.headers.cookie`, `req.headers.authorization`, `res.headers["set-cookie"]`, `password`, `token`, `*.password`, `*.token`.
 
 ### 5.2 Authentication
 
@@ -329,9 +334,13 @@ All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`
 | `NOT_FOUND`           | 404    | Missing resource, or the user is not a member                           |
 | `EMAIL_TAKEN`         | 409    | Sign-up with an existing email                                          |
 | `INVALID_LINK`        | 410    | Share link revoked or expired                                           |
+| `PAYLOAD_TOO_LARGE`   | 413    | Request body over 1 MB                                                  |
 | `DAILY_LIMIT_REACHED` | 429    | 15 AI prompts used today. Message: "You have reached your daily limit." |
 | `RATE_LIMITED`        | 429    | IP rate limit hit                                                       |
+| `INTERNAL`            | 500    | Unexpected error. Generic message; the details are only logged          |
 | `AI_FAILED`           | 502    | Gemini failed or returned invalid output twice                          |
+
+The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.ts`).
 
 ### 5.5 AI generation flow
 
@@ -714,13 +723,16 @@ All export runs on the client, so no export endpoints exist.
 | Area               | Rule                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |
 | CORS               | HTTP server allows only `WEB_ORIGIN`, with credentials                                                          |
-| CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests              |
+| CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests (see below)  |
 | Cross-site hosting | If web and API end up on different sites, cookie needs `SameSite=None; Secure`. Revisit when hosting is decided |
 | Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection             |
 | Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas        |
 | Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                |
 | Logging            | `pino`. Never log passwords, tokens or prompt text                                                              |
 | Secrets            | Only in environment variables, never in the repo                                                                |
+
+- Origin check: on every request except GET, HEAD and OPTIONS, an `Origin` header that is present must equal `WEB_ORIGIN` (`Origin: null` included), otherwise `403 FORBIDDEN`. A missing `Origin` is allowed for non-browser tools: browsers send `Origin` on cross-origin non-GET requests, and the `SameSite=Lax` cookie is not sent on cross-site POSTs anyway.
+- `trust proxy` is off. TODO(hosting): set it to the proxy hop count when hosting is decided, or every client behind the proxy shares one rate limit key.
 
 ## 11. Environment Variables
 

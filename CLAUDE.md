@@ -87,7 +87,10 @@ apps/
     scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx)
-  http-server/src/        index.ts, app.ts (Express), config.ts (env)
+  http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
+                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS);
+                          middleware/ (error-handler, not-found, validate, origin-check,
+                          rate-limit); routes/ (health.ts); test/test-app.ts (buildTestApp)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
@@ -110,7 +113,8 @@ packages/
                           getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
                           findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
                           viewport.ts (screenToScene,
-                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts
+                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts,
+                          api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -225,11 +229,13 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Current phase
 
-Phase 2: Export and import (see `docs/PLAN.md` and `docs/phase-2-prompts.md`). Update this section as tasks finish.
+Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate). Phase 0 done. 2.1 JSON export and import. 2.2 PNG export. 2.3 SVG export. 2.4 export dialog. 2.5 Copy as PNG.
-- Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert).
-- Now: optional 2.6.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
+- Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
+- Done in phase 3: 3.1 HTTP base.
+- Now: 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).
 
 Patterns every change must follow:
 
@@ -246,3 +252,12 @@ Export rules (phase 2):
 8. SVG output is untrusted-input safe: XML-escape all text and attributes, sanitize colors and font families.
 9. Imported files (JSON, and later PNG or SVG) are untrusted: size limit, validate with `parseScene`, drop invalid elements, give imported elements new ids via `pasteElements`, and apply Replace or Add as ONE commit with ONE history entry.
 10. Export and import run in the browser only. No server endpoints, and they work for guests.
+
+Auth and persistence rules (phase 3):
+
+11. The session is one JWT in an httpOnly cookie named `token`. Never put tokens in localStorage. The WS ticket is a separate 60 second JWT (`typ: 'ws'`, one-time `jti`).
+12. All request, response and WS message schemas live in `packages/common` and both sides import them.
+13. HTTP errors always use `AppError` and the LLD 5.4 shape. Every canvas route uses `requireAuth` and `requireRole`. A non-member gets 404.
+14. Signed-in canvases are saved ONLY by the WS server rooms (debounced flush). The HTTP server never writes elements.
+15. `WsAdapter` is the only code that talks to the WebSocket. The editor uses `commit()` and `SyncAdapter`. Remote updates go through `applyRemoteElements`.
+16. Deletes are hard deletes (Prisma cascade). Never log passwords, tokens or prompt text.

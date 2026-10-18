@@ -1,3 +1,4 @@
+export * from "./api-schemas.js";
 export * from "./binding.js";
 export * from "./bounds.js";
 export * from "./diagram-spec.js";
