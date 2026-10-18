@@ -101,8 +101,10 @@ function applySide(
   const result: CanvasElement[] = [];
   for (const id of ids) {
     const now = current.get(id);
-    // TODO(phase 4): skip elements a collaborator deleted (now.isDeleted while this entry
-    // did not delete them), so undo does not bring back someone else's deletion.
+    // Deleted since this entry left it alive: a collaborator deleted it (local deletes are
+    // their own, later entries). Undo and redo never bring back someone else's deletion.
+    const left = other.get(id);
+    if (now?.isDeleted && left && !left.isDeleted) continue;
     let state = target.get(id);
     if (!state) {
       // Missing on this side: the element did not exist there, so it becomes a tombstone.

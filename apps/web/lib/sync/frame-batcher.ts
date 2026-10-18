@@ -2,8 +2,8 @@ import { shouldAccept } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 
 // Remote and batch updates are applied at most once per animation frame (LLD 8.8), so a burst
-// of messages costs one store update and one redraw.
-// TODO(phase 4): the WsAdapter pushes incoming elements_update batches here.
+// of messages costs one store update and one redraw. The WsAdapter pushes incoming
+// elements_update batches here.
 
 export interface FrameScheduler {
   schedule(callback: () => void): number;

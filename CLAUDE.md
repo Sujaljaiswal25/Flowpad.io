@@ -37,15 +37,19 @@ apps/
   web/                    Next.js App Router
     app/                  routes: / (landing) and /draw (guest, no session); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
-                          (app)/dashboard, (app)/canvas/[id] (placeholder until 3.6)
+                          (app)/dashboard, (app)/canvas/[id] (CanvasEditorPage)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only
     components/auth/      SessionProvider (useSession, rejectSession for any 401), SessionGate,
                           SigninForm, SignupForm,
                           TextField, use-auth-form.ts (validation, double-submit guard, focus)
     components/dashboard/ Dashboard, CanvasCard (title Link, options: rename/delete),
                           DeleteCanvasDialog (shared Modal), use-canvases.ts (list, refetch,
-                          optimistic rename, delete), use-now.ts, CanvasPagePlaceholder
-    components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
+                          optimistic rename, delete), use-now.ts
+    components/canvas/    CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
+                          (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
+                          CanvasHeader (back, title, status label) ; CanvasProblem (panels)
+    components/editor/    EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
+                          (client only; mounts the editable UI only after the first load) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
                           use-eraser-tool, use-select-tool,
@@ -96,8 +100,10 @@ apps/
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
-    lib/sync/             sync-adapter.ts (interface), local-adapter.ts (guest localStorage),
-                          frame-batcher.ts (remote/batch updates once per animation frame)
+    lib/sync/             sync-adapter.ts (interface, SyncSink), local-adapter.ts (guest
+                          localStorage), ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
+                          sync-sink.ts (createSyncSink), status-label.ts (labels, delayed
+                          "Saving…"), frame-batcher.ts (remote/batch updates once per frame)
     scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx)
@@ -264,8 +270,9 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server.
-- Now: 3.6 WsAdapter and editor page (use `saved.ack` and re-sync after dropped messages), 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page.
+- Now: 3.7 thumbnails (P1).
+- Sync rules (3.6, LLD 6.4, 6.7, 7.2): the editor store uses `waitForLoad` (no commits and no editable UI before the first scene); "saved" only when `lastAck === sent - dropped` on the current connection; refused changes re-sync with the server copy winning; viewers never send (read-only UI is phase 4).
 - Left for phase 4 in the WS server: presence broadcasts (cursor_update, user_joined, user_left, full `users`), the internal listener on WS_INTERNAL_PORT (LLD 6.8), role_changed.
 - Not in 3.4: the redacting canvas serializer. It moves to the share-link task in phase 4.
 - Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).

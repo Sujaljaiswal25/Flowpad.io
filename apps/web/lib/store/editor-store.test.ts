@@ -1866,6 +1866,87 @@ describe("applyRemoteElements", () => {
   });
 });
 
+describe("applyRemoteElements never acts like a local edit", () => {
+  it("never calls commit, and does not recompute or send bound arrows", () => {
+    const shape = createElement({
+      type: "rectangle",
+      id: "s",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    const arrow = createElement({
+      type: "arrow",
+      id: "arr",
+      x: 100,
+      y: 50,
+      width: 100,
+      height: 0,
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      startBinding: { elementId: "s", anchor: [1, 0.5] },
+    });
+    const { store, adapter } = setup([shape, arrow]);
+    const commit = vi.fn(store.getState().commit);
+    store.setState({ commit });
+    store.getState().applyRemoteElements([{ ...shape, x: 500, version: shape.version + 1 }]);
+    expect(commit).not.toHaveBeenCalled();
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+    expect(store.getState().elements.get("arr")).toBe(arrow);
+    expect(store.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+describe("waitForLoad", () => {
+  it("ignores every commit until the first hydrate, so an empty scene is never sent", () => {
+    const { adapter } = fakeAdapter();
+    const store = createEditorStore(adapter, { measureText: fakeMeasure, waitForLoad: true });
+    expect(store.getState().loaded).toBe(false);
+    store.getState().commit([createElement({ type: "rectangle", id: "early" })], { history: true });
+    expect(store.getState().elements.size).toBe(0);
+    expect(store.getState().history.undoStack).toHaveLength(0);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+
+    store.getState().hydrate([createElement({ type: "rectangle", id: "server" })]);
+    expect(store.getState().loaded).toBe(true);
+    store.getState().commit([createElement({ type: "rectangle", id: "late" })]);
+    expect([...store.getState().elements.keys()]).toEqual(["server", "late"]);
+    expect(adapter.sendElements).toHaveBeenCalledTimes(1);
+  });
+
+  it("is off by default (unit tests and tools commit without hydrating)", () => {
+    const { adapter } = fakeAdapter();
+    const store = createEditorStore(adapter, { measureText: fakeMeasure });
+    store.getState().commit([createElement({ type: "rectangle", id: "a" })]);
+    expect(adapter.sendElements).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("setRole and replaceElements", () => {
+  it("stores the role from the server (null for guests)", () => {
+    const { store } = setup();
+    expect(store.getState().role).toBeNull();
+    store.getState().setRole("VIEWER");
+    expect(store.getState().role).toBe("VIEWER");
+  });
+
+  it("replaceElements takes the server copy as is: no bump, no send, no history", () => {
+    const a = createElement({ type: "rectangle", id: "a", version: 7 });
+    const b = createElement({ type: "rectangle", id: "b" });
+    const { store, adapter } = setup([a, b]);
+    store.getState().setSelectedIds(new Set(["a", "b"]));
+    const server = createElement({ type: "rectangle", id: "a", version: 3 });
+    store.getState().replaceElements([server]);
+    expect([...store.getState().elements.values()]).toEqual([server]);
+    expect([...store.getState().selectedIds]).toEqual(["a"]);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+    expect(store.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
 describe("importScene (JSON import)", () => {
   const box = (id: string, x: number, z: number, extra = {}) =>
     createElement({ type: "rectangle", id, x, y: 0, width: 100, height: 100, zIndex: z, ...extra });

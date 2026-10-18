@@ -1,11 +1,23 @@
-import type { CanvasElement } from "@repo/common";
+import type { CanvasElement, Role } from "@repo/common";
 
 // Hides where committed changes go (LLD 7.2): LocalAdapter for guests, WsAdapter for
 // signed-in users. The editor only talks to this interface, never to the WebSocket.
 
 export type SyncStatus = "connecting" | "saving" | "saved" | "offline";
 
+/** What an adapter may do to the editor store (remote changes only, never commit). */
+export interface SyncSink {
+  /** Remote elements: shouldAccept, activeIds skipped, no bump, no history, not sent. */
+  applyRemoteElements(elements: readonly CanvasElement[]): void;
+  getElements(): ReadonlyMap<string, CanvasElement>;
+  /** The server copy wins: replaces the scene as given. */
+  replaceElements(elements: readonly CanvasElement[]): void;
+  setRole(role: Role | null): void;
+}
+
 export interface SyncAdapter {
+  /** Called once with the store, before load(). Adapters that only save may ignore it. */
+  attach?(sink: SyncSink): void;
   /** The initial scene. */
   load(): Promise<CanvasElement[]>;
   /** Committed elements (already bumped), including tombstones. */

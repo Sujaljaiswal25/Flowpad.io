@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useStore } from "zustand";
 import { createEditorStore } from "../../lib/store/editor-store";
 import { IS_DEV } from "../../lib/env-mode";
 import { EditorStoreProvider } from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
+import type { SyncAdapter } from "../../lib/sync/sync-adapter";
+import { createSyncSink } from "../../lib/sync/sync-sink";
 import { Canvas } from "./Canvas";
 import { DevTools } from "./DevTools";
 import { MainMenu } from "./MainMenu";
@@ -14,20 +18,29 @@ import styles from "./Editor.module.css";
 import { useContainerSize } from "./use-container-size";
 import { ZoomControls } from "./ZoomControls";
 
-// Client-only (loaded with ssr: false). Guest mode for now: the scene comes from and is
-// autosaved to localStorage.
-export function Editor() {
+export interface EditorProps {
+  /** Where changes go. Defaults to a LocalAdapter (guest canvas in localStorage). */
+  adapter?: SyncAdapter;
+  /** Extra overlay UI (the signed-in canvas header). */
+  header?: ReactNode;
+}
+
+// Client-only (loaded with ssr: false). Nothing editable is mounted until the adapter's
+// first scene is in the store (waitForLoad), so an empty scene can never be drawn on and
+// sent over the real one.
+export function Editor({ adapter: adapterProp, header }: EditorProps) {
   const [{ adapter, store }] = useState(() => {
-    const adapter = new LocalAdapter();
-    return { adapter, store: createEditorStore(adapter) };
+    const adapter: SyncAdapter = adapterProp ?? new LocalAdapter();
+    const store = createEditorStore(adapter, { waitForLoad: true });
+    adapter.attach?.(createSyncSink(store));
+    return { adapter, store };
   });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const size = useContainerSize(containerRef);
+  const loaded = useStore(store, (state) => state.loaded);
 
   useEffect(() => {
     let cancelled = false;
     void adapter.load().then((elements) => {
-      if (!cancelled) store.getState().hydrate(elements);
+      if (!cancelled && !store.getState().loaded) store.getState().hydrate(elements);
     });
     return () => {
       cancelled = true;
@@ -40,13 +53,31 @@ export function Editor() {
   return (
     <EditorStoreProvider store={store}>
       <div className={styles.root}>
-        <Canvas containerRef={containerRef} size={size} />
-        <MainMenu size={size} />
-        <Toolbar />
-        <StylePanel />
-        <ZoomControls size={size} />
-        {IS_DEV && <DevTools />}
+        {loaded ? (
+          <EditorBody />
+        ) : (
+          <p className={styles.loading} role="status">
+            Loading canvas…
+          </p>
+        )}
+        {header}
       </div>
     </EditorStoreProvider>
+  );
+}
+
+/** The editable UI, mounted once the scene is loaded (the container is measured from then). */
+function EditorBody() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const size = useContainerSize(containerRef);
+  return (
+    <>
+      <Canvas containerRef={containerRef} size={size} />
+      <MainMenu size={size} />
+      <Toolbar />
+      <StylePanel />
+      <ZoomControls size={size} />
+      {IS_DEV && <DevTools />}
+    </>
   );
 }

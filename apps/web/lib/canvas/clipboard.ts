@@ -11,9 +11,8 @@ const CLIPBOARD_VERSION = 1;
 /** Larger clipboard text is ignored without parsing it. */
 export const MAX_CLIPBOARD_BYTES = 5 * 1024 * 1024;
 /**
- * At most this many elements per paste.
- * TODO(phase 3): WsAdapter must split a big paste into messages of at most 200 elements
- * (LLD 6.7), since a paste is one commit.
+ * At most this many elements per paste. A paste is one commit; the WsAdapter splits it into
+ * messages of at most 200 elements (chunkElements).
  */
 export const MAX_PASTE_ELEMENTS = 1000;
 /** Each paste of the same content lands this much further away (screen pixels). */

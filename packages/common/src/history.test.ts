@@ -284,3 +284,42 @@ describe("mergeEntries and pruneNoOps (history groups)", () => {
     expect(pruneNoOps({ before: [], after: [{ ...created, isDeleted: true }] })).toBeNull();
   });
 });
+
+describe("undo and redo after a collaborator's delete", () => {
+  /** Someone else deletes the element: a newer tombstone arrives (e.g. a reconnect merge). */
+  const remoteDelete = (el: CanvasElement) => ({ ...bumpElement(el), isDeleted: true });
+
+  it("undo of my change does not bring back an element someone else deleted", () => {
+    const before = rect();
+    const after = bumpElement({ ...before, x: 50 });
+    const history = pushEntry(emptyHistory(), { before: [before], after: [after] });
+    const deleted = remoteDelete(after);
+    const result = undo(history, mapOf(deleted));
+    expect(result).not.toBeNull();
+    expect(result?.elements).toEqual([]);
+  });
+
+  it("redo does not bring it back either", () => {
+    const before = rect();
+    const after = bumpElement({ ...before, x: 50 });
+    const history = pushEntry(emptyHistory(), { before: [before], after: [after] });
+    const undone = undo(history, mapOf(after))!;
+    const restored = undone.elements[0]!;
+    const result = redo(undone.history, mapOf(remoteDelete(restored)));
+    expect(result?.elements).toEqual([]);
+  });
+
+  it("still undoes my own deletion, and my own creation", () => {
+    const live = rect();
+    const tomb = bumpElement({ ...live, isDeleted: true });
+    const deletion = pushEntry(emptyHistory(), { before: [live], after: [tomb] });
+    expect(undo(deletion, mapOf(tomb))?.elements[0]?.isDeleted).toBe(false);
+
+    const created = rect({ id: "new" });
+    const creation = pushEntry(emptyHistory(), { before: [], after: [created] });
+    const undone = undo(creation, mapOf(created))!;
+    expect(undone.elements[0]?.isDeleted).toBe(true);
+    const redone = redo(undone.history, mapOf(undone.elements[0]!));
+    expect(redone?.elements[0]?.isDeleted).toBe(false);
+  });
+});

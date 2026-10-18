@@ -1,0 +1,531 @@
+import {
+  canvasElementSchema,
+  serverMessageSchema,
+  shouldAccept,
+  WS_CLOSE,
+  WS_MAX_ELEMENTS_PER_MESSAGE,
+  type CanvasElement,
+  type ClientMessage,
+  type Role,
+  type ServerMessage,
+  type WsErrorCode,
+} from "@repo/common";
+import { ApiError } from "../api";
+import { createFrameBatcher, type FrameBatcher, type FrameScheduler } from "./frame-batcher";
+import type { SyncAdapter, SyncSink, SyncStatus } from "./sync-adapter";
+
+// Signed-in canvases (LLD 6, 7.2). The ONLY code that talks to the WebSocket. The live room
+// on the WS server is the source of truth: load() resolves with the first room_state.
+
+/** Pending local changes are sent at most this often. */
+export const SEND_INTERVAL_MS = 50;
+/** Well under the server's 512 KB maxPayload. */
+export const MAX_MESSAGE_BYTES = 450 * 1024;
+/** While offline; anything beyond is still resent by the reconnect merge. */
+export const MAX_OFFLINE_PENDING = 5000;
+export const RECONNECT_BASE_MS = 1000;
+export const RECONNECT_MAX_MS = 15_000;
+const RECONNECT_JITTER = 0.2;
+/** POST /auth/ws-ticket answered 429 (auth rate limit): wait longer, not a session problem. */
+export const TICKET_RATE_LIMIT_DELAY_MS = 30_000;
+const VIEWER_NOTICE_INTERVAL_MS = 3000;
+
+/** `{"type":"elements_update","payload":{"elements":[` ... `]}}` plus slack. */
+const ENVELOPE_BYTES = 64;
+
+export type WsFatal = "unauthenticated" | "forbidden" | "not_found";
+
+/** The part of the browser WebSocket the adapter uses (tests pass a fake). */
+export interface SocketLike {
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: { code: number; reason: string }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+}
+
+const OPEN = 1;
+
+// The browser WebSocket has the same members; its handler types are just narrower.
+const browserSocket = (url: string) => new WebSocket(url) as unknown as SocketLike;
+
+// Per page load (module state resets on a full reload): one immediate retry after a 4401.
+let retried4401 = false;
+
+/** Tests only: a fresh "page load". */
+export function resetWsPageState(): void {
+  retried4401 = false;
+}
+
+/** Delay before reconnect attempt `attempt` (0-based): 1, 2, 4, 8, 15, 15 ... s, +-20%. */
+export function reconnectDelay(attempt: number, random: () => number): number {
+  const base = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
+  const factor = 1 - RECONNECT_JITTER + 2 * RECONNECT_JITTER * random();
+  return Math.min(RECONNECT_MAX_MS, Math.round(base * factor));
+}
+
+const encoder = new TextEncoder();
+
+/** Messages of at most `maxCount` elements and about `maxBytes`; a huge element goes alone. */
+export function chunkElements(
+  elements: readonly CanvasElement[],
+  maxCount: number = WS_MAX_ELEMENTS_PER_MESSAGE,
+  maxBytes: number = MAX_MESSAGE_BYTES,
+): CanvasElement[][] {
+  const chunks: CanvasElement[][] = [];
+  let current: CanvasElement[] = [];
+  let bytes = ENVELOPE_BYTES;
+  for (const element of elements) {
+    const size = encoder.encode(JSON.stringify(element)).length + 1;
+    if (current.length > 0 && (current.length >= maxCount || bytes + size > maxBytes)) {
+      chunks.push(current);
+      current = [];
+      bytes = ENVELOPE_BYTES;
+    }
+    current.push(element);
+    bytes += size;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+type LifecycleDocument = EventTarget & { readonly visibilityState: DocumentVisibilityState };
+
+export interface WsAdapterOptions {
+  canvasId: string;
+  /** NEXT_PUBLIC_WS_URL (ends in /ws). */
+  wsUrl: string;
+  /** POST /auth/ws-ticket; a fresh ticket for every attempt. Throws ApiError. */
+  getTicket(): Promise<string>;
+  createSocket?(url: string): SocketLike;
+  random?(): number;
+  frameScheduler?: FrameScheduler;
+  window?: EventTarget;
+  document?: LifecycleDocument;
+}
+
+/** What the next room_state does: merge (resend local newer) or take the server copy. */
+type JoinMode = "merge" | "serverWins";
+
+const REFUSED_NOTICES: Partial<Record<WsErrorCode, string>> = {
+  CANVAS_FULL: "This canvas is full (5,000 elements). Your last change was not saved.",
+  FORBIDDEN: "You can only view this canvas. Your change was not saved.",
+  VALIDATION_ERROR: "A change could not be saved and was undone.",
+};
+
+export class WsAdapter implements SyncAdapter {
+  private readonly options: WsAdapterOptions;
+  private readonly random: () => number;
+  private readonly batcher: FrameBatcher;
+  private sink: SyncSink | null = null;
+
+  private readonly statusListeners = new Set<(status: SyncStatus) => void>();
+  private readonly noticeListeners = new Set<(text: string) => void>();
+  private readonly fatalListeners = new Set<(reason: WsFatal) => void>();
+  private currentStatus: SyncStatus = "connecting";
+
+  private started = false;
+  /** Bumped on every connect and dispose; callbacks from older sockets are ignored. */
+  private connectionId = 0;
+  private socket: SocketLike | null = null;
+  private joined = false;
+  private everJoined = false;
+  private hadFailure = false;
+  private fatal: WsFatal | null = null;
+  private attempt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private flushTimer: ReturnType<typeof setTimeout> | undefined;
+  private nextJoin: JoinMode = "merge";
+  private role: Role | null = null;
+  /** The server's scene as this client knows it (room_state plus broadcasts). */
+  private serverScene = new Map<string, CanvasElement>();
+
+  /** Local changes not sent yet, latest copy per id. */
+  private readonly pending = new Map<string, CanvasElement>();
+  /** Per connection (reset on every join): the ack rule, LLD 6.4. */
+  private sent = 0;
+  private dropped = 0;
+  private lastAck = 0;
+  private unsaved = false;
+  private cappedNotice = false;
+  private lastViewerNotice = Number.NEGATIVE_INFINITY;
+
+  private readonly firstState: Promise<CanvasElement[]>;
+  private resolveFirstState: ((elements: CanvasElement[]) => void) | null = null;
+
+  constructor(options: WsAdapterOptions) {
+    this.options = options;
+    this.random = options.random ?? Math.random;
+    this.batcher = createFrameBatcher(
+      (elements) => this.sink?.applyRemoteElements(elements),
+      options.frameScheduler,
+    );
+    this.firstState = new Promise((resolve) => (this.resolveFirstState = resolve));
+  }
+
+  get status(): SyncStatus {
+    return this.currentStatus;
+  }
+
+  // Looked up when used, not in the constructor, so creating the adapter is safe anywhere.
+  private get window(): EventTarget {
+    return this.options.window ?? window;
+  }
+
+  private get document(): LifecycleDocument {
+    return this.options.document ?? document;
+  }
+
+  attach(sink: SyncSink): void {
+    this.sink = sink;
+  }
+
+  /** Connects (again, after a dispose: StrictMode) and resolves with the first room_state. */
+  load(): Promise<CanvasElement[]> {
+    if (!this.started && !this.fatal) {
+      this.started = true;
+      this.window.addEventListener("online", this.reconnectNow);
+      this.window.addEventListener("pagehide", this.flushNow);
+      this.document.addEventListener("visibilitychange", this.onVisibilityChange);
+      void this.connect();
+    }
+    return this.firstState;
+  }
+
+  sendElements(elements: CanvasElement[]): void {
+    if (this.role === "VIEWER") {
+      this.revertViewerChange();
+      return;
+    }
+    let capped = false;
+    for (const element of elements) {
+      const full = !this.joined && this.pending.size >= MAX_OFFLINE_PENDING;
+      if (full && !this.pending.has(element.id)) {
+        capped = true;
+        continue;
+      }
+      this.pending.set(element.id, element);
+    }
+    if (capped && !this.cappedNotice) {
+      this.cappedNotice = true;
+      this.notice("Many changes are waiting offline. They will sync when you reconnect.");
+    }
+    this.unsaved = true;
+    if (this.joined && this.flushTimer === undefined) {
+      this.flushTimer = setTimeout(this.flushNow, SEND_INTERVAL_MS);
+    }
+    this.updateStatus();
+  }
+
+  subscribeStatus(listener: (status: SyncStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
+  /** Short messages for the user (refused changes, offline queue full). */
+  subscribeNotice(listener: (text: string) => void): () => void {
+    this.noticeListeners.add(listener);
+    return () => this.noticeListeners.delete(listener);
+  }
+
+  /** The adapter stopped for good: sign in again, no access, or the canvas is gone. */
+  subscribeFatal(listener: (reason: WsFatal) => void): () => void {
+    this.fatalListeners.add(listener);
+    return () => this.fatalListeners.delete(listener);
+  }
+
+  /** For the beforeunload warning: local changes the server has not confirmed. */
+  hasUnsavedChanges(): boolean {
+    return this.unsaved || this.pending.size > 0;
+  }
+
+  dispose(): void {
+    this.flushNow();
+    this.started = false;
+    this.connectionId++;
+    this.closeSocket();
+    this.joined = false;
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.flushTimer);
+    this.retryTimer = undefined;
+    this.flushTimer = undefined;
+    this.batcher.dispose();
+    this.window.removeEventListener("online", this.reconnectNow);
+    this.window.removeEventListener("pagehide", this.flushNow);
+    this.document.removeEventListener("visibilitychange", this.onVisibilityChange);
+  }
+
+  // ---- connection ----
+
+  private async connect(): Promise<void> {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    if (!this.started || this.fatal) return;
+    const id = ++this.connectionId;
+    this.closeSocket();
+    this.joined = false;
+    this.updateStatus();
+
+    let ticket: string;
+    try {
+      ticket = await this.options.getTicket();
+    } catch (error) {
+      if (id !== this.connectionId) return;
+      if (error instanceof ApiError && error.status === 401) {
+        this.stop("unauthenticated");
+        return;
+      }
+      const rateLimited = error instanceof ApiError && error.status === 429;
+      this.scheduleReconnect(rateLimited ? TICKET_RATE_LIMIT_DELAY_MS : 0);
+      return;
+    }
+    if (id !== this.connectionId) return;
+
+    const url = `${this.options.wsUrl}?ticket=${encodeURIComponent(ticket)}`;
+    const socket = (this.options.createSocket ?? browserSocket)(url);
+    this.socket = socket;
+    socket.onopen = () => {
+      if (id !== this.connectionId) return;
+      this.send({ type: "join_room", payload: { canvasId: this.options.canvasId } });
+    };
+    socket.onmessage = (event) => {
+      if (id === this.connectionId) this.onMessage(event.data);
+    };
+    socket.onclose = (event) => {
+      if (id === this.connectionId) this.onClose(event.code);
+    };
+    // A close event always follows an error.
+    socket.onerror = () => undefined;
+  }
+
+  /** Detaches the current socket (its events are ignored from now on) and closes it. */
+  private closeSocket(): void {
+    const socket = this.socket;
+    if (!socket) return;
+    this.socket = null;
+    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    if (socket.readyState <= OPEN) socket.close(WS_CLOSE.NORMAL, "Client closed.");
+  }
+
+  private scheduleReconnect(minDelayMs = 0): void {
+    this.hadFailure = true;
+    const delay = Math.max(minDelayMs, reconnectDelay(this.attempt, this.random));
+    this.attempt++;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => void this.connect(), delay);
+    this.updateStatus();
+  }
+
+  /** online, or the tab became visible: skip the rest of the backoff. */
+  private readonly reconnectNow = (): void => {
+    if (this.started && !this.fatal && this.retryTimer !== undefined) void this.connect();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (this.document.visibilityState === "hidden") this.flushNow();
+    else this.reconnectNow();
+  };
+
+  /** Reconnects at once (new ticket) so the next room_state re-syncs this client. */
+  private resync(mode: JoinMode): void {
+    if (mode === "serverWins") this.nextJoin = "serverWins";
+    void this.connect();
+  }
+
+  private stop(reason: WsFatal): void {
+    this.fatal = reason;
+    this.connectionId++;
+    this.closeSocket();
+    this.joined = false;
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.flushTimer);
+    this.retryTimer = undefined;
+    this.flushTimer = undefined;
+    this.hadFailure = true;
+    this.updateStatus();
+    for (const listener of this.fatalListeners) listener(reason);
+  }
+
+  private onClose(code: number): void {
+    this.socket = null;
+    this.joined = false;
+    this.batcher.flush();
+    if (code === WS_CLOSE.UNAUTHORIZED) {
+      // A valid session can still meet a stale ticket: one immediate retry per page load.
+      if (retried4401) this.stop("unauthenticated");
+      else {
+        retried4401 = true;
+        void this.connect();
+      }
+      return;
+    }
+    if (code === WS_CLOSE.FORBIDDEN) return this.stop("forbidden");
+    if (code === WS_CLOSE.NOT_FOUND) return this.stop("not_found");
+    this.scheduleReconnect();
+  }
+
+  // ---- messages ----
+
+  private send(message: ClientMessage): void {
+    if (this.socket?.readyState === OPEN) this.socket.send(JSON.stringify(message));
+  }
+
+  private onMessage(data: unknown): void {
+    let parsed;
+    try {
+      parsed = serverMessageSchema.safeParse(JSON.parse(String(data)));
+    } catch {
+      return;
+    }
+    if (!parsed.success) {
+      console.warn("Ignoring an invalid message from the WS server.");
+      return;
+    }
+    const message: ServerMessage = parsed.data;
+    switch (message.type) {
+      case "room_state":
+        return this.onRoomState(message.payload.elements, message.payload.role);
+      case "elements_update":
+        for (const element of message.payload.elements) {
+          if (shouldAccept(this.serverScene.get(element.id), element)) {
+            this.serverScene.set(element.id, element);
+          }
+        }
+        this.batcher.push(message.payload.elements);
+        return;
+      case "saved":
+        this.lastAck = message.payload.ack;
+        this.updateStatus();
+        return;
+      case "error":
+        return this.onServerError(message.payload.code);
+      default:
+        // TODO(phase 4): presence (cursor_update, user_joined, user_left) and role_changed.
+        return;
+    }
+  }
+
+  private onRoomState(elements: CanvasElement[], role: Role): void {
+    this.joined = true;
+    this.everJoined = true;
+    this.hadFailure = false;
+    this.attempt = 0;
+    this.sent = 0;
+    this.dropped = 0;
+    this.lastAck = 0;
+    this.role = role;
+    this.sink?.setRole(role);
+    this.serverScene = new Map(elements.map((element) => [element.id, element]));
+    const mode = this.nextJoin;
+    this.nextJoin = "merge";
+
+    if (this.resolveFirstState) {
+      // First join: the editor hydrates from this; there is nothing local to merge.
+      const resolve = this.resolveFirstState;
+      this.resolveFirstState = null;
+      resolve(elements);
+    } else if (mode === "serverWins" || role === "VIEWER") {
+      this.batcher.dispose();
+      this.pending.clear();
+      this.sink?.replaceElements(elements);
+    } else {
+      this.batcher.flush();
+      this.sink?.applyRemoteElements(elements);
+      // Resend every local element the server copy does not beat (newer, or unknown there).
+      for (const local of this.sink?.getElements().values() ?? []) {
+        if (shouldAccept(this.serverScene.get(local.id), local)) {
+          this.pending.set(local.id, local);
+        }
+      }
+    }
+    this.flushNow();
+    this.updateStatus();
+  }
+
+  private onServerError(code: WsErrorCode): void {
+    const refused = REFUSED_NOTICES[code];
+    if (code === "RATE_LIMITED") {
+      this.dropped++;
+      this.resync("merge");
+    } else if (refused) {
+      this.dropped++;
+      this.notice(refused);
+      this.resync("serverWins");
+    } else {
+      console.warn(`WS server error ${code}`);
+    }
+    this.updateStatus();
+  }
+
+  // ---- sending ----
+
+  /** Sends every pending change now (if joined), in chunks. */
+  private readonly flushNow = (): void => {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    if (!this.joined || this.socket?.readyState !== OPEN || this.pending.size === 0) {
+      this.updateStatus();
+      return;
+    }
+    const stored = this.sink?.getElements();
+    const outgoing: CanvasElement[] = [];
+    for (const element of this.pending.values()) {
+      // A newer copy (a remote update) reached the store after this was queued.
+      const current = stored?.get(element.id);
+      if (current && current !== element && shouldAccept(element, current)) continue;
+      if (!canvasElementSchema.safeParse(element).success) {
+        console.warn("Not sending an element that fails the schema.");
+        continue;
+      }
+      outgoing.push(element);
+    }
+    this.pending.clear();
+    for (const chunk of chunkElements(outgoing)) {
+      this.send({ type: "elements_update", payload: { elements: chunk } });
+      this.sent++;
+    }
+    this.updateStatus();
+  };
+
+  /** Viewers never send: the server copy comes back, with a notice (not on every frame). */
+  private revertViewerChange(): void {
+    const now = Date.now();
+    if (now - this.lastViewerNotice >= VIEWER_NOTICE_INTERVAL_MS) {
+      this.lastViewerNotice = now;
+      this.notice(REFUSED_NOTICES.FORBIDDEN ?? "");
+    }
+    // After the commit that called us has finished updating the store.
+    queueMicrotask(() => {
+      this.batcher.flush();
+      this.sink?.replaceElements([...this.serverScene.values()]);
+    });
+  }
+
+  // ---- status ----
+
+  /**
+   * saving / saved by the ack rule (LLD 6.4): saved only when nothing is queued and the
+   * server's ack equals the messages sent minus the ones it refused on this connection.
+   */
+  private updateStatus(): void {
+    let status: SyncStatus;
+    if (!this.joined) status = this.everJoined || this.hadFailure ? "offline" : "connecting";
+    else if (
+      this.pending.size > 0 ||
+      this.flushTimer !== undefined ||
+      this.lastAck !== this.sent - this.dropped
+    ) {
+      status = "saving";
+    } else status = "saved";
+    if (status === "saved") this.unsaved = false;
+    if (status === this.currentStatus) return;
+    this.currentStatus = status;
+    for (const listener of this.statusListeners) listener(status);
+  }
+
+  private notice(text: string): void {
+    for (const listener of this.noticeListeners) listener(text);
+  }
+}

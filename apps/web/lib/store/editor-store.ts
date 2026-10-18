@@ -29,7 +29,7 @@ import {
   validStylePatch,
 } from "@repo/common";
 import type { History, HistoryEntry, StylePatch } from "@repo/common";
-import type { Bounds, CanvasElement, Point, Viewport } from "@repo/common";
+import type { Bounds, CanvasElement, Point, Role, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
@@ -173,6 +173,10 @@ export interface EditorState {
   history: History;
   /** While open, history commits merge into one pending entry (continuous actions). */
   historyGroup: { entry: HistoryEntry | null } | null;
+  /** The caller's role on a signed-in canvas (from the server); null for guests. */
+  role: Role | null;
+  /** True after the first hydrate. With `waitForLoad`, commits are ignored until then. */
+  loaded: boolean;
 }
 
 export interface CommitOptions {
@@ -201,11 +205,17 @@ export interface EditorActions {
   /**
    * Remote or batch updates (fed once per animation frame by a FrameBatcher, LLD 8.8): stores
    * the copies `shouldAccept` prefers, as given (no bump, no history, not sent back), in one
-   * store update. Elements in activeIds are skipped. TODO(phase 4): called by the WsAdapter.
+   * store update. Elements in activeIds are skipped. Called by the WsAdapter's FrameBatcher.
    */
   applyRemoteElements(elements: readonly CanvasElement[]): void;
   /** Replaces the scene with loaded elements. Does not bump or send them. */
   hydrate(elements: readonly CanvasElement[]): void;
+  /**
+   * The server's copy wins (WsAdapter re-sync after a refused change): replaces the scene as
+   * given, without bump, history or send; the selection keeps only ids that still exist.
+   */
+  replaceElements(elements: readonly CanvasElement[]): void;
+  setRole(role: Role | null): void;
   setTool(tool: Tool): void;
   /** Toolbar click or shortcut: select the tool and clear the lock. */
   selectTool(tool: Tool): void;
@@ -344,11 +354,16 @@ export type EditorStore = EditorState & EditorActions;
 export interface EditorStoreOptions {
   /** Text measurement; Konva's by default (unit tests pass a fake, Konva cannot measure in Node). */
   measureText?: MeasureText;
+  /**
+   * Ignore commits until the first hydrate (the Editor always sets it), so nothing drawn on
+   * an empty scene before the real one arrives can be sent and overwrite the server copy.
+   */
+  waitForLoad?: boolean;
 }
 
-export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOptions = {}) {
+export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStoreOptions = {}) {
   let moveThrottle: Throttle | null = null;
-  const measure = options.measureText ?? konvaMeasureText;
+  const measure = storeOptions.measureText ?? konvaMeasureText;
 
   return createStore<EditorStore>()((set, get) => {
     /** Commits start + total distance for every moved element, if anything changed. */
@@ -418,9 +433,12 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
       erase: null,
       history: emptyHistory(),
       historyGroup: null,
+      role: null,
+      loaded: false,
 
       commit: (changed, options) => {
         if (changed.length === 0) return;
+        if (storeOptions.waitForLoad && !get().loaded) return;
         const stored = get().elements;
         const elements = new Map(stored);
         const bumpFrom = (element: CanvasElement, previous: CanvasElement | undefined) =>
@@ -437,9 +455,9 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
           return next;
         });
         // Arrows bound to changed shapes follow them in the SAME commit (LLD 8.6): their
-        // versions bump, so they sync with the shapes. Local commits only.
-        // TODO(phase 4): remote updates must NOT run this recompute; they arrive with their
-        // arrows already moved by the sender (recomputing would bump versions in a loop).
+        // versions bump, so they sync with the shapes. Local commits only: remote updates
+        // (applyRemoteElements) never run this, they arrive with their arrows already moved
+        // by the sender (recomputing would bump versions in a loop).
         const changedIds = new Set(committed.map((el) => el.id));
         for (const arrow of recomputeBoundArrows(elements, changedIds)) {
           // Bumped once relative to the stored version, also when the arrow itself changed.
@@ -496,7 +514,16 @@ export function createEditorStore(adapter: SyncAdapter, options: EditorStoreOpti
         }
         if (next) set({ elements: next });
       },
-      hydrate: (loaded) => set({ elements: new Map(loaded.map((el) => [el.id, el])) }),
+      hydrate: (loaded) =>
+        set({ elements: new Map(loaded.map((el) => [el.id, el])), loaded: true }),
+      replaceElements: (server) => {
+        const elements = new Map(server.map((el) => [el.id, el]));
+        const selectedIds = new Set(
+          [...get().selectedIds].filter((id) => elements.get(id)?.isDeleted === false),
+        );
+        set({ elements, selectedIds });
+      },
+      setRole: (role) => set({ role }),
       setTool: (tool) => set({ tool }),
       selectTool: (tool) => set({ tool, toolLocked: false }),
       lockTool: (tool) => set({ tool, toolLocked: true }),
