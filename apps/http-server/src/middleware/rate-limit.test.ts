@@ -8,8 +8,8 @@ const tinyApp = () => buildTestApp({ authRateLimiter: createAuthRateLimiter({ li
 describe("auth rate limit", () => {
   it("returns RATE_LIMITED with Retry-After once the limit is hit", async () => {
     const app = tinyApp();
-    expect((await request(app).post("/api/v1/auth/signin").send({})).status).toBe(404);
-    expect((await request(app).post("/api/v1/auth/signin").send({})).status).toBe(404);
+    expect((await request(app).post("/api/v1/auth/signin").send({})).status).not.toBe(429);
+    expect((await request(app).post("/api/v1/auth/signin").send({})).status).not.toBe(429);
     const res = await request(app).post("/api/v1/auth/signin").send({});
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe("RATE_LIMITED");

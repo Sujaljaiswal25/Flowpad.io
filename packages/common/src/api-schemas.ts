@@ -54,3 +54,45 @@ export function toValidationDetails(error: z.ZodError): ValidationDetails {
 export const healthResponseSchema = z.object({ ok: z.literal(true) });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+// ---- Auth (LLD 5.2, 5.3) ----
+
+/** Emails are compared trimmed and lowercased everywhere (unique in the database). */
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+
+export const signupBodySchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  email: emailSchema,
+  password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX),
+});
+
+export type SignupBody = z.infer<typeof signupBodySchema>;
+
+/** No minimum beyond 1: old rules must not lock anyone out; the hash check decides. */
+export const signinBodySchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(PASSWORD_MAX),
+});
+
+export type SigninBody = z.infer<typeof signinBodySchema>;
+
+/** The only user shape the API returns. Never includes passwordHash. */
+export const publicUserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  avatar: z.string().nullable(),
+});
+
+export type PublicUser = z.infer<typeof publicUserSchema>;
+
+export const userResponseSchema = z.object({ user: publicUserSchema });
+
+export type UserResponse = z.infer<typeof userResponseSchema>;
+
+export const wsTicketResponseSchema = z.object({ ticket: z.string() });
+
+export type WsTicketResponse = z.infer<typeof wsTicketResponseSchema>;

@@ -5,6 +5,9 @@ import {
   ERROR_CODES,
   ERROR_STATUS,
   healthResponseSchema,
+  publicUserSchema,
+  signinBodySchema,
+  signupBodySchema,
   toValidationDetails,
   validationDetailsSchema,
 } from "./api-schemas.js";
@@ -71,5 +74,61 @@ describe("toValidationDetails", () => {
 describe("healthResponseSchema", () => {
   it("accepts { ok: true }", () => {
     expect(healthResponseSchema.parse({ ok: true })).toEqual({ ok: true });
+  });
+});
+
+describe("signupBodySchema", () => {
+  const valid = { name: "Ada", email: "ada@example.com", password: "12345678" };
+
+  it("trims the name and trims and lowercases the email", () => {
+    expect(
+      signupBodySchema.parse({ ...valid, name: "  Ada  ", email: "  Ada@Example.COM " }),
+    ).toEqual({ name: "Ada", email: "ada@example.com", password: "12345678" });
+  });
+
+  it("enforces name 1..60 after trimming", () => {
+    expect(signupBodySchema.safeParse({ ...valid, name: "   " }).success).toBe(false);
+    expect(signupBodySchema.safeParse({ ...valid, name: "x".repeat(60) }).success).toBe(true);
+    expect(signupBodySchema.safeParse({ ...valid, name: "x".repeat(61) }).success).toBe(false);
+  });
+
+  it("enforces password 8..128 and does not trim it", () => {
+    expect(signupBodySchema.safeParse({ ...valid, password: "1234567" }).success).toBe(false);
+    expect(signupBodySchema.safeParse({ ...valid, password: "x".repeat(128) }).success).toBe(true);
+    expect(signupBodySchema.safeParse({ ...valid, password: "x".repeat(129) }).success).toBe(false);
+    expect(signupBodySchema.parse({ ...valid, password: " 1234567 " }).password).toBe(" 1234567 ");
+  });
+
+  it("rejects a bad email", () => {
+    expect(signupBodySchema.safeParse({ ...valid, email: "nope" }).success).toBe(false);
+  });
+});
+
+describe("signinBodySchema", () => {
+  it("normalizes the email like signup", () => {
+    expect(signinBodySchema.parse({ email: " A@B.com ", password: "x" })).toEqual({
+      email: "a@b.com",
+      password: "x",
+    });
+  });
+
+  it("requires a password of at most 128 characters", () => {
+    expect(signinBodySchema.safeParse({ email: "a@b.com", password: "" }).success).toBe(false);
+    expect(
+      signinBodySchema.safeParse({ email: "a@b.com", password: "x".repeat(129) }).success,
+    ).toBe(false);
+  });
+});
+
+describe("publicUserSchema", () => {
+  it("strips passwordHash and other private fields", () => {
+    const user = publicUserSchema.parse({
+      id: "u1",
+      name: "Ada",
+      email: "ada@example.com",
+      avatar: null,
+      passwordHash: "$argon2id$...",
+    });
+    expect(user).toEqual({ id: "u1", name: "Ada", email: "ada@example.com", avatar: null });
   });
 });

@@ -1,0 +1,42 @@
+import type { Request, RequestHandler } from "express";
+import { AppError } from "../lib/app-error.js";
+import type { Jwt } from "../lib/jwt.js";
+import { SESSION_COOKIE } from "../lib/session-cookie.js";
+
+export type AuthUser = { id: string };
+
+declare global {
+  // Express's request type is only reachable through its global namespace under pnpm.
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** Set by requireAuth. */
+      user?: AuthUser;
+    }
+  }
+}
+
+const unauthenticated = () => new AppError("UNAUTHENTICATED", 401, "Please sign in.");
+
+/**
+ * Reads the session cookie, verifies it and sets `req.user = { id }`. Does not hit the
+ * database: GET /auth/me is the one place a session is checked against the users table.
+ */
+export function createRequireAuth(jwt: Jwt): RequestHandler {
+  return async (req, _res, next) => {
+    const token: unknown = req.cookies?.[SESSION_COOKIE];
+    const session = typeof token === "string" ? await jwt.verifySession(token) : null;
+    if (!session) {
+      next(unauthenticated());
+      return;
+    }
+    req.user = { id: session.userId };
+    next();
+  };
+}
+
+/** The signed-in user in a handler behind requireAuth. */
+export function authUser(req: Request): AuthUser {
+  if (!req.user) throw unauthenticated();
+  return req.user;
+}

@@ -50,6 +50,20 @@ describe("error handler", () => {
     expect(lines.some((line) => line.includes("Unhandled error"))).toBe(true);
   });
 
+  it("logs Prisma errors by name and code only (their messages can hold query values)", async () => {
+    const { logger, lines } = captureLogger();
+    const prismaError = Object.assign(
+      new Error('Invalid `prisma.user.create()` invocation: { passwordHash: "$argon2id$leak" }'),
+      { name: "PrismaClientValidationError", clientVersion: "7.10.0" },
+    );
+    const app = buildTestApp({ logger, routes: throwing(prismaError) });
+    const res = await request(app).get("/api/v1/test/boom");
+    expect(res.status).toBe(500);
+    const log = lines.join("\n");
+    expect(log).toContain("PrismaClientValidationError");
+    expect(log).not.toContain("leak");
+  });
+
   it("turns non-Error throws into INTERNAL", async () => {
     for (const thrown of ["a string", { message: "secret object" }, 42]) {
       const app = buildTestApp({ routes: throwing(thrown) });

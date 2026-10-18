@@ -288,8 +288,13 @@ src/
 
 ### 5.2 Authentication
 
-- Passwords are hashed with argon2id. Minimum 8 characters.
-- Session is one JWT (HS256, payload `sub`, `iat`, `exp`) valid for 7 days, stored in an httpOnly cookie named `token` (`Secure` in production, `SameSite=Lax`). No refresh token in v1. If needed later, add a `tokenVersion` column on `User` to revoke sessions.
+- Passwords are hashed with argon2id (8 to 128 characters). Library: `@node-rs/argon2`, which ships a prebuilt binary per platform as optional dependencies (no install script, no compiler). pnpm installs only the one matching the machine: `linux-x64-gnu` on CI and glibc distros, `linux-x64-musl` (or `arm64-musl`) on Alpine, picked by the lockfile's `libc` field. An Alpine image must run `pnpm install` itself (never copy `node_modules` from a glibc build). Parameters are explicit in `lib/password.ts` (memory 19 MiB, 2 passes, 1 lane, the OWASP minimum); the PHC string stores them, so raising them later keeps old hashes valid.
+- Emails are trimmed and lowercased by the shared schema, so `A@B.com` and `a@b.com` are the same account. Sign-up has no "exists?" query: the unique index decides, and only Prisma `P2002` on the email constraint becomes `EMAIL_TAKEN` (this also covers two sign-ups racing). Any other database error is `INTERNAL`, logged by name and code only (Prisma messages can quote values).
+- Sign-in returns the same `401 "Invalid email or password"` for an unknown email and a wrong password. An unknown email still runs one argon2 verify against a dummy hash, so timing does not reveal whether the email exists.
+- Session is one JWT (HS256, payload `sub`, `iat`, `exp`) valid for 7 days, stored in an httpOnly cookie named `token` (`Secure` in production, `SameSite=Lax`, path `/`). No refresh token in v1. If needed later, add a `tokenVersion` column on `User` to revoke sessions.
+- JWTs (`jose`): HS256 only (alg `none` and other algorithms are rejected), `JWT_SECRET` at least 32 characters, 5 second clock tolerance, `sub` required. A session has no `typ`; a WS ticket has `typ: 'ws'` and a random UUID `jti`. Each verifier rejects the other kind.
+- `requireAuth` only verifies the cookie (no database read). `GET /auth/me` is the one place session validity is checked against the database: if the user no longer exists it returns 401 and clears the cookie.
+- All `/auth/*` responses (errors and 404s included) send `Cache-Control: no-store`.
 - WebSocket auth: browsers cannot set headers on a WebSocket, and the API and WS may sit on different origins. So the client calls `POST /auth/ws-ticket`, which returns a JWT valid for 60 seconds with `typ: 'ws'`. The client connects to `/ws?ticket=...`.
 
 ### 5.3 Endpoints
@@ -300,7 +305,7 @@ Base path `/api/v1`. "Min role" is the lowest canvas role allowed.
 | ------------------------------------------ | ---- | -------------- | -------------------------------------------------------------------------------- |
 | `POST /auth/signup`                        | no   | -              | `{name, email, password}` returns 201 `{user}` and sets cookie                   |
 | `POST /auth/signin`                        | no   | -              | `{email, password}` returns `{user}` and sets cookie                             |
-| `POST /auth/signout`                       | yes  | -              | returns 204 and clears cookie                                                    |
+| `POST /auth/signout`                       | no   | -              | returns 204 and clears cookie (also with an expired or missing session)          |
 | `GET /auth/me`                             | yes  | -              | returns `{user}`                                                                 |
 | `POST /auth/ws-ticket`                     | yes  | -              | returns `{ticket}` (60 s)                                                        |
 | `DELETE /users/me`                         | yes  | -              | `{password}` returns 204. Hard deletes the account (5.6)                         |
@@ -749,6 +754,7 @@ All export runs on the client, so no export endpoints exist.
 | `GEMINI_API_KEY`                            | http     | Free-tier Gemini key                                  |
 | `GEMINI_MODEL`                              | http     | `gemini-3.8-flash`                                    |
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
+| `TEST_DATABASE_URL`                         | tests    | Integration test database (optional, see below)       |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
 
 - **One `.env` at the repo root**, documented by `.env.example`. The servers load it with Node's `--env-file-if-exists`, the web app with `@next/env` in `next.config.js`, and the Prisma CLI with dotenv in `prisma7.config.ts`. In production, variables come from the host.
@@ -757,6 +763,7 @@ All export runs on the client, so no export endpoints exist.
 - The servers also accept `NODE_ENV` (`development`, `test` or `production`, default `development`). It is set by tooling, so it is not in `.env.example`.
 - **Web uses only `NEXT_PUBLIC_*`**, read in `apps/web/lib/config.ts` as `process.env.NEXT_PUBLIC_X` so Next.js can inline them. ESLint blocks any other variable in the web app.
 - `packages/db` never reads `process.env`. Servers call `getPrisma(config.DATABASE_URL)`.
+- `TEST_DATABASE_URL` is read only by `apps/http-server/src/test/integration/test-env.ts`. It defaults to the docker-compose `postgres-test` service (`localhost:5435/excalidraw_test`, tmpfs). The integration setup refuses any database whose name does not end in `_test` or that is on the dev port 5434, because it empties every table.
 
 ## 12. Testing Plan (unit tests with Vitest)
 

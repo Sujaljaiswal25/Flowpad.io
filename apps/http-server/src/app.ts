@@ -1,19 +1,28 @@
+import type { PrismaClient } from "@repo/db";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Express, type RequestHandler, type Router } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
+import { createJwt } from "./lib/jwt.js";
 import { createErrorHandler } from "./middleware/error-handler.js";
+import { noStore } from "./middleware/no-store.js";
 import { notFound } from "./middleware/not-found.js";
 import { originCheck } from "./middleware/origin-check.js";
 import { createAuthRateLimiter } from "./middleware/rate-limit.js";
+import { createAuthRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
 
 export type AppOptions = {
   /** WEB_ORIGIN from config; normalized here with `new URL(...).origin`. */
   webOrigin: string;
   logger: Logger;
+  prisma: PrismaClient;
+  /** JWT_SECRET (at least 32 characters). */
+  jwtSecret: string;
+  /** Secure cookies: true when NODE_ENV is production. */
+  secureCookies: boolean;
   /** Defaults to 10 requests per minute per IP. Tests pass a tiny one. */
   authRateLimiter?: RequestHandler;
   /** Extra routes under /api/v1, mounted before the 404 handler (tests only). */
@@ -24,10 +33,14 @@ export type AppOptions = {
 export function createApp({
   webOrigin,
   logger,
+  prisma,
+  jwtSecret,
+  secureCookies,
   authRateLimiter = createAuthRateLimiter(),
   testRoutes,
 }: AppOptions): Express {
   const origin = new URL(webOrigin).origin;
+  const jwt = createJwt(jwtSecret);
   const app = express();
 
   // TODO(hosting): off, so req.ip is the socket address and X-Forwarded-For cannot change
@@ -40,11 +53,12 @@ export function createApp({
     cors({ origin: (requestOrigin, cb) => cb(null, requestOrigin === origin), credentials: true }),
   );
   app.use(originCheck(origin));
-  app.use("/api/v1/auth", authRateLimiter);
+  app.use("/api/v1/auth", noStore, authRateLimiter);
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
   app.use("/api/v1", healthRouter);
+  app.use("/api/v1/auth", createAuthRouter({ prisma, jwt, secureCookies }));
   if (testRoutes) app.use("/api/v1", testRoutes);
 
   app.use(notFound);

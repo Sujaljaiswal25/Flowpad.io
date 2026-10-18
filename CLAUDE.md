@@ -20,7 +20,7 @@ If code and docs disagree, stop and ask. If a decision changes, update the doc a
 - `packages/common`: zod schemas, element types, merge rule, geometry helpers, SVG serializer. Pure TS, no Node or DOM APIs.
 - `packages/db`: Prisma 7 schema, config (`prisma7.config.ts`), migrations and a singleton PrismaClient using the `@prisma/adapter-pg` driver adapter (PostgreSQL). Stay on Prisma 7; do not use pre-7 patterns (`prisma-client-js`, `url` in the schema).
 - `packages/config`: shared tsconfig, eslint and prettier presets.
-- Tests: Vitest (unit tests only). Lint: ESLint + Prettier.
+- Tests: Vitest. Unit tests everywhere; http-server also has a small set of integration tests (`*.int.test.ts`) against a separate test database. Lint: ESLint + Prettier.
 - AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.8-flash`).
 
 ## Folder layout
@@ -88,9 +88,12 @@ apps/
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx)
   http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
-                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS);
+                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS,
+                          password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
                           middleware/ (error-handler, not-found, validate, origin-check,
-                          rate-limit); routes/ (health.ts); test/test-app.ts (buildTestApp)
+                          rate-limit, no-store, require-auth); routes/ (health.ts, auth.ts);
+                          test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
+                          setup, context; test-env.ts reads TEST_DATABASE_URL)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
 packages/
   common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
@@ -129,13 +132,14 @@ pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test           # run before saying a task is done
+pnpm test:integration  # http-server against the test database (docker compose up -d postgres-test)
 pnpm format         # prettier --write on the whole repo
 pnpm format:check   # prettier --check (for CI)
 ```
 
 Shared tsconfig, ESLint and Prettier presets live in `packages/config`. A husky pre-commit hook runs lint-staged: ESLint (`--fix`, zero warnings) and Prettier on staged files.
 
-Database (PostgreSQL 18 in Docker on host port 5434, see `docker-compose.yml`):
+Database (PostgreSQL 18 in Docker on host port 5434, see `docker-compose.yml`; the integration test database `postgres-test` is on 5435, in tmpfs):
 
 ```
 docker compose up -d
@@ -233,8 +237,8 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base.
-- Now: 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes.
+- Now: 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
 - Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).
 
 Patterns every change must follow:

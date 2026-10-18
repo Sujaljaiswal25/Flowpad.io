@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import type { PrismaClient } from "@repo/db";
 import { Router, type RequestHandler } from "express";
 import { createApp, type AppOptions } from "../app.js";
 import { createLogger } from "../lib/logger.js";
@@ -6,6 +7,14 @@ import { createLogger } from "../lib/logger.js";
 // Test helpers: build the app with no env, no database and no listening socket.
 
 export const WEB_ORIGIN = "http://localhost:3000";
+export const TEST_JWT_SECRET = "test-secret-test-secret-test-secret";
+
+/** Unit tests have no database: any Prisma call fails loudly. */
+const noDatabase = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    throw new Error(`Unit tests must not use the database (prisma.${String(property)})`);
+  },
+});
 
 /** A logger that writes JSON lines into `lines` instead of stdout. */
 export function captureLogger() {
@@ -24,6 +33,9 @@ export function buildTestApp(options: Partial<AppOptions> & { routes?: Router } 
   return createApp({
     webOrigin: WEB_ORIGIN,
     logger: createLogger({ level: "silent" }),
+    prisma: noDatabase,
+    jwtSecret: TEST_JWT_SECRET,
+    secureCookies: false,
     testRoutes: routes,
     ...rest,
   });

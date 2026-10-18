@@ -22,6 +22,20 @@ function knownError(error: unknown): AppError | null {
 }
 
 /**
+ * What gets logged for an unexpected error. Prisma messages can quote the query (emails,
+ * password hashes), so Prisma errors are logged by name and code only. A thrown non-Error
+ * could hold anything, so only its type is logged.
+ */
+function errorForLog(error: unknown): object {
+  if (!(error instanceof Error)) return { thrownType: typeof error };
+  if (error.name.startsWith("PrismaClient")) {
+    const { code } = error as Error & { code?: unknown };
+    return { type: error.name, code };
+  }
+  return error;
+}
+
+/**
  * Sends every error as `{ error: { code, message, details? } }` (LLD 5.4). Anything that is
  * not an AppError (including non-Error throws) is logged and sent as a generic INTERNAL:
  * never its message or stack.
@@ -33,9 +47,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
 
     let appError = knownError(error);
     if (!appError) {
-      // Log only real Errors; an arbitrary thrown value could hold anything.
-      const err = error instanceof Error ? error : { thrownType: typeof error };
-      (req.log ?? logger).error({ err }, "Unhandled error");
+      (req.log ?? logger).error({ err: errorForLog(error) }, "Unhandled error");
       appError = new AppError("INTERNAL", 500, INTERNAL_MESSAGE);
     }
 

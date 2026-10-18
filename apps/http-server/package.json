@@ -9,15 +9,19 @@
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@node-rs/argon2": "2.2.2",
     "@repo/common": "workspace:*",
+    "@repo/db": "workspace:*",
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",
     "express": "5.3.0",
     "express-rate-limit": "8.7.1",
     "helmet": "8.3.0",
+    "jose": "6.2.12",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
     "zod": "4.6.7"
