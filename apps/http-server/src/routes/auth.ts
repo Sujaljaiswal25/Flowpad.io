@@ -43,7 +43,7 @@ export function isEmailTakenError(error: unknown): boolean {
 
 export function createAuthRouter({ prisma, jwt, secureCookies }: AuthRouterDeps): Router {
   const router = Router();
-  const requireAuth = createRequireAuth(jwt);
+  const requireAuth = createRequireAuth(jwt, secureCookies);
 
   const startSession = async (res: Parameters<typeof setSessionCookie>[0], userId: string) =>
     setSessionCookie(res, await jwt.signSession(userId), secureCookies);

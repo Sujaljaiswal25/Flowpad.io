@@ -1,0 +1,105 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, createApi, NETWORK_ERROR_MESSAGE } from "./api";
+
+const BASE = "http://localhost:4000/api/v1";
+const user = { id: "u1", name: "Ada", email: "ada@example.com", avatar: null };
+
+function jsonResponse(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("api client", () => {
+  it("sends JSON with credentials and parses the response with the shared schema", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(201, { user, extra: "ignored" }));
+    const api = createApi(BASE, fetchImpl);
+    const result = await api.signup({
+      name: "Ada",
+      email: "ada@example.com",
+      password: "pw-12345",
+    });
+    expect(result).toEqual({ user });
+
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/auth/signup`);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(init.cache).toBe("no-store");
+    expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({
+      name: "Ada",
+      email: "ada@example.com",
+      password: "pw-12345",
+    });
+  });
+
+  it("handles 204 without a body", async () => {
+    const api = createApi(BASE, async () => new Response(null, { status: 204 }));
+    await expect(api.signout()).resolves.toBeUndefined();
+  });
+
+  it("GETs /auth/me without a body or content type", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { user }));
+    await createApi(BASE, fetchImpl).me();
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).has("Content-Type")).toBe(false);
+  });
+
+  it("turns the server error shape into ApiError", async () => {
+    const api = createApi(BASE, async () =>
+      jsonResponse(409, {
+        error: { code: "EMAIL_TAKEN", message: "An account with this email already exists." },
+      }),
+    );
+    const error = await api
+      .signup({ name: "A", email: "a@b.co", password: "12345678" })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      code: "EMAIL_TAKEN",
+      status: 409,
+      message: "An account with this email already exists.",
+    });
+  });
+
+  it("keeps validation details", async () => {
+    const details = { issues: [{ path: "email", message: "Enter a valid email address." }] };
+    const api = createApi(BASE, async () =>
+      jsonResponse(400, { error: { code: "VALIDATION_ERROR", message: "Invalid", details } }),
+    );
+    const error = await api.signin({ email: "a@b.co", password: "x" }).catch((e) => e);
+    expect(error.details).toEqual(details);
+  });
+
+  it("maps an unreadable error body to INTERNAL with the status", async () => {
+    const api = createApi(
+      BASE,
+      async () => new Response("<html>Bad gateway</html>", { status: 502 }),
+    );
+    const error = await api.me().catch((e) => e);
+    expect(error).toMatchObject({ code: "INTERNAL", status: 502 });
+  });
+
+  it("maps a response that does not match the schema to INTERNAL", async () => {
+    const api = createApi(BASE, async () => jsonResponse(200, { user: { id: 1 } }));
+    const error = await api.me().catch((e) => e);
+    expect(error).toMatchObject({ code: "INTERNAL", status: 200 });
+  });
+
+  it("maps a failed fetch to NETWORK_ERROR with a friendly message", async () => {
+    const api = createApi(BASE, async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const error = await api.signin({ email: "a@b.co", password: "x" }).catch((e) => e);
+    expect(error).toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+      message: NETWORK_ERROR_MESSAGE,
+    });
+    expect(NETWORK_ERROR_MESSAGE).toMatch(/^Can't reach the server/);
+  });
+});

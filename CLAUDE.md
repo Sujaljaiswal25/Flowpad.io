@@ -35,7 +35,13 @@ turbo.json                tasks: db:generate, build, typecheck, lint, test, dev
 .husky/pre-commit         lint-staged
 apps/
   web/                    Next.js App Router
-    app/                  routes: / and /draw (page.tsx, layout.tsx)
+    app/                  routes: / (landing) and /draw (guest, no session); (auth)/signin,
+                          (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
+                          (app)/dashboard (placeholder)
+    proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only
+    components/auth/      SessionProvider (useSession), SessionGate, SigninForm, SignupForm,
+                          TextField, use-auth-form.ts (validation, double-submit guard, focus)
+    components/dashboard/ DashboardPlaceholder
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
@@ -76,6 +82,10 @@ apps/
                           clipboard support, gesture-safe write order, TypeError retry),
                           after-paint.ts
     lib/config.ts         NEXT_PUBLIC_* env
+    lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
+                          lib/api-client.ts is the app instance
+    lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER), safe-next-path.ts,
+                          form-errors.ts, session-guard.ts (loop guard)
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
                           SELECTION_COLOR, SELECTION_BOX_FILL)
@@ -237,8 +247,8 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base, 3.2 auth routes.
-- Now: 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages.
+- Now: 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
 - Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).
 
 Patterns every change must follow:

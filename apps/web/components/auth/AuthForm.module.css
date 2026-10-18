@@ -1,0 +1,105 @@
+.page {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  font-family: system-ui, sans-serif;
+  background: #f8f9fa;
+  color: #1e1e1e;
+}
+
+.card {
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 32px;
+  background: #fff;
+  border: 1px solid #e3e3e8;
+  border-radius: 12px;
+}
+
+.card h1 {
+  font-size: 1.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field input {
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid #c4c4cc;
+  border-radius: 8px;
+}
+
+.field input:focus-visible {
+  outline: 2px solid #6965db;
+  outline-offset: 1px;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: #c92a2a;
+}
+
+.hint {
+  font-size: 0.8125rem;
+  color: #5c5c66;
+}
+
+.error {
+  font-size: 0.8125rem;
+  color: #c92a2a;
+}
+
+.summary {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff5f5;
+  border: 1px solid #ffc9c9;
+  color: #a51d1d;
+  font-size: 0.875rem;
+}
+
+.summary:focus-visible {
+  outline: 2px solid #6965db;
+}
+
+.primary {
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: #6965db;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.primary:focus-visible {
+  outline: 2px solid #1e1e1e;
+  outline-offset: 2px;
+}
+
+.switch {
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.switch a {
+  color: #6965db;
+}

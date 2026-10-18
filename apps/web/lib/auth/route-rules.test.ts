@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { PROXY_MATCHER, proxyRedirect } from "./route-rules";
+
+describe("proxyRedirect", () => {
+  it("sends a protected path without a cookie to /signin with next (query kept, encoded)", () => {
+    expect(proxyRedirect("/dashboard", "", false)).toBe("/signin?next=%2Fdashboard");
+    expect(proxyRedirect("/canvas/abc", "?x=1&y=a%20b", false)).toBe(
+      "/signin?next=%2Fcanvas%2Fabc%3Fx%3D1%26y%3Da%2520b",
+    );
+    expect(proxyRedirect("/join/tok", "", false)).toBe("/signin?next=%2Fjoin%2Ftok");
+  });
+
+  it("lets a protected path with a cookie through", () => {
+    expect(proxyRedirect("/dashboard", "", true)).toBeNull();
+    expect(proxyRedirect("/canvas/abc", "?x=1", true)).toBeNull();
+  });
+
+  it("sends a signed-in user away from /signin and /signup", () => {
+    expect(proxyRedirect("/signin", "?next=%2Fcanvas%2Fa", true)).toBe("/dashboard");
+    expect(proxyRedirect("/signup", "", true)).toBe("/dashboard");
+    expect(proxyRedirect("/signin", "", false)).toBeNull();
+  });
+
+  it("never touches public paths", () => {
+    for (const path of [
+      "/",
+      "/draw",
+      "/dashboardx",
+      "/canvases",
+      "/_next/static/a.js",
+      "/favicon.ico",
+    ]) {
+      expect(proxyRedirect(path, "", false)).toBeNull();
+      expect(proxyRedirect(path, "", true)).toBeNull();
+    }
+  });
+});
+
+describe("PROXY_MATCHER", () => {
+  it("lists only the protected and auth routes (not /, /draw, _next or static files)", () => {
+    expect(PROXY_MATCHER).toEqual([
+      "/dashboard/:path*",
+      "/canvas/:path*",
+      "/join/:path*",
+      "/signin",
+      "/signup",
+    ]);
+  });
+});

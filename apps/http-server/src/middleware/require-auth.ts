@@ -1,7 +1,7 @@
 import type { Request, RequestHandler } from "express";
 import { AppError } from "../lib/app-error.js";
 import type { Jwt } from "../lib/jwt.js";
-import { SESSION_COOKIE } from "../lib/session-cookie.js";
+import { clearSessionCookie, SESSION_COOKIE } from "../lib/session-cookie.js";
 
 export type AuthUser = { id: string };
 
@@ -21,12 +21,15 @@ const unauthenticated = () => new AppError("UNAUTHENTICATED", 401, "Please sign 
 /**
  * Reads the session cookie, verifies it and sets `req.user = { id }`. Does not hit the
  * database: GET /auth/me is the one place a session is checked against the users table.
+ * A cookie that is present but invalid or expired is cleared, so the web proxy (which only
+ * checks that the cookie exists) cannot loop between /signin and /dashboard.
  */
-export function createRequireAuth(jwt: Jwt): RequestHandler {
-  return async (req, _res, next) => {
+export function createRequireAuth(jwt: Jwt, secureCookies: boolean): RequestHandler {
+  return async (req, res, next) => {
     const token: unknown = req.cookies?.[SESSION_COOKIE];
     const session = typeof token === "string" ? await jwt.verifySession(token) : null;
     if (!session) {
+      if (token !== undefined) clearSessionCookie(res, secureCookies);
       next(unauthenticated());
       return;
     }

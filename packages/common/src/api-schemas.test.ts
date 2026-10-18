@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   apiErrorSchema,
+  AUTH_MESSAGES,
   ERROR_CODES,
   ERROR_STATUS,
   healthResponseSchema,
@@ -130,5 +131,47 @@ describe("publicUserSchema", () => {
       passwordHash: "$argon2id$...",
     });
     expect(user).toEqual({ id: "u1", name: "Ada", email: "ada@example.com", avatar: null });
+  });
+});
+
+describe("auth messages", () => {
+  const messages = Object.values(AUTH_MESSAGES);
+  const issuesOf = (schema: z.ZodType, input: unknown) => {
+    const result = schema.safeParse(input);
+    if (result.success) throw new Error("expected failure");
+    return result.error.issues.map((issue) => issue.message);
+  };
+
+  it("uses only the friendly messages, never the submitted values", () => {
+    const badSignups = [
+      { name: "", email: "evil<script>@", password: "abc1234" },
+      { name: "N".repeat(61), email: "x".repeat(250) + "@b.co", password: "P".repeat(129) },
+      {},
+      { name: 42, email: null, password: ["secret-array"] },
+    ];
+    for (const input of badSignups) {
+      for (const message of issuesOf(signupBodySchema, input)) {
+        expect(messages).toContain(message);
+        expect(message).not.toMatch(/evil|abc1234|NNN|PPP|secret-array/);
+      }
+    }
+    for (const message of issuesOf(signinBodySchema, { email: "nope", password: "" })) {
+      expect(messages).toContain(message);
+    }
+  });
+
+  it("maps each field to its message", () => {
+    expect(
+      issuesOf(signupBodySchema, { name: " ", email: "a@b.co", password: "12345678" }),
+    ).toEqual([AUTH_MESSAGES.nameRequired]);
+    expect(issuesOf(signupBodySchema, { name: "A", email: "nope", password: "12345678" })).toEqual([
+      AUTH_MESSAGES.emailInvalid,
+    ]);
+    expect(issuesOf(signupBodySchema, { name: "A", email: "a@b.co", password: "1234567" })).toEqual(
+      [AUTH_MESSAGES.passwordTooShort],
+    );
+    expect(issuesOf(signinBodySchema, { email: "a@b.co", password: "" })).toEqual([
+      AUTH_MESSAGES.passwordRequired,
+    ]);
   });
 });

@@ -293,7 +293,8 @@ src/
 - Sign-in returns the same `401 "Invalid email or password"` for an unknown email and a wrong password. An unknown email still runs one argon2 verify against a dummy hash, so timing does not reveal whether the email exists.
 - Session is one JWT (HS256, payload `sub`, `iat`, `exp`) valid for 7 days, stored in an httpOnly cookie named `token` (`Secure` in production, `SameSite=Lax`, path `/`). No refresh token in v1. If needed later, add a `tokenVersion` column on `User` to revoke sessions.
 - JWTs (`jose`): HS256 only (alg `none` and other algorithms are rejected), `JWT_SECRET` at least 32 characters, 5 second clock tolerance, `sub` required. A session has no `typ`; a WS ticket has `typ: 'ws'` and a random UUID `jti`. Each verifier rejects the other kind.
-- `requireAuth` only verifies the cookie (no database read). `GET /auth/me` is the one place session validity is checked against the database: if the user no longer exists it returns 401 and clears the cookie.
+- `requireAuth` only verifies the cookie (no database read). If a `token` cookie is present but invalid or expired, it clears it (same options as when set) before answering 401, so the web proxy, which only checks that the cookie exists, cannot loop. `GET /auth/me` is the one place session validity is checked against the database: if the user no longer exists it returns 401 and clears the cookie.
+- Validation messages for the auth forms live in `AUTH_MESSAGES` (`packages/common/src/api-schemas.ts`), shared by the forms and the server. They never quote the submitted value. Sign-in failures keep the generic `Invalid email or password`.
 - All `/auth/*` responses (errors and 404s included) send `Cache-Control: no-store`.
 - WebSocket auth: browsers cannot set headers on a WebSocket, and the API and WS may sit on different origins. So the client calls `POST /auth/ws-ticket`, which returns a JWT valid for 60 seconds with `typ: 'ws'`. The client connects to `/ws?ticket=...`.
 
@@ -491,7 +492,14 @@ The HTTP server calls these after its database change commits. Failures are logg
 | `/canvas/[id]`       | Collaborative editor with AI panel                            | Signed in |
 | `/join/[token]`      | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
 
-Next.js `middleware.ts` checks for the `token` cookie on protected routes and redirects to `/signin?next=...`. The server still enforces everything; the middleware is only for UX.
+Route protection is `apps/web/proxy.ts` (Next.js 16 renamed `middleware` to `proxy`; it runs on the Node.js runtime). It is for UX only; the API server enforces everything.
+
+- It only checks that the `token` cookie exists and never calls the API. The matcher lists only `/dashboard`, `/canvas`, `/join` (and below), `/signin` and `/signup`, so `/`, `/draw`, `_next` and static files never run it. Rules are in `lib/auth/route-rules.ts`.
+- No cookie on a protected route: redirect to `/signin?next=<path and query, URL-encoded>`. A cookie on `/signin` or `/signup`: redirect to `/dashboard`. Pages it lets through get `Cache-Control: no-store`.
+- After sign-in or sign-up the app goes to `next` only if `safeNextPath` accepts it (a same-origin path starting with a single `/`; no `//`, backslashes, control characters, percent-encoded escapes, values over 2,048 characters, or `/signin` / `/signup`), otherwise `/dashboard`. It is applied on the server page and again right before `router.replace`.
+- The session (`SessionProvider`, GET `/auth/me` once) is loaded only in `app/(app)/layout.tsx`, never on `/` or `/draw`. The user is kept in memory only, never in `localStorage`. A page restored from the back/forward cache re-checks the session. Signed-in content renders only after `/auth/me` succeeds.
+- Loop guard: a 401 from `/auth/me` on a signed-in page means the cookie the proxy saw is stale. The server clears it (5.2); the client also calls `/auth/signout` once and redirects to `/signin` at most once per page load (`lib/auth/session-guard.ts`).
+- TODO(hosting): the proxy can see the cookie only because the API and the web app share a host in development (`localhost`; cookies ignore ports). If production puts them on different hosts, the API's host-only cookie never reaches the web origin and every protected page redirects to `/signin`. Fix then: serve the API under the web origin (a Next.js rewrite of `/api/v1/*`, which also makes the cookie first-party), or set a cookie `Domain` shared by both hosts.
 
 ### 7.2 Client state and sync
 
@@ -725,16 +733,16 @@ All export runs on the client, so no export endpoints exist.
 
 ## 10. Security and Limits
 
-| Area               | Rule                                                                                                            |
-| ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| CORS               | HTTP server allows only `WEB_ORIGIN`, with credentials                                                          |
-| CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests (see below)  |
-| Cross-site hosting | If web and API end up on different sites, cookie needs `SameSite=None; Secure`. Revisit when hosting is decided |
-| Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection             |
-| Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas        |
-| Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                |
-| Logging            | `pino`. Never log passwords, tokens or prompt text                                                              |
-| Secrets            | Only in environment variables, never in the repo                                                                |
+| Area               | Rule                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CORS               | HTTP server allows only `WEB_ORIGIN`, with credentials                                                                                                                                                           |
+| CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests (see below)                                                                                                   |
+| Cross-site hosting | TODO(hosting): if web and API end up on different sites, cookie needs `SameSite=None; Secure`; on different hosts the web proxy cannot see the API's cookie (7.1). Preferred: serve the API under the web origin |
+| Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection                                                                                                              |
+| Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas                                                                                                         |
+| Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                                                                                                                 |
+| Logging            | `pino`. Never log passwords, tokens or prompt text                                                                                                                                                               |
+| Secrets            | Only in environment variables, never in the repo                                                                                                                                                                 |
 
 - Origin check: on every request except GET, HEAD and OPTIONS, an `Origin` header that is present must equal `WEB_ORIGIN` (`Origin: null` included), otherwise `403 FORBIDDEN`. A missing `Origin` is allowed for non-browser tools: browsers send `Origin` on cross-origin non-GET requests, and the `SameSite=Lax` cookie is not sent on cross-site POSTs anyway.
 - `trust proxy` is off. TODO(hosting): set it to the proxy hop count when hosting is decided, or every client behind the proxy shares one rate limit key.

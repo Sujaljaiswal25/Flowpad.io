@@ -57,16 +57,41 @@ export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 // ---- Auth (LLD 5.2, 5.3) ----
 
-/** Emails are compared trimmed and lowercased everywhere (unique in the database). */
-const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
-
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
+export const NAME_MAX = 60;
+
+/**
+ * Every auth validation message, in one place. Shown in the forms and returned by the
+ * server. They never quote the submitted value.
+ */
+export const AUTH_MESSAGES = {
+  nameRequired: "Enter your name.",
+  nameTooLong: `Use at most ${NAME_MAX} characters.`,
+  emailInvalid: "Enter a valid email address.",
+  passwordRequired: "Enter your password.",
+  passwordTooShort: `Use at least ${PASSWORD_MIN} characters.`,
+  passwordTooLong: `Use at most ${PASSWORD_MAX} characters.`,
+} as const;
+
+/** Emails are compared trimmed and lowercased everywhere (unique in the database). */
+const emailSchema = z
+  .string({ error: AUTH_MESSAGES.emailInvalid })
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ error: AUTH_MESSAGES.emailInvalid }).max(254, AUTH_MESSAGES.emailInvalid));
 
 export const signupBodySchema = z.object({
-  name: z.string().trim().min(1).max(60),
+  name: z
+    .string({ error: AUTH_MESSAGES.nameRequired })
+    .trim()
+    .min(1, AUTH_MESSAGES.nameRequired)
+    .max(NAME_MAX, AUTH_MESSAGES.nameTooLong),
   email: emailSchema,
-  password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX),
+  password: z
+    .string({ error: AUTH_MESSAGES.passwordTooShort })
+    .min(PASSWORD_MIN, AUTH_MESSAGES.passwordTooShort)
+    .max(PASSWORD_MAX, AUTH_MESSAGES.passwordTooLong),
 });
 
 export type SignupBody = z.infer<typeof signupBodySchema>;
@@ -74,7 +99,10 @@ export type SignupBody = z.infer<typeof signupBodySchema>;
 /** No minimum beyond 1: old rules must not lock anyone out; the hash check decides. */
 export const signinBodySchema = z.object({
   email: emailSchema,
-  password: z.string().min(1).max(PASSWORD_MAX),
+  password: z
+    .string({ error: AUTH_MESSAGES.passwordRequired })
+    .min(1, AUTH_MESSAGES.passwordRequired)
+    .max(PASSWORD_MAX, AUTH_MESSAGES.passwordTooLong),
 });
 
 export type SigninBody = z.infer<typeof signinBodySchema>;
