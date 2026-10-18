@@ -102,4 +102,41 @@ describe("api client", () => {
     });
     expect(NETWORK_ERROR_MESSAGE).toMatch(/^Can't reach the server/);
   });
+
+  it("calls the canvas routes with the right method, path and body", async () => {
+    const meta = {
+      id: "cmb1x2y3z0000abcd1234efgh",
+      title: "Plan",
+      thumbnail: null,
+      createdAt: "2026-10-18T10:00:00.000Z",
+      updatedAt: "2026-10-18T10:00:00.000Z",
+    };
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      if (init.method === "GET") return jsonResponse(200, { canvases: [] });
+      return jsonResponse(init.method === "POST" ? 201 : 200, { canvas: meta });
+    });
+    const api = createApi(BASE, fetchImpl);
+    await expect(api.listCanvases()).resolves.toEqual({ canvases: [] });
+    await expect(api.createCanvas({})).resolves.toEqual({ canvas: meta });
+    await expect(api.renameCanvas(meta.id, { title: "New" })).resolves.toEqual({ canvas: meta });
+    await expect(api.deleteCanvas(meta.id)).resolves.toBeUndefined();
+
+    const calls = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(
+      ([url, init]) => [init.method, url.slice(BASE.length), init.body],
+    );
+    expect(calls).toEqual([
+      ["GET", "/canvases", undefined],
+      ["POST", "/canvases", "{}"],
+      ["PATCH", `/canvases/${meta.id}`, '{"title":"New"}'],
+      ["DELETE", `/canvases/${meta.id}`, undefined],
+    ]);
+  });
+
+  it("encodes the canvas id in the path", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    await createApi(BASE, fetchImpl).deleteCanvas("../auth/me");
+    const [url] = fetchImpl.mock.calls[0] as unknown as [string];
+    expect(url).toBe(`${BASE}/canvases/..%2Fauth%2Fme`);
+  });
 });

@@ -124,3 +124,96 @@ export type UserResponse = z.infer<typeof userResponseSchema>;
 export const wsTicketResponseSchema = z.object({ ticket: z.string() });
 
 export type WsTicketResponse = z.infer<typeof wsTicketResponseSchema>;
+
+// ---- Canvases (LLD 5.3) ----
+
+export const ROLES = ["OWNER", "EDITOR", "VIEWER"] as const;
+
+export const roleSchema = z.enum(ROLES);
+
+export type Role = z.infer<typeof roleSchema>;
+
+const ROLE_RANK: Record<Role, number> = { VIEWER: 1, EDITOR: 2, OWNER: 3 };
+
+/** True if `role` is at least `minRole` (OWNER > EDITOR > VIEWER). */
+export function hasRole(role: Role, minRole: Role): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[minRole];
+}
+
+export const CANVAS_TITLE_MAX = 100;
+
+/** At most this many canvases in GET /canvases (newest first). */
+export const CANVAS_LIST_LIMIT = 200;
+
+/** Canvas validation messages. They never quote the submitted value. */
+export const CANVAS_MESSAGES = {
+  titleRequired: "Enter a title.",
+  titleTooLong: `Use at most ${CANVAS_TITLE_MAX} characters.`,
+} as const;
+
+export const canvasTitleSchema = z
+  .string({ error: CANVAS_MESSAGES.titleRequired })
+  .trim()
+  .min(1, CANVAS_MESSAGES.titleRequired)
+  .max(CANVAS_TITLE_MAX, CANVAS_MESSAGES.titleTooLong);
+
+/** No title: the database default ("Untitled"). */
+export const createCanvasBodySchema = z.object({ title: canvasTitleSchema.optional() });
+
+export type CreateCanvasBody = z.infer<typeof createCanvasBodySchema>;
+
+export const renameCanvasBodySchema = z.object({ title: canvasTitleSchema });
+
+export type RenameCanvasBody = z.infer<typeof renameCanvasBodySchema>;
+
+/** Canvas ids are Prisma `cuid()` values (cuid v1: "c" and 24 lowercase letters or digits). */
+const CANVAS_ID_PATTERN = /^c[a-z0-9]{24}$/;
+
+/** A malformed id is answered like a missing canvas (404), so it is a check, not a schema. */
+export function isCanvasId(value: unknown): value is string {
+  return typeof value === "string" && CANVAS_ID_PATTERN.test(value);
+}
+
+const isoDateSchema = z.iso.datetime();
+
+/** A canvas without its elements (POST and PATCH responses). */
+export const canvasMetaSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  thumbnail: z.string().nullable(),
+  createdAt: isoDateSchema,
+  updatedAt: isoDateSchema,
+});
+
+export type CanvasMeta = z.infer<typeof canvasMetaSchema>;
+
+/** One dashboard card. Never includes elements. */
+export const canvasSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  thumbnail: z.string().nullable(),
+  role: roleSchema,
+  updatedAt: isoDateSchema,
+});
+
+export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
+
+export const canvasListResponseSchema = z.object({ canvases: z.array(canvasSummarySchema) });
+
+export type CanvasListResponse = z.infer<typeof canvasListResponseSchema>;
+
+export const canvasResponseSchema = z.object({ canvas: canvasMetaSchema });
+
+export type CanvasResponse = z.infer<typeof canvasResponseSchema>;
+
+/**
+ * GET /canvases/:id. Elements are `unknown[]` here: the client validates each one with
+ * `canvasElementSchema` when it loads the scene, so one bad stored element cannot break the
+ * whole response.
+ */
+export const canvasDetailResponseSchema = z.object({
+  canvas: canvasMetaSchema.extend({ elements: z.array(z.unknown()) }),
+  role: roleSchema,
+});
+
+export type CanvasDetailResponse = z.infer<typeof canvasDetailResponseSchema>;

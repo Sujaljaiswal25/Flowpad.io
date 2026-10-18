@@ -24,6 +24,11 @@ type SessionValue = {
   /** Resolves false if the server could not be reached (the user stays signed in). */
   signOut: () => Promise<boolean>;
   retry: () => void;
+  /**
+   * For a 401 from any signed-in API call: the session is gone. Same loop guard as a 401
+   * from /auth/me (sign out once, redirect to /signin once per page load).
+   */
+  rejectSession: () => void;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -56,23 +61,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [loadCount, setLoadCount] = useState(0);
   const signingOut = useRef(false);
 
+  const handleRejected = useCallback(async () => {
+    if (signingOut.current) return;
+    const decision = onSessionRejected(guardState);
+    guardState = decision.state;
+    if (decision.signOut) await api.signout().catch(() => undefined);
+    if (decision.redirect) {
+      router.replace(signinUrl(window.location.pathname + window.location.search));
+    }
+  }, [router]);
+
   useEffect(() => {
     let current = true;
     void fetchSession().then(async (next) => {
       if (!current) return;
       setState(next);
-      if (next.status !== "unauthenticated" || signingOut.current) return;
-      const decision = onSessionRejected(guardState);
-      guardState = decision.state;
-      if (decision.signOut) await api.signout().catch(() => undefined);
-      if (decision.redirect) {
-        router.replace(signinUrl(window.location.pathname + window.location.search));
-      }
+      if (next.status === "unauthenticated") await handleRejected();
     });
     return () => {
       current = false;
     };
-  }, [router, loadCount]);
+  }, [handleRejected, loadCount]);
+
+  const rejectSession = useCallback(() => {
+    setState({ status: "unauthenticated", user: null });
+    void handleRejected();
+  }, [handleRejected]);
 
   const retry = useCallback(() => {
     setState(LOADING);
@@ -102,8 +116,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   const value = useMemo(
-    () => ({ user: state.user, status: state.status, signOut, retry }),
-    [state, signOut, retry],
+    () => ({ user: state.user, status: state.status, signOut, retry, rejectSession }),
+    [state, signOut, retry, rejectSession],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -11,8 +11,11 @@ import { noStore } from "./middleware/no-store.js";
 import { notFound } from "./middleware/not-found.js";
 import { originCheck } from "./middleware/origin-check.js";
 import { createAuthRateLimiter } from "./middleware/rate-limit.js";
+import { createRequireAuth } from "./middleware/require-auth.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { createCanvasesRouter } from "./routes/canvases.js";
 import { healthRouter } from "./routes/health.js";
+import { createCanvasService } from "./services/canvasService.js";
 
 export type AppOptions = {
   /** WEB_ORIGIN from config; normalized here with `new URL(...).origin`. */
@@ -59,6 +62,13 @@ export function createApp({
 
   app.use("/api/v1", healthRouter);
   app.use("/api/v1/auth", createAuthRouter({ prisma, jwt, secureCookies }));
+  app.use(
+    "/api/v1/canvases",
+    createCanvasesRouter({
+      canvasService: createCanvasService(prisma),
+      requireAuth: createRequireAuth(jwt, secureCookies),
+    }),
+  );
   if (testRoutes) app.use("/api/v1", testRoutes);
 
   app.use(notFound);

@@ -1,0 +1,273 @@
+.page {
+  min-height: 100%;
+  font-family: system-ui, sans-serif;
+  background: #f8f9fa;
+  color: #1e1e1e;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px;
+  background: #fff;
+  border-bottom: 1px solid #e3e3e8;
+}
+
+.brand {
+  font-weight: 700;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+
+.main {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.toolbar h1 {
+  font-size: 1.5rem;
+}
+
+.button,
+.primary {
+  padding: 8px 14px;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.button {
+  color: #1e1e1e;
+  background: #fff;
+  border: 1px solid #c4c4cc;
+}
+
+.primary {
+  color: #fff;
+  background: #6965db;
+  border: 1px solid #6965db;
+}
+
+.button:disabled,
+.primary:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.button:focus-visible,
+.primary:focus-visible,
+.optionsButton:focus-visible,
+.menuItem:focus-visible,
+.cardLink:focus-visible,
+.titleInput:focus-visible {
+  outline: 2px solid #6965db;
+  outline-offset: 2px;
+}
+
+.alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff5f5;
+  border: 1px solid #ffc9c9;
+  color: #a51d1d;
+  font-size: 0.875rem;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 64px 16px;
+  text-align: center;
+  color: #5c5c66;
+}
+
+.state h2 {
+  font-size: 1.125rem;
+  color: #1e1e1e;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  list-style: none;
+}
+
+/* The title link stretches over the whole card (::after); the options sit above it. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: visible;
+  background: #fff;
+  border: 1px solid #e3e3e8;
+  border-radius: 12px;
+}
+
+.card:hover {
+  border-color: #c4c4cc;
+}
+
+.thumbnail {
+  aspect-ratio: 16 / 10;
+  border-radius: 12px 12px 0 0;
+  background:
+    radial-gradient(circle, #dee2e6 1px, transparent 1px) 0 0 / 16px 16px,
+    #f1f3f5;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+
+.cardTitle {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+
+.titleInput {
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid #c4c4cc;
+  border-radius: 6px;
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: #5c5c66;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #e7f5ff;
+  color: #1864ab;
+}
+
+.badge[data-role="OWNER"] {
+  background: #f3f0ff;
+  color: #5f3dc4;
+}
+
+.badge[data-role="VIEWER"] {
+  background: #f1f3f5;
+  color: #495057;
+}
+
+.options {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 1;
+}
+
+.optionsButton {
+  width: 32px;
+  height: 32px;
+  font-size: 1.125rem;
+  line-height: 1;
+  color: #1e1e1e;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+.menuItem {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  color: #1e1e1e;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: #f1f3f5;
+}
+
+.danger {
+  color: #c92a2a;
+}
+
+.dangerButton {
+  border-color: #e03131;
+  background: #e03131;
+  color: #fff;
+}
+
+.dangerButton:hover {
+  background: #c92a2a;
+}
+
+.dialogLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}

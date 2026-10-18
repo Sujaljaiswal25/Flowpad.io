@@ -37,11 +37,14 @@ apps/
   web/                    Next.js App Router
     app/                  routes: / (landing) and /draw (guest, no session); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
-                          (app)/dashboard (placeholder)
+                          (app)/dashboard, (app)/canvas/[id] (placeholder until 3.6)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only
-    components/auth/      SessionProvider (useSession), SessionGate, SigninForm, SignupForm,
+    components/auth/      SessionProvider (useSession, rejectSession for any 401), SessionGate,
+                          SigninForm, SignupForm,
                           TextField, use-auth-form.ts (validation, double-submit guard, focus)
-    components/dashboard/ DashboardPlaceholder
+    components/dashboard/ Dashboard, CanvasCard (title Link, options: rename/delete),
+                          DeleteCanvasDialog (shared Modal), use-canvases.ts (list, refetch,
+                          optimistic rename, delete), use-now.ts, CanvasPagePlaceholder
     components/editor/    EditorLoader (dynamic, ssr: false) -> Editor (client only) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
@@ -84,6 +87,7 @@ apps/
     lib/config.ts         NEXT_PUBLIC_* env
     lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
                           lib/api-client.ts is the app instance
+    lib/dashboard/        relative-time.ts (formatEdited), rename.ts (createRenameSession)
     lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER), safe-next-path.ts,
                           form-errors.ts, session-guard.ts (loop guard)
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
@@ -101,7 +105,8 @@ apps/
                           config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS,
                           password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
                           middleware/ (error-handler, not-found, validate, origin-check,
-                          rate-limit, no-store, require-auth); routes/ (health.ts, auth.ts);
+                          rate-limit, no-store, require-auth, require-role); routes/ (health.ts,
+                          auth.ts, canvases.ts); services/canvasService.ts;
                           test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
                           setup, context; test-env.ts reads TEST_DATABASE_URL)
   ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
@@ -127,7 +132,8 @@ packages/
                           findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
                           viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts,
-                          api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails)
+                          api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
+                          roles and hasRole, canvas request/response schemas, isCanvasId)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -247,8 +253,9 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages.
-- Now: 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard.
+- Now: 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Not in 3.4: the redacting canvas serializer. It moves to the share-link task in phase 4.
 - Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).
 
 Patterns every change must follow:

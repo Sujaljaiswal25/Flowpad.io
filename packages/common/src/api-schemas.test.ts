@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   apiErrorSchema,
+  CANVAS_MESSAGES,
+  CANVAS_TITLE_MAX,
+  canvasDetailResponseSchema,
+  canvasListResponseSchema,
+  canvasResponseSchema,
+  createCanvasBodySchema,
+  hasRole,
+  isCanvasId,
+  renameCanvasBodySchema,
+  ROLES,
   AUTH_MESSAGES,
   ERROR_CODES,
   ERROR_STATUS,
@@ -173,5 +183,93 @@ describe("auth messages", () => {
     expect(issuesOf(signinBodySchema, { email: "a@b.co", password: "" })).toEqual([
       AUTH_MESSAGES.passwordRequired,
     ]);
+  });
+});
+
+describe("hasRole", () => {
+  it("orders OWNER > EDITOR > VIEWER", () => {
+    const expected: Record<string, boolean> = {
+      "OWNER>=OWNER": true,
+      "OWNER>=EDITOR": true,
+      "OWNER>=VIEWER": true,
+      "EDITOR>=OWNER": false,
+      "EDITOR>=EDITOR": true,
+      "EDITOR>=VIEWER": true,
+      "VIEWER>=OWNER": false,
+      "VIEWER>=EDITOR": false,
+      "VIEWER>=VIEWER": true,
+    };
+    for (const role of ROLES) {
+      for (const min of ROLES) {
+        expect(hasRole(role, min), `${role}>=${min}`).toBe(expected[`${role}>=${min}`]);
+      }
+    }
+  });
+});
+
+describe("canvas title schemas", () => {
+  it("trims the title and makes it optional on create", () => {
+    expect(createCanvasBodySchema.parse({})).toEqual({});
+    expect(createCanvasBodySchema.parse({ title: "  Plan  " })).toEqual({ title: "Plan" });
+    expect(
+      renameCanvasBodySchema.parse({ title: "x".repeat(CANVAS_TITLE_MAX) }).title,
+    ).toHaveLength(CANVAS_TITLE_MAX);
+  });
+
+  it("rejects empty, whitespace-only, too long and missing titles without quoting them", () => {
+    const cases: unknown[] = [{ title: "" }, { title: "   " }, { title: "y".repeat(101) }, {}];
+    for (const body of cases) {
+      const result = renameCanvasBodySchema.safeParse(body);
+      expect(result.success).toBe(false);
+      if (result.success) continue;
+      const message = result.error.issues[0]?.message ?? "";
+      expect(Object.values(CANVAS_MESSAGES)).toContain(message);
+      expect(message).not.toContain("yyy");
+    }
+    expect(createCanvasBodySchema.safeParse({ title: "   " }).success).toBe(false);
+  });
+});
+
+describe("isCanvasId", () => {
+  it("accepts a cuid and rejects anything else", () => {
+    expect(isCanvasId("cmb1x2y3z0000abcd1234efgh")).toBe(true);
+    for (const bad of ["", "x", "not-a-cuid", "CMB1X2Y3Z0000ABCD1234EFGH", "c".repeat(26), 42]) {
+      expect(isCanvasId(bad), String(bad)).toBe(false);
+    }
+  });
+});
+
+describe("canvas response schemas", () => {
+  const meta = {
+    id: "cmb1x2y3z0000abcd1234efgh",
+    title: "Plan",
+    thumbnail: null,
+    createdAt: "2026-10-18T10:00:00.000Z",
+    updatedAt: "2026-10-18T11:00:00.000Z",
+  };
+
+  it("parses the list without elements", () => {
+    const summary = {
+      id: meta.id,
+      title: "Plan",
+      thumbnail: null,
+      role: "VIEWER",
+      updatedAt: meta.updatedAt,
+    };
+    const parsed = canvasListResponseSchema.parse({ canvases: [{ ...summary, elements: [1] }] });
+    expect(parsed.canvases[0]).toEqual(summary);
+  });
+
+  it("parses a canvas with elements and role", () => {
+    const parsed = canvasDetailResponseSchema.parse({
+      canvas: { ...meta, elements: [{ a: 1 }] },
+      role: "OWNER",
+    });
+    expect(parsed.canvas.elements).toEqual([{ a: 1 }]);
+    expect(canvasResponseSchema.parse({ canvas: meta })).toEqual({ canvas: meta });
+    expect(
+      canvasDetailResponseSchema.safeParse({ canvas: { ...meta, elements: [] }, role: "ADMIN" })
+        .success,
+    ).toBe(false);
   });
 });

@@ -280,7 +280,7 @@ src/
 
 - Middleware order: pino-http, helmet, CORS (only `WEB_ORIGIN`, normalized once with `new URL(...).origin`, with credentials), origin check, auth rate limit, `express.json` (1 MB), cookie-parser, routes, not found, error handler. Express 5 forwards rejected async handlers to the error handler, so no async wrapper.
 - `requireAuth` reads the JWT cookie and sets `req.user`.
-- `requireRole(min)` loads the user's `CanvasMember` row and compares roles (OWNER > EDITOR > VIEWER). A non-member gets `404`, not `403`, so canvas ids cannot be probed.
+- `requireRole(min)` loads the user's `CanvasMember` row and compares roles (OWNER > EDITOR > VIEWER, `hasRole` in `common`) and sets `req.membership`. A non-member gets `404`, not `403`, so canvas ids cannot be probed; a malformed `:id` (not a cuid, `isCanvasId`) gets the same `404` without a database read. It runs before body validation, so a non-member never learns whether a body was valid.
 - `validate(schema, 'body' | 'params' | 'query')` parses with the shared zod schema and returns `400 VALIDATION_ERROR` with `details: { issues: [{ path, message }] }` (never the submitted values). Express 5 `req.query` is read-only, so parsed query values go to `res.locals.query`. JSON is enforced implicitly: a non-JSON body is not parsed and fails the schema.
 - Error handler: `AppError(code, status, message, details?)` is sent as 5.4. Body-parser errors become `PAYLOAD_TOO_LARGE` (over 1 MB) or `VALIDATION_ERROR`. Anything else (including non-Error throws) is logged and sent as `INTERNAL` with a generic message, never the message or stack. If headers were already sent, the error goes to Express.
 - IP rate limit on `/auth/*` (10 requests per minute, any path under `/auth`, sends `Retry-After`). The store is in memory: it resets on restart and is not shared between instances. `trust proxy` is off, so the key is the socket address. TODO(hosting): set `trust proxy` to the proxy hop count when hosting is decided.
@@ -327,6 +327,14 @@ Base path `/api/v1`. "Min role" is the lowest canvas role allowed.
 | `POST /canvases/:id/ai/generate`           | yes  | EDITOR         | `{prompt}` (1 to 500 chars) returns `{elements, usage}`                          |
 
 An unauthenticated call to `/share/:token/join` returns 401, and the frontend sends the user to sign in and back to `/join/:token`.
+
+Canvas routes (task 3.4):
+
+- `POST /canvases` and `PATCH /canvases/:id` return `{canvas}` **without** elements (`id, title, thumbnail, createdAt, updatedAt`); only `GET /canvases/:id` includes them. There, `elements` is `unknown[]` in the response schema and the client validates each one with `canvasElementSchema` when it loads the scene, so one bad stored element cannot break the response.
+- Titles are trimmed, 1 to 100 characters. A missing title on create uses the database default `"Untitled"`.
+- `GET /canvases` returns at most 200 canvases (`CANVAS_LIST_LIMIT`), newest `updatedAt` first, and never elements.
+- Create is one nested write (Canvas plus the OWNER `CanvasMember`), so one transaction. A valid session whose user was deleted gets 401 and nothing is written.
+- TODO(hardening): a per-user write rate limit on `POST /canvases` (phase 6).
 
 ### 5.4 Error format
 

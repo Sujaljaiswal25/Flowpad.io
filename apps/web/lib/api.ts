@@ -1,8 +1,13 @@
 import {
   apiErrorSchema,
+  canvasDetailResponseSchema,
+  canvasListResponseSchema,
+  canvasResponseSchema,
   userResponseSchema,
   wsTicketResponseSchema,
+  type CreateCanvasBody,
   type ErrorCode,
+  type RenameCanvasBody,
   type SigninBody,
   type SignupBody,
 } from "@repo/common";
@@ -41,6 +46,8 @@ async function readJson(response: Response): Promise<unknown> {
     return undefined;
   }
 }
+
+const canvasPath = (id: string) => `/canvases/${encodeURIComponent(id)}`;
 
 export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => fetch(input, init)) {
   const base = baseUrl.replace(/\/+$/, "");
@@ -88,6 +95,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
     signout: () => requestEmpty("POST", "/auth/signout"),
     me: () => request("GET", "/auth/me", userResponseSchema),
     wsTicket: () => request("POST", "/auth/ws-ticket", wsTicketResponseSchema),
+    listCanvases: () => request("GET", "/canvases", canvasListResponseSchema),
+    createCanvas: (body: CreateCanvasBody) =>
+      request("POST", "/canvases", canvasResponseSchema, body),
+    getCanvas: (id: string) => request("GET", canvasPath(id), canvasDetailResponseSchema),
+    renameCanvas: (id: string, body: RenameCanvasBody) =>
+      request("PATCH", canvasPath(id), canvasResponseSchema, body),
+    deleteCanvas: (id: string) => requestEmpty("DELETE", canvasPath(id)),
   };
 }
 
