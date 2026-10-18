@@ -163,6 +163,12 @@ importers:
       '@repo/common':
         specifier: workspace:*
         version: link:../../packages/common
+      '@repo/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       pino:
         specifier: 10.4.0
         version: 10.4.0

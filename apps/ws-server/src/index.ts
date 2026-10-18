@@ -1,30 +1,41 @@
-import { pino } from "pino";
-import { WebSocketServer, type RawData } from "ws";
+import { getPrisma } from "@repo/db";
+import { createTicketVerifier } from "./auth/ticket.js";
+import { systemClock } from "./clock.js";
 import { config } from "./config.js";
-import { echo } from "./echo.js";
+import { createLogger } from "./logger.js";
+import { createWsServer } from "./server.js";
+import { createShutdown } from "./shutdown.js";
+import { createPrismaStore } from "./store/prisma-store.js";
 
-const MAX_PAYLOAD_BYTES = 512 * 1024;
+const logger = createLogger();
+const prisma = getPrisma(config.DATABASE_URL);
 
-const logger = pino();
-
-function toText(data: RawData): string {
-  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
-  return data.toString("utf8");
-}
-
-const wss = new WebSocketServer({
-  port: config.WS_PORT,
-  path: "/ws",
-  maxPayload: MAX_PAYLOAD_BYTES,
+const server = createWsServer({
+  webOrigin: config.WEB_ORIGIN,
+  ticketVerifier: createTicketVerifier({ secret: config.JWT_SECRET, clock: systemClock }),
+  store: createPrismaStore(prisma),
+  logger,
 });
 
-wss.on("connection", (socket) => {
-  socket.on("message", (data) => {
-    socket.send(echo(toText(data)));
-  });
+// TODO(phase 4): the internal listener on WS_INTERNAL_PORT (LLD 6.8).
+
+const port = await server.listen(config.WS_PORT);
+logger.info({ port }, "ws-server listening");
+logger.warn(
+  "Run ONE ws-server instance only: rooms live in this process's memory, so a second instance " +
+    "would hold its own copy of a canvas and overwrite saves (LLD 6.5).",
+);
+
+const shutdown = createShutdown({
+  stopAccepting: () => server.stopAccepting(),
+  flushAll: () => server.rooms.flushAll(),
+  closeSockets: (code, reason) => server.closeSockets(code, reason),
+  exit: (code) => {
+    void prisma.$disconnect().finally(() => process.exit(code));
+  },
+  clock: systemClock,
+  logger,
 });
 
-wss.on("listening", () => {
-  logger.info({ port: config.WS_PORT }, "ws-server listening");
-});
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));

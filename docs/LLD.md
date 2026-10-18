@@ -90,7 +90,8 @@ interface CanvasElement {
 - Text inside a shape is a field on the shape (`text`), not a separate element. Arrow labels are drawn at the arrow midpoint. This avoids container binding (PRD ED-14).
 - `text` is at most `MAX_TEXT_LENGTH` (5,000) characters, enforced by the schema and by the editing textarea (`maxLength`, and the store caps what is typed).
 - Every local change sets `version += 1`, a new random `versionNonce`, and `updatedAt = Date.now()`.
-- Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves.
+- Deleting sets `isDeleted: true` (tombstone). The WS server prunes tombstones older than 30 days when it saves, by their client-set `updatedAt` (a future `updatedAt` counts as now). Accepted for v1: a client whose clock is far behind can get a tombstone pruned early.
+- Size limits (`ELEMENT_LIMITS`): numbers (coordinates, sizes, angle, stroke width, roundness, zIndex, font size, points) within +-10,000,000 and finite; ids and `groupIds` entries 1 to 64 characters; colors up to 64; `fontFamily` up to 200; up to 50 `groupIds`; up to 5,000 `points`; image `src` up to 500,000 characters. `version` is a safe integer from 1, `versionNonce` a safe integer, `updatedAt` 0 to `MAX_SAFE_INTEGER`. Elements outside them fail the schema (dropped on import and on load).
 - New elements get `zIndex = max + 1`. Reordering sets a value between two neighbours, so only one element changes.
 - **Layer order** (`z-order.ts`, PRD ED-9): `bringToFront`, `sendToBack`, `bringForward`, `sendBackward` move the selection as **one block** that keeps its own order; forward/backward jump past the next unselected element (another group counts as one unit, so a move never lands between its members), and the selection is grown to whole groups. Only moved elements change: they get fractional values between their new neighbours (front: `max + 1…`, back: `min − 1…`). If the step between new values would be under `1e-6`, every live element is renumbered `1..n` in the new order (rare; one commit). Tombstones are ignored.
 - **Groups** (`groups.ts`, PRD ED-6): `groupIds` is ordered innermost first, outermost last and never contains duplicates. `groupElements` (two or more live elements) appends one new outermost id; `ungroupElements` removes the outermost id. `expandToGroups` grows ids to every member of their outermost groups, never including locked or deleted members.
@@ -380,9 +381,13 @@ The prompt is never stored and never logged. Only the prompt text goes to Gemini
 
 ### 6.1 Connection
 
-- Endpoint `/ws?ticket=<jwt>`. The server checks the `Origin` header against `WEB_ORIGIN`, then verifies the ticket (signature, expiry, `typ: 'ws'`, and a one-time `jti` kept in memory). Failure closes with `4401`.
-- After connecting, the client must send `join_room` within 10 seconds. Role is read from `CanvasMember` at join time (not trusted from the client).
+- Endpoint `/ws?ticket=<jwt>`: an HTTP server with `ws` in `noServer` mode, upgrading only on `/ws` (anything else gets HTTP 404).
+- `Origin`: if present it must equal the normalized `WEB_ORIGIN` (`new URL(...).origin`; `null` never matches), otherwise HTTP 403 **before** the upgrade. A missing `Origin` is allowed (non-browser tools), as in section 10.
+- The ticket is verified before the upgrade: HS256, expiry (5 s tolerance), `typ: 'ws'`, `sub`, and a one-time `jti` kept in memory until the ticket expires. A bad, expired or reused ticket is still upgraded and then closed with `4401`, so the browser sees the code (a refused upgrade only shows as 1006). The claim names, algorithm and tolerance live in `common` (`jwt-claims.ts`); each server keeps its own sign or verify code.
+- After connecting, the client must send `join_room` within 10 seconds (else `4408`). Role and name are read from `CanvasMember` at join time (not trusted from the client). A non-member and a missing canvas both get `4404` after the same membership query, so canvas ids cannot be probed (the membership row is gone with the canvas).
+- Each connection's messages are handled one at a time, in arrival order: a `join_room` finishes (including the room load) before the next message is looked at. Rate limits (6.7) apply on arrival.
 - Heartbeat: server pings every 30 seconds and terminates connections that miss a pong. `maxPayload` is 512 KB.
+- The request URL is never logged (the ticket is in its query): logs carry the path only, and every logged string (messages, stacks, `ws` library errors) has its query string redacted.
 
 ### 6.2 Message envelope
 
@@ -392,23 +397,23 @@ Every message is JSON `{ "type": string, "payload": object }`, validated with a 
 
 | Type              | Payload                       | Rule                                                                            |
 | ----------------- | ----------------------------- | ------------------------------------------------------------------------------- |
-| `join_room`       | `{canvasId}`                  | Must be a member. One room per connection                                       |
-| `leave_room`      | `{}`                          | Leaves the room                                                                 |
+| `join_room`       | `{canvasId}`                  | Must be a member. One room per connection (another join gets `ALREADY_IN_ROOM`) |
+| `leave_room`      | `{}`                          | Leaves the room and the server closes the connection with `1000`                |
 | `elements_update` | `{elements: CanvasElement[]}` | EDITOR or OWNER only. Max 200 elements per message                              |
 | `cursor_move`     | `{x, y}`                      | Scene coordinates. Allowed for viewers. Client throttles to about 20 per second |
 
 ### 6.4 Server to client
 
-| Type              | Payload                             | When                                                                                            |
-| ----------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `room_state`      | `{canvasId, role, elements, users}` | Reply to `join_room` (full scene)                                                               |
-| `elements_update` | `{from, elements}`                  | Other users' accepted changes. `from` is a user id, or `server` when it corrects a stale sender |
-| `cursor_update`   | `{userId, x, y}`                    | Another user's pointer                                                                          |
-| `user_joined`     | `{userId, name, color}`             | Presence                                                                                        |
-| `user_left`       | `{userId}`                          | Presence                                                                                        |
-| `saved`           | `{at}`                              | After each successful save to the database. Drives the "All changes saved" label                |
-| `role_changed`    | `{role}`                            | Owner changed this user's role                                                                  |
-| `error`           | `{code, message}`                   | Validation, permission or limit problems                                                        |
+| Type              | Payload                             | When                                                                                                                                                       |
+| ----------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room_state`      | `{canvasId, role, elements, users}` | Reply to `join_room` (full scene)                                                                                                                          |
+| `elements_update` | `{from, elements}`                  | Other users' accepted changes. `from` is a user id, or `server` when it corrects a stale sender                                                            |
+| `cursor_update`   | `{userId, x, y}`                    | Another user's pointer                                                                                                                                     |
+| `user_joined`     | `{userId, name, color}`             | Presence                                                                                                                                                   |
+| `user_left`       | `{userId}`                          | Presence                                                                                                                                                   |
+| `saved`           | `{at, ack}`                         | After each successful save, per connection. `ack`: this connection's `elements_update` messages applied before the flush began. Drives "All changes saved" |
+| `role_changed`    | `{role}`                            | Owner changed this user's role                                                                                                                             |
+| `error`           | `{code, message}`                   | Validation, permission or limit problems                                                                                                                   |
 
 **Examples**
 
@@ -422,7 +427,9 @@ Every message is JSON `{ "type": string, "payload": object }`, validated with a 
 { "type": "error", "payload": { "code": "FORBIDDEN", "message": "Viewers cannot edit" } }
 ```
 
-**Close codes:** `4401` bad or expired ticket, `4403` not a member or removed, `4404` canvas not found or deleted, `4408` no `join_room` in time, `4429` too many violations.
+**Close codes** (`WS_CLOSE`): `1000` after `leave_room`, `1001` server shutting down (reconnect), `1011` internal error (room load failed), `1013` too far behind on broadcasts (send buffer over about 24 MB; reconnect and re-sync), `4401` bad, expired or reused ticket, `4403` removed from the canvas (phase 4), `4404` canvas not found, deleted, or not a member (at join), `4408` no `join_room` in time, `4429` too many violations.
+
+**Error codes** (`error.code`): `VALIDATION_ERROR` (not JSON or fails the schema), `FORBIDDEN` (viewer edit), `CANVAS_FULL`, `RATE_LIMITED`, `ALREADY_IN_ROOM`, `NOT_IN_ROOM` (`elements_update` before joining), `INTERNAL`. A message dropped with `FORBIDDEN`, `CANVAS_FULL` or `RATE_LIMITED` does **not** count toward `ack`; the client re-syncs (task 3.6).
 
 ### 6.5 Rooms and persistence
 
@@ -440,10 +447,17 @@ interface Room {
 2. **Edit:** merge (6.6), mark `dirty`, schedule a flush.
 3. **Flush:** debounce 2 seconds after the last change, at most 10 seconds between flushes. Writes the whole elements array, prunes old tombstones, then sends `saved` to the room.
 4. **Last client leaves:** flush, then drop the room after 30 seconds of being empty.
-5. **Shutdown (SIGTERM):** flush all dirty rooms before exiting.
-6. A canvas can hold at most 5,000 elements. Updates that would exceed it return `error` code `CANVAS_FULL`.
+5. **Shutdown (SIGTERM/SIGINT):** stop accepting, flush all dirty rooms (at most 10 seconds), close the sockets with `1001`, exit. A second signal exits at once.
+6. **Caps** (`ws-messages.ts`): at most 5,000 live elements, 10,000 stored (live plus tombstones) and about 20 MB serialized per canvas. When the stored cap is hit, the oldest tombstones are pruned first (never one accepted in the same message). A message that would still break a cap (and makes it worse) is refused as a whole with `CANVAS_FULL`.
 
-v1 runs as a single WS instance. Scaling out later needs Redis pub/sub between instances and a room owner per canvas.
+Details:
+
+- Concurrent first joins share **one** load. A failed load is not kept (the next join loads again) and is never flushed. Stored elements that fail the schema are dropped (only their count is logged). A join cancels the room's 30 second drop timer.
+- A flush snapshots the scene (after pruning old tombstones) and each connection's ack count when it **starts**; changes during the flush keep the room dirty for the next one. Flushes never overlap. It writes with `updateMany` and sets `updatedAt` explicitly. A failed flush keeps the room dirty and retries with backoff (1, 2, 4 ... up to 30 seconds), logged by error name and code only. If the canvas no longer exists, the room's clients are closed with `4404` and the room is dropped. An empty room whose flush keeps failing is kept until it saves.
+- Every processed `elements_update` counts toward `ack` and marks the room dirty, even when all its elements were stale, so the sender still gets a `saved`.
+- Broadcasts check each receiver's `bufferedAmount` first; a receiver over the limit is closed with `1013` instead of being sent more. Direct replies (such as `room_state`) are not limited.
+
+v1 runs as a **single** WS instance (logged at startup): two instances would each hold their own copy of a canvas and overwrite each other's saves. Scaling out later needs Redis pub/sub between instances and a room owner per canvas.
 
 ### 6.6 Handling `elements_update`
 
@@ -472,7 +486,8 @@ Sender permission is checked first: a `VIEWER` gets `error FORBIDDEN` and the me
 
 ### 6.7 Limits and reconnection
 
-- Per connection: up to 30 `elements_update` messages per second. Cursor messages above 30 per second are dropped silently. More than 3 violations in 10 seconds closes with `4429`.
+- Per connection: `elements_update` through a token bucket (burst 50, refilled at 30 per second); a message over it gets `error RATE_LIMITED` and counts as a violation. Cursor messages above 30 per second are dropped silently (not a violation). Invalid messages (`VALIDATION_ERROR`) are violations too. More than 3 violations in 10 seconds closes with `4429`.
+- Dev check: `npx tsx scripts/smoke.ts` in `apps/ws-server` (needs `pnpm dev`) signs up a throwaway user, gets a real ticket, joins a new canvas, sends one element and waits for `saved`. Not part of the test suite.
 - **Client reconnect:** exponential backoff (1 s, 2 s, 4 s, up to 15 s, with jitter). Each attempt fetches a new ticket. While offline, local edits are kept in a map by element id (latest wins).
 - **After reconnect:** the client sends `join_room`, receives `room_state`, merges it with `shouldAccept`, then resends every local element that is newer than the server copy. This also covers a server restart.
 
@@ -747,7 +762,7 @@ All export runs on the client, so no export endpoints exist.
 | CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests (see below)                                                                                                   |
 | Cross-site hosting | TODO(hosting): if web and API end up on different sites, cookie needs `SameSite=None; Secure`; on different hosts the web proxy cannot see the API's cookie (7.1). Preferred: serve the API under the web origin |
 | Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection                                                                                                              |
-| Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 per canvas                                                                                                         |
+| Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 live / 10,000 stored / about 20 MB per canvas, per-element limits (3.1)                                            |
 | Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                                                                                                                 |
 | Logging            | `pino`. Never log passwords, tokens or prompt text                                                                                                                                                               |
 | Secrets            | Only in environment variables, never in the repo                                                                                                                                                                 |

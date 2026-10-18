@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT_LENGTH, canvasElementSchema, elementTypeSchema } from "./element.js";
+import {
+  ELEMENT_LIMITS,
+  MAX_TEXT_LENGTH,
+  canvasElementSchema,
+  elementTypeSchema,
+} from "./element.js";
 
 const base = {
   id: "el-1",
@@ -107,5 +112,65 @@ describe("canvasElementSchema", () => {
   it("strips fields that do not belong to the type", () => {
     const parsed = canvasElementSchema.parse({ ...validByType.ellipse, points: [[0, 0]] });
     expect(parsed).not.toHaveProperty("points");
+  });
+});
+
+describe("canvasElementSchema limits", () => {
+  const ok = (value: unknown) => canvasElementSchema.safeParse(value).success;
+  const max = ELEMENT_LIMITS.maxCoordinate;
+
+  it("bounds numbers to +-10 million and rejects non-finite ones", () => {
+    for (const field of ["x", "y", "width", "height", "angle", "strokeWidth", "zIndex"]) {
+      expect(ok({ ...validByType.rectangle, [field]: max }), field).toBe(true);
+      expect(ok({ ...validByType.rectangle, [field]: -max }), field).toBe(true);
+      expect(ok({ ...validByType.rectangle, [field]: max + 1 }), field).toBe(false);
+      expect(ok({ ...validByType.rectangle, [field]: -max - 1 }), field).toBe(false);
+      expect(ok({ ...validByType.rectangle, [field]: Infinity }), field).toBe(false);
+      expect(ok({ ...validByType.rectangle, [field]: NaN }), field).toBe(false);
+    }
+    expect(ok({ ...validByType.rectangle, roundness: max + 1 })).toBe(false);
+    expect(ok({ ...validByType.text, fontSize: max + 1 })).toBe(false);
+    expect(ok({ ...validByType.line, points: [[0, max + 1]] })).toBe(false);
+  });
+
+  it("keeps sync metadata as safe integers (updatedAt is epoch ms, above the coordinate cap)", () => {
+    expect(ok({ ...validByType.rectangle, updatedAt: Date.now() })).toBe(true);
+    expect(ok({ ...validByType.rectangle, updatedAt: -1 })).toBe(false);
+    expect(ok({ ...validByType.rectangle, updatedAt: Infinity })).toBe(false);
+    expect(ok({ ...validByType.rectangle, version: 0 })).toBe(false);
+    expect(ok({ ...validByType.rectangle, version: Number.MAX_SAFE_INTEGER + 2 })).toBe(false);
+    expect(ok({ ...validByType.rectangle, versionNonce: 2 ** 60 })).toBe(false);
+  });
+
+  it("caps string lengths", () => {
+    const long = (n: number) => "a".repeat(n);
+    const cases: [object, string, number][] = [
+      [validByType.rectangle, "id", ELEMENT_LIMITS.maxIdLength],
+      [validByType.rectangle, "strokeColor", ELEMENT_LIMITS.maxColorLength],
+      [validByType.rectangle, "fillColor", ELEMENT_LIMITS.maxColorLength],
+      [validByType.text, "fontFamily", ELEMENT_LIMITS.maxFontFamilyLength],
+      [validByType.image, "src", ELEMENT_LIMITS.maxImageSrcLength],
+    ];
+    for (const [sample, field, limit] of cases) {
+      expect(ok({ ...sample, [field]: long(limit) }), field).toBe(true);
+      expect(ok({ ...sample, [field]: long(limit + 1) }), field).toBe(false);
+    }
+    expect(ok({ ...validByType.rectangle, id: "" })).toBe(false);
+    const binding = (elementId: string) => ({ elementId, anchor: [0.5, 0.5] });
+    expect(ok({ ...validByType.arrow, startBinding: binding(long(65)) })).toBe(false);
+  });
+
+  it("caps groupIds and points", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`);
+    expect(ok({ ...validByType.rectangle, groupIds: ids(ELEMENT_LIMITS.maxGroupIds) })).toBe(true);
+    expect(ok({ ...validByType.rectangle, groupIds: ids(ELEMENT_LIMITS.maxGroupIds + 1) })).toBe(
+      false,
+    );
+    expect(ok({ ...validByType.rectangle, groupIds: ["a".repeat(65)] })).toBe(false);
+    const points = (n: number) => Array.from({ length: n }, (_, i) => [i, i]);
+    expect(ok({ ...validByType.freedraw, points: points(ELEMENT_LIMITS.maxPoints) })).toBe(true);
+    expect(ok({ ...validByType.freedraw, points: points(ELEMENT_LIMITS.maxPoints + 1) })).toBe(
+      false,
+    );
   });
 });

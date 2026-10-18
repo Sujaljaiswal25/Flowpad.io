@@ -109,9 +109,17 @@ apps/
                           auth.ts, canvases.ts); services/canvasService.ts;
                           test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
                           setup, context; test-env.ts reads TEST_DATABASE_URL)
-  ws-server/src/          index.ts (ws), echo.ts, config.ts (env)
+  ws-server/src/          index.ts (wiring, SIGTERM/SIGINT), server.ts (createWsServer: noServer upgrade,
+                          Origin 403, ticket, heartbeat), connection.ts (per-socket queue, join,
+                          limits), shutdown.ts (createShutdown), clock.ts (injected Clock),
+                          logger.ts (redactQuery, errorForLog), socket-sender.ts (bufferedAmount
+                          check), auth/ticket.ts (verifier + one-time jti), limits/rate-limiter.ts
+                          (token bucket, violations), rooms/ (scene.ts: applyElementsUpdate, caps,
+                          pruneExpiredTombstones; flush-scheduler.ts; room.ts; room-manager.ts;
+                          presence.ts), store/ (types.ts RoomStore, prisma-store.ts), test/
+                          (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev)
 packages/
-  common/src/             element.ts (schema), element-factory.ts (createElement, bumpElement,
+  common/src/             element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
@@ -133,7 +141,9 @@ packages/
                           viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts,
                           api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
-                          roles and hasRole, canvas request/response schemas, isCanvasId)
+                          roles and hasRole, canvas request/response schemas, isCanvasId),
+                          ws-messages.ts (client/server message unions, parseClientMessage,
+                          WS_CLOSE, canvas caps), jwt-claims.ts (claim names, HS256, tolerance)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -193,7 +203,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Every canvas route uses `requireAuth` then `requireRole(minRole)`. A non-member gets `404`, not `403`.
 - Roles on the server are the truth. Hiding buttons in the UI is not a permission check.
 - WS auth: client gets a 60 second ticket from `POST /auth/ws-ticket`, connects with `/ws?ticket=...`, then sends `join_room`. Role is read from the database at join time.
-- WS limits: payload 512 KB, 200 elements per message, 5,000 elements per canvas, 30 `elements_update` per second per connection.
+- WS limits: payload 512 KB, 200 elements per message, 5,000 live / 10,000 stored / about 20 MB per canvas, `elements_update` token bucket (burst 50, 30 per second), cursors over 30 per second dropped, more than 3 violations in 10 s closes `4429`. Close and error codes only from `WS_CLOSE` / `wsErrorCodeSchema` (LLD 6.4).
+- WS server: run ONE instance (rooms are in memory). Rooms, flushes and limits take an injected `Clock` and `RoomStore`; never touch the database or timers directly there. Never log the upgrade URL or a ticket (path only; `redactQuery` covers errors).
 - Cookies: httpOnly session cookie named `token`. Never put tokens in localStorage.
 
 ## Konva and frontend rules
@@ -253,8 +264,9 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard.
-- Now: 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server.
+- Now: 3.6 WsAdapter and editor page (use `saved.ack` and re-sync after dropped messages), 3.7 thumbnails (P1).
+- Left for phase 4 in the WS server: presence broadcasts (cursor_update, user_joined, user_left, full `users`), the internal listener on WS_INTERNAL_PORT (LLD 6.8), role_changed.
 - Not in 3.4: the redacting canvas serializer. It moves to the share-link task in phase 4.
 - Not in this phase: OAuth, password reset (post v1), collaboration features (phase 4).
 
