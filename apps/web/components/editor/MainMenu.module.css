@@ -59,8 +59,13 @@
   cursor: pointer;
 }
 
-.item:hover {
+.item:hover:not(:disabled) {
   background: #f1f3f5;
+}
+
+.item:disabled {
+  color: #adb5bd;
+  cursor: default;
 }
 
 .key {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { selectHasContent } from "../../lib/canvas/scene-selectors";
 import { measureText } from "../../lib/canvas/text-measure";
 import { afterPaint } from "../../lib/export/after-paint";
+import { copiedMessage, copyPng } from "../../lib/export/copy-png";
 import { downloadBlob, exportFileName } from "../../lib/export/download";
 import { elementsToExport } from "../../lib/export/export-elements";
 import {
@@ -43,11 +44,13 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const hasSelection = selectedIds.size > 0;
   const [options, setOptions] = useState<ExportOptions>(recallOptions);
   const [exporting, setExporting] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [svgBytes, setSvgBytes] = useState<number | null>(null);
-  /** Guards against a double click before the disabled state has rendered. */
+  /** One export or copy at a time; guards against a double click before the disabled state renders. */
   const running = useRef(false);
+  const working = exporting || copying;
   const exportRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => rememberOptions(options), [options]);
@@ -99,6 +102,25 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
     }
   };
 
+  // Copy as PNG (PRD EXP-5). No frame is yielded first: Safari needs write() inside the click
+  // (copyPng saves text, starts the export and calls write() synchronously). Scale capped at 2x.
+  const copy = async () => {
+    if (running.current) return;
+    running.current = true;
+    setCopying(true);
+    setMessage(null);
+    setSaved(null);
+    try {
+      const requested = options.scale;
+      const result = await copyPng(store, { ...effective, scale: requested }, exportPng);
+      if ("error" in result) setMessage({ text: result.error, error: true });
+      else setSaved(copiedMessage(requested, result.scale));
+    } finally {
+      running.current = false;
+      setCopying(false);
+    }
+  };
+
   const close = () => {
     if (!running.current) onClose();
   };
@@ -115,15 +137,23 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
 
   const footer = (
     <>
-      <button type="button" className={modalStyles.button} onClick={close} disabled={exporting}>
+      <button type="button" className={modalStyles.button} onClick={close} disabled={working}>
         Close
+      </button>
+      <button
+        type="button"
+        className={modalStyles.button}
+        onClick={() => void copy()}
+        disabled={working || !hasContent}
+      >
+        {copying ? "Copying..." : "Copy PNG"}
       </button>
       <button
         ref={exportRef}
         type="button"
         className={`${modalStyles.button} ${modalStyles.primary}`}
         onClick={() => void run()}
-        disabled={exporting || !hasContent || (effective.format === "png" && tooLarge)}
+        disabled={working || !hasContent || (effective.format === "png" && tooLarge)}
       >
         {exporting ? "Exporting..." : `Export ${effective.format.toUpperCase()}`}
       </button>
@@ -135,8 +165,8 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       title="Export image"
       onClose={close}
       initialFocusRef={exportRef}
-      focusKey={exporting}
-      busy={exporting}
+      focusKey={working}
+      busy={working}
       className={styles.dialog}
       footer={footer}
     >
@@ -148,7 +178,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           onSvgBytes={onSvgBytes}
         />
       )}
-      <fieldset className={styles.controls} disabled={exporting || !hasContent}>
+      <fieldset className={styles.controls} disabled={working || !hasContent}>
         <RadioGroup
           legend="Format"
           name="export-format"
@@ -183,6 +213,9 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           />
           <span>Background</span>
         </label>
+        {!options.background && (
+          <p className={modalStyles.note}>Some apps show transparent areas as black or white.</p>
+        )}
         <label className={modalStyles.check}>
           <input
             type="checkbox"

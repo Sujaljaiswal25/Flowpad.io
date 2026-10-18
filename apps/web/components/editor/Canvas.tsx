@@ -13,6 +13,7 @@ import { InteractionLayer } from "./InteractionLayer";
 import { SceneLayer } from "./SceneLayer";
 import { TextEditor } from "./TextEditor";
 import type { Size } from "./use-container-size";
+import { useCanvasFocus } from "./use-canvas-focus";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
 import { useClipboard } from "./use-clipboard";
@@ -42,6 +43,7 @@ export function Canvas({
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
   useClipboard();
+  useCanvasFocus(containerRef);
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
   useEraserTool(containerRef);

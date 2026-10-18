@@ -1,17 +1,23 @@
 "use client";
 
 import { MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent } from "react";
 import { isTypingTarget, shortcutAction } from "../../lib/canvas/shortcuts";
+import { selectHasContent } from "../../lib/canvas/scene-selectors";
+import { copiedMessage, copyPng } from "../../lib/export/copy-png";
 import { downloadBlob, exportFileName } from "../../lib/export/download";
+import { recallOptions } from "../../lib/export/export-options";
+import { exportPng } from "../../lib/export/png";
 import { addOffset, readSceneFile, replaceViewport } from "../../lib/export/import-scene";
 import type { ImportMode, ImportResult } from "../../lib/store/editor-store";
-import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { useEditorStore, useEditorStoreApi } from "../../lib/store/editor-store-context";
 import { ExportDialog } from "./ExportDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { ImportState } from "./ImportDialog";
 import styles from "./MainMenu.module.css";
+import { StatusMessage } from "./StatusMessage";
+import type { Status } from "./StatusMessage";
 import type { Size } from "./use-container-size";
 
 const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
@@ -22,14 +28,19 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
 
 /**
  * Top-left main menu: save the scene as JSON and open a JSON file (PRD EXP-2, EXP-3).
- * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), and opens the
- * export dialog (PRD EXP-6: PNG or SVG with a live preview; no shortcut, see LLD 9).
+ * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), opens the export
+ * dialog (PRD EXP-6: PNG or SVG with a live preview; no shortcut, see LLD 9) and copies the
+ * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements).
  */
 export function MainMenu({ size }: { size: Size }) {
   const store = useEditorStoreApi();
   const [open, setOpen] = useState(false);
   const [importState, setImportState] = useState<ImportState | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [status, setStatus] = useState<Status | null>(null);
+  const hasContent = useEditorStore(selectHasContent);
+  /** One copy at a time (double clicks). */
+  const copying = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -58,6 +69,28 @@ export function MainMenu({ size }: { size: Size }) {
     store.getState().endTextEdit();
     setExportOpen(true);
   };
+
+  // Copy as PNG: the selection (whole groups) if there is one, else everything, with the
+  // session's scale (at most 2x), background and padding. copyPng calls write() inside this
+  // click (Safari's user gesture), so nothing is awaited before it.
+  const copyAsPng = async () => {
+    setOpen(false);
+    if (copying.current) return;
+    copying.current = true;
+    try {
+      const { scale, background, padding } = recallOptions();
+      const selectionOnly = store.getState().selectedIds.size > 0;
+      const result = await copyPng(store, { scale, background, padding, selectionOnly }, exportPng);
+      setStatus(
+        "error" in result
+          ? { text: result.error, error: true }
+          : { text: copiedMessage(scale, result.scale), error: false },
+      );
+    } finally {
+      copying.current = false;
+    }
+  };
+  const dismissStatus = useCallback(() => setStatus(null), []);
 
   const closeExport = () => {
     setExportOpen(false);
@@ -187,6 +220,16 @@ export function MainMenu({ size }: { size: Size }) {
             >
               Export image...
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.item}
+              onMouseDown={noFocus}
+              onClick={() => void copyAsPng()}
+              disabled={!hasContent}
+            >
+              Copy as PNG
+            </button>
           </div>
         )}
         <input
@@ -199,6 +242,7 @@ export function MainMenu({ size }: { size: Size }) {
           onChange={(event) => void onFile(event)}
         />
       </div>
+      <StatusMessage status={status} onDismiss={dismissStatus} />
       {exportOpen && <ExportDialog onClose={closeExport} />}
       {importState && (
         <ImportDialog
