@@ -17,6 +17,7 @@ export * from "./jwt-claims.js";
 export * from "./linear-edit.js";
 export * from "./merge.js";
 export * from "./paste.js";
+export * from "./presence.js";
 export * from "./render-bounds.js";
 export * from "./scene-file.js";
 export * from "./style.js";

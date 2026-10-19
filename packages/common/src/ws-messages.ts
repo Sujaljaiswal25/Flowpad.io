@@ -8,6 +8,8 @@ import { canvasElementSchema, ELEMENT_LIMITS } from "./element.js";
 /** `maxPayload` of the WS server: larger frames close the connection. */
 export const WS_MAX_PAYLOAD_BYTES = 512 * 1024;
 export const WS_MAX_ELEMENTS_PER_MESSAGE = 200;
+/** room_state.users: the server sends at most this many (the earliest joined). */
+export const WS_MAX_ROOM_USERS = 200;
 /** Live (not deleted) elements per canvas. */
 export const MAX_CANVAS_ELEMENTS = 5000;
 /** Live elements plus tombstones per canvas; the oldest tombstones are pruned first. */
@@ -77,7 +79,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       canvasId: z.string(),
       role: roleSchema,
       elements: z.array(canvasElementSchema),
-      users: z.array(roomUserSchema),
+      users: z.array(roomUserSchema).max(WS_MAX_ROOM_USERS),
     }),
   ),
   /** `from` is a user id, or "server" when it corrects a stale sender. */

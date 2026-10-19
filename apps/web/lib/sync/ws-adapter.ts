@@ -7,12 +7,13 @@ import {
   type CanvasElement,
   type ClientMessage,
   type Role,
+  type RoomUser,
   type ServerMessage,
   type WsErrorCode,
 } from "@repo/common";
 import { ApiError } from "../api";
 import { createFrameBatcher, type FrameBatcher, type FrameScheduler } from "./frame-batcher";
-import type { SyncAdapter, SyncSink, SyncStatus } from "./sync-adapter";
+import type { Collaborators, SyncAdapter, SyncSink, SyncStatus } from "./sync-adapter";
 
 // Signed-in canvases (LLD 6, 7.2). The ONLY code that talks to the WebSocket. The live room
 // on the WS server is the source of truth: load() resolves with the first room_state.
@@ -139,6 +140,8 @@ export class WsAdapter implements SyncAdapter {
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private nextJoin: JoinMode = "merge";
   private role: Role | null = null;
+  /** Who is online on the current connection: room_state, then user_joined / user_left. */
+  private collaborators: Collaborators = new Map();
   /** The server's scene as this client knows it (room_state plus broadcasts). */
   private serverScene = new Map<string, CanvasElement>();
 
@@ -266,6 +269,7 @@ export class WsAdapter implements SyncAdapter {
     const id = ++this.connectionId;
     this.closeSocket();
     this.joined = false;
+    this.clearCollaborators();
     this.updateStatus();
 
     let ticket: string;
@@ -339,6 +343,7 @@ export class WsAdapter implements SyncAdapter {
     this.connectionId++;
     this.closeSocket();
     this.joined = false;
+    this.clearCollaborators();
     clearTimeout(this.retryTimer);
     clearTimeout(this.flushTimer);
     this.retryTimer = undefined;
@@ -351,6 +356,8 @@ export class WsAdapter implements SyncAdapter {
   private onClose(code: number): void {
     this.socket = null;
     this.joined = false;
+    // Offline: only the current user is shown (the header adds them); room_state rebuilds.
+    this.clearCollaborators();
     this.batcher.flush();
     if (code === WS_CLOSE.UNAUTHORIZED) {
       // A valid session can still meet a stale ticket: one immediate retry per page load.
@@ -386,6 +393,7 @@ export class WsAdapter implements SyncAdapter {
     const message: ServerMessage = parsed.data;
     switch (message.type) {
       case "room_state":
+        this.onRoomUsers(message.payload.users);
         return this.onRoomState(message.payload.elements, message.payload.role);
       case "elements_update":
         for (const element of message.payload.elements) {
@@ -401,10 +409,40 @@ export class WsAdapter implements SyncAdapter {
         return;
       case "error":
         return this.onServerError(message.payload.code);
+      case "user_joined": {
+        const { userId, name, color } = message.payload;
+        const next = new Map(this.collaborators);
+        next.set(userId, { name, color });
+        return this.setCollaborators(next);
+      }
+      case "user_left": {
+        if (!this.collaborators.has(message.payload.userId)) return;
+        const next = new Map(this.collaborators);
+        next.delete(message.payload.userId);
+        return this.setCollaborators(next);
+      }
       default:
-        // TODO(phase 4): presence (cursor_update, user_joined, user_left) and role_changed.
+        // TODO(phase 4): cursor_update and role_changed.
         return;
     }
+  }
+
+  // ---- presence ----
+
+  /** room_state replaces the whole list (a reconnect leaves no stale users). */
+  private onRoomUsers(users: RoomUser[]): void {
+    this.setCollaborators(
+      new Map(users.map(({ userId, name, color }) => [userId, { name, color }])),
+    );
+  }
+
+  private setCollaborators(next: Collaborators): void {
+    this.collaborators = next;
+    this.sink?.setCollaborators(next);
+  }
+
+  private clearCollaborators(): void {
+    if (this.collaborators.size > 0) this.setCollaborators(new Map());
   }
 
   private onRoomState(elements: CanvasElement[], role: Role): void {

@@ -8,5 +8,6 @@ export function createSyncSink(store: EditorStoreApi): SyncSink {
     getElements: () => store.getState().elements,
     replaceElements: (elements) => store.getState().replaceElements(elements),
     setRole: (role) => store.getState().setRole(role),
+    setCollaborators: (collaborators) => store.getState().setCollaborators(collaborators),
   };
 }

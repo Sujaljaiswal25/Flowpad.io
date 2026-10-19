@@ -1,4 +1,11 @@
-import { WS_CLOSE, type CanvasElement, type Role, type ServerMessage } from "@repo/common";
+import {
+  WS_CLOSE,
+  WS_MAX_ROOM_USERS,
+  type CanvasElement,
+  type Role,
+  type RoomUser,
+  type ServerMessage,
+} from "@repo/common";
 import type { Logger } from "pino";
 import type { Clock } from "../clock.js";
 import { errorForLog } from "../logger.js";
@@ -24,6 +31,8 @@ export interface RoomClient {
   sendBroadcast(message: ServerMessage): void;
   close(code: number, reason: string): void;
 }
+
+const toRoomUser = ({ userId, name, color }: RoomClient): RoomUser => ({ userId, name, color });
 
 export type UpdateResult = { ok: true } | { ok: false; code: "CANVAS_FULL" };
 
@@ -56,6 +65,17 @@ export function createRoom({
   /** Per client: elements_update messages applied so far (the `ack` in `saved`). */
   const clients = new Map<RoomClient, { applied: number }>();
   const log = logger.child({ canvasId });
+
+  const hasUser = (userId: string) => [...clients.keys()].some((c) => c.userId === userId);
+
+  /** One entry per user (several tabs count once), in the order they first joined. */
+  function roomUsers(): RoomUser[] {
+    const users = new Map<string, RoomUser>();
+    for (const client of clients.keys()) {
+      if (!users.has(client.userId)) users.set(client.userId, toRoomUser(client));
+    }
+    return [...users.values()];
+  }
 
   async function flush(): Promise<FlushOutcome> {
     // Snapshot at the start: changes from here on stay dirty for the next flush.
@@ -94,8 +114,12 @@ export function createRoom({
   return {
     canvasId,
 
-    /** Adds the client and sends it the full scene. */
+    /**
+     * Adds the client and sends it the full scene and everyone online. The others hear
+     * user_joined only for the user's first connection (a second tab is not news).
+     */
     addClient(client: RoomClient) {
+      const isNewUser = !hasUser(client.userId);
       clients.set(client, { applied: 0 });
       client.send({
         type: "room_state",
@@ -103,15 +127,22 @@ export function createRoom({
           canvasId,
           role: client.role,
           elements: sceneElements(scene),
-          // TODO(phase 4): presence (every user in the room, user_joined / user_left).
-          users: [{ userId: client.userId, name: client.name, color: client.color }],
+          users: roomUsers().slice(0, WS_MAX_ROOM_USERS),
         },
       });
+      if (!isNewUser) return;
+      const joined: ServerMessage = { type: "user_joined", payload: toRoomUser(client) };
+      for (const other of clients.keys()) if (other !== client) other.sendBroadcast(joined);
     },
 
+    /** user_left goes out only when this was the user's last connection in the room. */
     removeClient(client: RoomClient) {
-      clients.delete(client);
+      if (!clients.delete(client) || hasUser(client.userId)) return;
+      const left: ServerMessage = { type: "user_left", payload: { userId: client.userId } };
+      for (const other of clients.keys()) other.sendBroadcast(left);
     },
+
+    users: roomUsers,
 
     has: (client: RoomClient) => clients.has(client),
     size: () => clients.size,

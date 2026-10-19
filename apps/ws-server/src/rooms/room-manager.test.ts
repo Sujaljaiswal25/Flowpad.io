@@ -48,7 +48,9 @@ describe("room manager: joining", () => {
         canvasId: CANVAS,
         role: "EDITOR",
         elements: [rect("a")],
-        users: [{ userId: client.userId, name: client.userId, color: "#000000" }],
+        users: expect.arrayContaining([
+          { userId: client.userId, name: client.userId, color: "#000000" },
+        ]),
       });
     }
   });

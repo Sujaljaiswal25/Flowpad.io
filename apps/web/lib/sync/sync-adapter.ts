@@ -5,6 +5,15 @@ import type { CanvasElement, Role } from "@repo/common";
 
 export type SyncStatus = "connecting" | "saving" | "saved" | "offline";
 
+/** Someone online in the room (presence, LLD 6.4). */
+export interface Collaborator {
+  name: string;
+  color: string;
+}
+
+/** By user id, in join order. Replaced as a whole on every change. */
+export type Collaborators = ReadonlyMap<string, Collaborator>;
+
 /** What an adapter may do to the editor store (remote changes only, never commit). */
 export interface SyncSink {
   /** Remote elements: shouldAccept, activeIds skipped, no bump, no history, not sent. */
@@ -13,6 +22,8 @@ export interface SyncSink {
   /** The server copy wins: replaces the scene as given. */
   replaceElements(elements: readonly CanvasElement[]): void;
   setRole(role: Role | null): void;
+  /** Everyone online in the room (empty while not connected). */
+  setCollaborators(collaborators: Collaborators): void;
 }
 
 export interface SyncAdapter {

@@ -42,7 +42,7 @@ import { measureText as konvaMeasureText } from "../canvas/text-measure";
 import type { MeasureText } from "../canvas/text-measure";
 import { createThrottle } from "../canvas/throttle";
 import type { Throttle } from "../canvas/throttle";
-import type { SyncAdapter } from "../sync/sync-adapter";
+import type { Collaborators, SyncAdapter } from "../sync/sync-adapter";
 import { DEFAULT_TOOL } from "./tools";
 import type { Tool } from "./tools";
 
@@ -175,6 +175,8 @@ export interface EditorState {
   historyGroup: { entry: HistoryEntry | null } | null;
   /** The caller's role on a signed-in canvas (from the server); null for guests. */
   role: Role | null;
+  /** Who is online in the room (presence), apart from the elements. Empty for guests. */
+  collaborators: Collaborators;
   /** True after the first hydrate. With `waitForLoad`, commits are ignored until then. */
   loaded: boolean;
   /**
@@ -221,6 +223,7 @@ export interface EditorActions {
    */
   replaceElements(elements: readonly CanvasElement[]): void;
   setRole(role: Role | null): void;
+  setCollaborators(collaborators: Collaborators): void;
   setTool(tool: Tool): void;
   /** Toolbar click or shortcut: select the tool and clear the lock. */
   selectTool(tool: Tool): void;
@@ -439,6 +442,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       history: emptyHistory(),
       historyGroup: null,
       role: null,
+      collaborators: new Map(),
       loaded: false,
       localCommits: 0,
 
@@ -530,6 +534,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         set({ elements, selectedIds });
       },
       setRole: (role) => set({ role }),
+      setCollaborators: (collaborators) => set({ collaborators }),
       setTool: (tool) => set({ tool }),
       selectTool: (tool) => set({ tool, toolLocked: false }),
       lockTool: (tool) => set({ tool, toolLocked: true }),

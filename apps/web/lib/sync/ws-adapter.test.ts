@@ -1,4 +1,4 @@
-import { createElement, type CanvasElement, type ServerMessage } from "@repo/common";
+import { createElement, type CanvasElement, type RoomUser, type ServerMessage } from "@repo/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
 import { createEditorStore, type EditorStoreApi } from "../store/editor-store";
@@ -65,9 +65,10 @@ const rect = (id: string, extra: Partial<CanvasElement> = {}) =>
 const roomState = (
   elements: CanvasElement[],
   role: "OWNER" | "EDITOR" | "VIEWER" = "EDITOR",
+  users: RoomUser[] = [],
 ): ServerMessage => ({
   type: "room_state",
-  payload: { canvasId: CANVAS, role, elements, users: [] },
+  payload: { canvasId: CANVAS, role, elements, users },
 });
 
 let sockets: FakeSocket[];
@@ -543,5 +544,89 @@ describe("lifecycle", () => {
     last().serverClose(1006);
     adapter.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("presence (collaborators)", () => {
+  const asha: RoomUser = { userId: "u-asha", name: "Asha", color: "#b91c1c" };
+  const ben: RoomUser = { userId: "u-ben", name: "Ben", color: "#1c5fc4" };
+  const me: RoomUser = { userId: "u-me", name: "Me", color: "#2b7a3a" };
+
+  const collaborators = (store: EditorStoreApi) =>
+    Object.fromEntries(store.getState().collaborators);
+
+  async function present(users: RoomUser[]) {
+    const ctx = setup();
+    void ctx.adapter.load();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    last().receive(roomState([], "EDITOR", users));
+    return ctx;
+  }
+
+  it("starts empty", () => {
+    expect(setup().store.getState().collaborators.size).toBe(0);
+  });
+
+  it("fills the map from room_state", async () => {
+    const { store } = await present([me, asha]);
+    expect(collaborators(store)).toEqual({
+      "u-me": { name: "Me", color: me.color },
+      "u-asha": { name: "Asha", color: asha.color },
+    });
+  });
+
+  it("adds on user_joined and removes on user_left", async () => {
+    const { store } = await present([me]);
+    last().receive({ type: "user_joined", payload: asha });
+    last().receive({ type: "user_joined", payload: ben });
+    expect(Object.keys(collaborators(store))).toEqual(["u-me", "u-asha", "u-ben"]);
+    last().receive({ type: "user_left", payload: { userId: "u-asha" } });
+    expect(Object.keys(collaborators(store))).toEqual(["u-me", "u-ben"]);
+  });
+
+  it("keeps the same map for a user_left of someone unknown (no needless re-render)", async () => {
+    const { store } = await present([me, asha]);
+    const before = store.getState().collaborators;
+    last().receive({ type: "user_left", payload: { userId: "u-nobody" } });
+    expect(store.getState().collaborators).toBe(before);
+  });
+
+  it("never touches the elements", async () => {
+    const { store } = await present([me]);
+    const elements = store.getState().elements;
+    last().receive({ type: "user_joined", payload: asha });
+    last().receive({ type: "user_left", payload: { userId: "u-asha" } });
+    expect(store.getState().elements).toBe(elements);
+  });
+
+  it("clears the others when the connection drops, and rebuilds from the next room_state", async () => {
+    const { store } = await present([me, asha, ben]);
+    last().serverClose(1006);
+    expect(store.getState().collaborators.size).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    last().open();
+    expect(store.getState().collaborators.size).toBe(0);
+    last().receive(roomState([], "EDITOR", [me, ben]));
+    // Asha left while we were away: no stale entry.
+    expect(Object.keys(collaborators(store))).toEqual(["u-me", "u-ben"]);
+  });
+
+  it("clears on a resync reconnect too (refused change)", async () => {
+    const { store } = await present([me, asha]);
+    last().receive({ type: "error", payload: { code: "RATE_LIMITED", message: "slow" } });
+    expect(store.getState().collaborators.size).toBe(0);
+  });
+
+  it("ignores presence from an older socket", async () => {
+    const { store } = await present([me]);
+    const old = last();
+    old.serverClose(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    last().open();
+    last().receive(roomState([], "EDITOR", [me]));
+    old.receive({ type: "user_joined", payload: asha });
+    expect(Object.keys(collaborators(store))).toEqual(["u-me"]);
   });
 });

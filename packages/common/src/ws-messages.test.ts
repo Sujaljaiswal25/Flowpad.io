@@ -5,6 +5,7 @@ import {
   serverMessageSchema,
   WS_CLOSE,
   WS_MAX_ELEMENTS_PER_MESSAGE,
+  WS_MAX_ROOM_USERS,
 } from "./ws-messages.js";
 
 const element = {
@@ -102,6 +103,18 @@ describe("serverMessageSchema", () => {
     for (const message of messages) {
       expect(serverMessageSchema.safeParse(message).success, message.type).toBe(true);
     }
+  });
+
+  it("caps room_state.users at WS_MAX_ROOM_USERS", () => {
+    const users = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, color: "#495057" }));
+    const roomState = (n: number) => ({
+      type: "room_state",
+      payload: { canvasId: CANVAS_ID, role: "EDITOR", elements: [], users: users(n) },
+    });
+    expect(WS_MAX_ROOM_USERS).toBe(200);
+    expect(serverMessageSchema.safeParse(roomState(WS_MAX_ROOM_USERS)).success).toBe(true);
+    expect(serverMessageSchema.safeParse(roomState(WS_MAX_ROOM_USERS + 1)).success).toBe(false);
   });
 
   it("rejects a bad ack, role or error code", () => {

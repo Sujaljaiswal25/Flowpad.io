@@ -1,4 +1,5 @@
 import {
+  colorForUser,
   parseClientMessage,
   WS_CLOSE,
   type ClientMessage,
@@ -10,7 +11,6 @@ import type { RawData, WebSocket } from "ws";
 import type { Clock, TimerHandle } from "./clock.js";
 import { createTokenBucket, createViolationTracker } from "./limits/rate-limiter.js";
 import { errorForLog } from "./logger.js";
-import { userColor } from "./rooms/presence.js";
 import type { RoomManager } from "./rooms/room-manager.js";
 import type { Room, RoomClient } from "./rooms/room.js";
 import { createSocketSender } from "./socket-sender.js";
@@ -74,7 +74,7 @@ export function handleConnection({
   const client: RoomClient & { role: Role; name: string } = {
     userId,
     name: "",
-    color: userColor(userId),
+    color: colorForUser(userId),
     role: "VIEWER",
     send: sender.send,
     sendBroadcast: sender.sendBroadcast,
