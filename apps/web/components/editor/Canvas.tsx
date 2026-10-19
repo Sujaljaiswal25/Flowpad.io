@@ -1,6 +1,6 @@
 "use client";
 
-import { Layer, Stage } from "react-konva";
+import { Stage } from "react-konva";
 import type Konva from "konva";
 import { useRef } from "react";
 import type { RefObject } from "react";
@@ -10,6 +10,7 @@ import { useEditorStore } from "../../lib/store/editor-store-context";
 import { CANVAS_BACKGROUND } from "../../lib/theme";
 import styles from "./Canvas.module.css";
 import { InteractionLayer } from "./InteractionLayer";
+import { RemoteCursors } from "./RemoteCursors";
 import { SceneLayer } from "./SceneLayer";
 import { TextEditor } from "./TextEditor";
 import type { Size } from "./use-container-size";
@@ -17,6 +18,7 @@ import { useCanvasFocus } from "./use-canvas-focus";
 import { usePan } from "./use-pan";
 import { useShortcuts } from "./use-shortcuts";
 import { useClipboard } from "./use-clipboard";
+import { useCursorBroadcast } from "./use-cursor-broadcast";
 import { useDrawTool } from "./use-draw-tool";
 import { useEraserTool } from "./use-eraser-tool";
 import { useSelectTool } from "./use-select-tool";
@@ -44,6 +46,7 @@ export function Canvas({
   useWheel(containerRef);
   useClipboard();
   useCanvasFocus(containerRef);
+  useCursorBroadcast(containerRef);
   const stageRef = useRef<Konva.Stage>(null);
   useDrawTool(containerRef, stageRef);
   useEraserTool(containerRef);
@@ -86,7 +89,7 @@ export function Canvas({
         >
           <SceneLayer size={size} />
           <InteractionLayer />
-          <Layer name="overlay" listening={false} />
+          <RemoteCursors size={size} />
         </Stage>
       )}
       <TextEditor />

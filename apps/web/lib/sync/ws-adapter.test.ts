@@ -6,6 +6,7 @@ import { fakeMeasure } from "../test/fake-measure";
 import { createSyncSink } from "./sync-sink";
 import {
   chunkElements,
+  CURSOR_SEND_INTERVAL_MS,
   MAX_OFFLINE_PENDING,
   reconnectDelay,
   resetWsPageState,
@@ -628,5 +629,163 @@ describe("presence (collaborators)", () => {
     last().receive(roomState([], "EDITOR", [me]));
     old.receive({ type: "user_joined", payload: asha });
     expect(Object.keys(collaborators(store))).toEqual(["u-me"]);
+  });
+});
+
+describe("cursors: sending", () => {
+  const cursorMessages = (socket: FakeSocket) =>
+    (socket.sent as { type: string; payload: unknown }[]).filter((m) =>
+      m.type.startsWith("cursor_"),
+    );
+
+  it("sends nothing before the join, and keeps nothing for later", async () => {
+    const ctx = setup();
+    void ctx.adapter.load();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    ctx.adapter.sendCursor({ x: 1, y: 1 });
+    last().receive(roomState([]));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cursorMessages(last())).toEqual([]);
+  });
+
+  it("sends the first point at once, then at most one per 50 ms with the latest point", async () => {
+    const { adapter } = await loaded();
+    expect(CURSOR_SEND_INTERVAL_MS).toBe(50);
+    adapter.sendCursor({ x: 1, y: 1 });
+    adapter.sendCursor({ x: 2, y: 2 });
+    adapter.sendCursor({ x: 3, y: 3 });
+    expect(cursorMessages(last())).toEqual([{ type: "cursor_move", payload: { x: 1, y: 1 } }]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cursorMessages(last())).toEqual([
+      { type: "cursor_move", payload: { x: 1, y: 1 } },
+      { type: "cursor_move", payload: { x: 3, y: 3 } },
+    ]);
+  });
+
+  it("stays at about 20 per second under a 120 Hz pointer for a second", async () => {
+    const { adapter } = await loaded();
+    for (let i = 0; i < 120; i++) {
+      adapter.sendCursor({ x: i, y: 0 });
+      await vi.advanceTimersByTimeAsync(1000 / 120);
+    }
+    const sent = cursorMessages(last()).length;
+    expect(sent).toBeGreaterThanOrEqual(19);
+    expect(sent).toBeLessThanOrEqual(21);
+  });
+
+  it("sends cursor_leave once on null, dropping a pending point", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor({ x: 1, y: 1 });
+    adapter.sendCursor({ x: 2, y: 2 }); // pending
+    adapter.sendCursor(null);
+    adapter.sendCursor(null);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cursorMessages(last())).toEqual([
+      { type: "cursor_move", payload: { x: 1, y: 1 } },
+      { type: "cursor_leave", payload: {} },
+    ]);
+  });
+
+  it("sends no cursor_leave when no cursor was shown", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor(null);
+    expect(cursorMessages(last())).toEqual([]);
+  });
+
+  it("drops a pending point when the connection drops, and sends nothing while offline", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor({ x: 1, y: 1 });
+    adapter.sendCursor({ x: 2, y: 2 }); // pending
+    const old = last();
+    old.serverClose(1006);
+    adapter.sendCursor({ x: 3, y: 3 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(cursorMessages(old)).toEqual([{ type: "cursor_move", payload: { x: 1, y: 1 } }]);
+  });
+
+  it("never touches the element queue, the store elements or the save status", async () => {
+    const { adapter, store } = await loaded();
+    const elements = store.getState().elements;
+    const status = adapter.status;
+    for (let i = 0; i < 10; i++) {
+      adapter.sendCursor({ x: i, y: i });
+      await vi.advanceTimersByTimeAsync(60);
+    }
+    adapter.sendCursor(null);
+    expect(last().updates()).toEqual([]);
+    expect(adapter.hasUnsavedChanges()).toBe(false);
+    expect(adapter.status).toBe(status);
+    expect(store.getState().elements).toBe(elements);
+  });
+});
+
+describe("cursors: receiving", () => {
+  const asha: RoomUser = { userId: "u-asha", name: "Asha", color: "#b91c1c" };
+
+  async function present() {
+    const ctx = setup();
+    void ctx.adapter.load();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    last().receive(roomState([], "EDITOR", [asha]));
+    return ctx;
+  }
+
+  const cursorUpdate = (x: number, userId = "u-asha"): ServerMessage => ({
+    type: "cursor_update",
+    payload: { userId, x, y: x },
+  });
+
+  it("applies cursor_update on the next frame, latest point only, with lastSeen", async () => {
+    const { store } = await present();
+    last().receive(cursorUpdate(1));
+    last().receive(cursorUpdate(2));
+    expect(store.getState().remoteCursors.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().remoteCursors.get("u-asha")).toEqual({
+      x: 2,
+      y: 2,
+      lastSeen: Date.now() - 16,
+      stale: false,
+    });
+  });
+
+  it("removes the cursor at once on cursor_left, also dropping a queued point", async () => {
+    const { store } = await present();
+    last().receive(cursorUpdate(1));
+    await vi.advanceTimersByTimeAsync(16);
+    last().receive(cursorUpdate(2));
+    last().receive({ type: "cursor_left", payload: { userId: "u-asha" } });
+    expect(store.getState().remoteCursors.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().remoteCursors.size).toBe(0);
+  });
+
+  it("removes the cursor at once on user_left", async () => {
+    const { store } = await present();
+    last().receive(cursorUpdate(1));
+    await vi.advanceTimersByTimeAsync(16);
+    last().receive({ type: "user_left", payload: { userId: "u-asha" } });
+    expect(store.getState().remoteCursors.size).toBe(0);
+  });
+
+  it("clears every cursor when the connection drops", async () => {
+    const { store } = await present();
+    last().receive(cursorUpdate(1));
+    await vi.advanceTimersByTimeAsync(16);
+    last().serverClose(1006);
+    expect(store.getState().remoteCursors.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().remoteCursors.size).toBe(0);
+  });
+
+  it("does not re-render anything for cursor traffic: elements and collaborators keep identity", async () => {
+    const { store } = await present();
+    const { elements, collaborators } = store.getState();
+    for (let i = 0; i < 20; i++) last().receive(cursorUpdate(i));
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().elements).toBe(elements);
+    expect(store.getState().collaborators).toBe(collaborators);
   });
 });

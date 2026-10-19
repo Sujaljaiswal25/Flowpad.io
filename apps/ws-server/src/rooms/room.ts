@@ -1,6 +1,7 @@
 import {
   WS_CLOSE,
   WS_MAX_ROOM_USERS,
+  isCursorInRange,
   type CanvasElement,
   type Role,
   type RoomUser,
@@ -67,6 +68,17 @@ export function createRoom({
   const log = logger.child({ canvasId });
 
   const hasUser = (userId: string) => [...clients.keys()].some((c) => c.userId === userId);
+
+  /**
+   * To every connection of another user: not the sender, nor the sender's own other tabs
+   * (they would draw the user's own cursor). Through sendBroadcast, so a client too far
+   * behind is closed instead of buffering more. A room with no one else sends nothing.
+   */
+  function sendToOtherUsers(sender: RoomClient, message: ServerMessage) {
+    for (const other of clients.keys()) {
+      if (other.userId !== sender.userId) other.sendBroadcast(message);
+    }
+  }
 
   /** One entry per user (several tabs count once), in the order they first joined. */
   function roomUsers(): RoomUser[] {
@@ -135,11 +147,33 @@ export function createRoom({
       for (const other of clients.keys()) if (other !== client) other.sendBroadcast(joined);
     },
 
-    /** user_left goes out only when this was the user's last connection in the room. */
+    /**
+     * user_left goes out only when this was the user's last connection in the room. If the
+     * user still has another tab here, only the cursor of the closed one is hidden.
+     */
     removeClient(client: RoomClient) {
-      if (!clients.delete(client) || hasUser(client.userId)) return;
+      if (!clients.delete(client)) return;
+      if (hasUser(client.userId)) {
+        sendToOtherUsers(client, { type: "cursor_left", payload: { userId: client.userId } });
+        return;
+      }
       const left: ServerMessage = { type: "user_left", payload: { userId: client.userId } };
       for (const other of clients.keys()) other.sendBroadcast(left);
+    },
+
+    /**
+     * A cursor (role already irrelevant: viewers may point too). Never stored and never
+     * marks the room dirty. Out-of-range coordinates are dropped silently.
+     */
+    broadcastCursor(client: RoomClient, x: number, y: number) {
+      if (!clients.has(client) || !isCursorInRange(x, y)) return;
+      sendToOtherUsers(client, { type: "cursor_update", payload: { userId: client.userId, x, y } });
+    },
+
+    /** The sender's pointer left the canvas: the others hide its cursor. */
+    cursorLeft(client: RoomClient) {
+      if (!clients.has(client)) return;
+      sendToOtherUsers(client, { type: "cursor_left", payload: { userId: client.userId } });
     },
 
     users: roomUsers,

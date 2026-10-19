@@ -166,6 +166,67 @@ describe("ws server (integration, fake store)", () => {
     expect(editor.messages.some((m) => m.type === "elements_update")).toBe(false);
   });
 
+  it("relays a viewer's cursor to the others (no echo) and its cursor_leave as cursor_left", async () => {
+    const editor = connect(await signTicket("editor"));
+    const viewer = connect(await signTicket("viewer"));
+    join(editor);
+    await editor.next("room_state");
+    join(viewer);
+    await viewer.next("room_state");
+
+    viewer.send({ type: "cursor_move", payload: { x: 12.5, y: -3 } });
+    expect((await editor.next("cursor_update")).payload).toEqual({
+      userId: "viewer",
+      x: 12.5,
+      y: -3,
+    });
+    viewer.send({ type: "cursor_leave", payload: {} });
+    expect((await editor.next("cursor_left")).payload).toEqual({ userId: "viewer" });
+
+    editor.send({ type: "cursor_move", payload: { x: 1, y: 2 } });
+    await viewer.next("cursor_update");
+    expect(viewer.messages.filter((m) => m.type === "cursor_update")).toHaveLength(1);
+    expect(editor.messages.filter((m) => m.type === "cursor_update")).toHaveLength(1);
+    expect(viewer.messages.some((m) => m.type === "error")).toBe(false);
+  });
+
+  it("ignores cursors before the join, silently and without a violation", async () => {
+    const early = connect(await signTicket("editor"));
+    const other = connect(await signTicket("viewer"));
+    join(other);
+    await other.next("room_state");
+    for (let i = 0; i < 5; i++) {
+      early.send({ type: "cursor_move", payload: { x: i, y: i } });
+      early.send({ type: "cursor_leave", payload: {} });
+    }
+    join(early);
+    await early.next("room_state");
+    early.send({ type: "cursor_move", payload: { x: 99, y: 99 } });
+    expect((await other.next("cursor_update")).payload.x).toBe(99);
+    expect(early.messages.some((m) => m.type === "error")).toBe(false);
+  });
+
+  it("drops cursors over 30 per second silently (cursor_leave shares the bucket), never closing", async () => {
+    await server.close();
+    const frozen = Date.now();
+    await startServer({ ...systemClock, now: () => frozen });
+    const sender = connect(await signTicket("editor"));
+    const receiver = connect(await signTicket("viewer"));
+    join(sender);
+    await sender.next("room_state");
+    join(receiver);
+    await receiver.next("room_state");
+    for (let i = 0; i < 40; i++) sender.send({ type: "cursor_move", payload: { x: i, y: 0 } });
+    for (let i = 0; i < 5; i++) sender.send({ type: "cursor_leave", payload: {} });
+    // An update afterwards proves the connection is alive and everything before it was handled.
+    update(sender, [rect("after")]);
+    await receiver.next("elements_update");
+    expect(receiver.messages.filter((m) => m.type === "cursor_update")).toHaveLength(30);
+    expect(receiver.messages.some((m) => m.type === "cursor_left")).toBe(false);
+    expect(sender.messages.some((m) => m.type === "error")).toBe(false);
+    expect(sender.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
   it("closes a bad ticket with 4401, and a reused one too", async () => {
     expect((await connect("not-a-ticket").closed).code).toBe(4401);
     const wrongSecret = await signTicket("editor", { secret: "x".repeat(40) });

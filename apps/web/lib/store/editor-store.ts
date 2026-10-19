@@ -42,7 +42,14 @@ import { measureText as konvaMeasureText } from "../canvas/text-measure";
 import type { MeasureText } from "../canvas/text-measure";
 import { createThrottle } from "../canvas/throttle";
 import type { Throttle } from "../canvas/throttle";
-import type { Collaborators, SyncAdapter } from "../sync/sync-adapter";
+import { sweepCursors } from "../canvas/cursor-expiry";
+import type {
+  Collaborators,
+  CursorPatch,
+  RemoteCursor,
+  RemoteCursors,
+  SyncAdapter,
+} from "../sync/sync-adapter";
 import { DEFAULT_TOOL } from "./tools";
 import type { Tool } from "./tools";
 
@@ -177,6 +184,8 @@ export interface EditorState {
   role: Role | null;
   /** Who is online in the room (presence), apart from the elements. Empty for guests. */
   collaborators: Collaborators;
+  /** Other users' pointers (overlay layer only). Never committed, never in history. */
+  remoteCursors: RemoteCursors;
   /** True after the first hydrate. With `waitForLoad`, commits are ignored until then. */
   loaded: boolean;
   /**
@@ -224,6 +233,13 @@ export interface EditorActions {
   replaceElements(elements: readonly CanvasElement[]): void;
   setRole(role: Role | null): void;
   setCollaborators(collaborators: Collaborators): void;
+  /** Points replace, null removes. Keeps the same map when nothing changes. */
+  updateRemoteCursors(patch: CursorPatch): void;
+  clearRemoteCursors(): void;
+  /** Marks silent cursors stale and drops faded ones (cursor-expiry.ts). */
+  sweepRemoteCursors(now: number): void;
+  /** This user's pointer, straight to the adapter (null: left the canvas). Nothing else. */
+  sendCursor(point: Point | null): void;
   setTool(tool: Tool): void;
   /** Toolbar click or shortcut: select the tool and clear the lock. */
   selectTool(tool: Tool): void;
@@ -443,6 +459,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       historyGroup: null,
       role: null,
       collaborators: new Map(),
+      remoteCursors: new Map(),
       loaded: false,
       localCommits: 0,
 
@@ -535,6 +552,26 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       },
       setRole: (role) => set({ role }),
       setCollaborators: (collaborators) => set({ collaborators }),
+      updateRemoteCursors: (patch) => {
+        const current = get().remoteCursors;
+        let next: Map<string, RemoteCursor> | null = null;
+        for (const [userId, cursor] of patch) {
+          if (cursor === null && !current.has(userId)) continue;
+          next ??= new Map(current);
+          if (cursor === null) next.delete(userId);
+          else next.set(userId, cursor);
+        }
+        if (next) set({ remoteCursors: next });
+      },
+      clearRemoteCursors: () => {
+        if (get().remoteCursors.size > 0) set({ remoteCursors: new Map() });
+      },
+      sweepRemoteCursors: (now) => {
+        const current = get().remoteCursors;
+        const next = sweepCursors(current, now);
+        if (next !== current) set({ remoteCursors: next });
+      },
+      sendCursor: (point) => adapter.sendCursor?.(point),
       setTool: (tool) => set({ tool }),
       selectTool: (tool) => set({ tool, toolLocked: false }),
       lockTool: (tool) => set({ tool, toolLocked: true }),

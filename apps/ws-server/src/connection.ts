@@ -162,8 +162,13 @@ export function handleConnection({
         if (!result.ok) sendError("CANVAS_FULL", "This canvas is full.");
         return;
       }
+      // Cursors are allowed for viewers and are ignored silently before the join.
       case "cursor_move":
-        // TODO(phase 4): broadcast cursor_update to the room.
+        if (state === "joined" && room)
+          room.broadcastCursor(client, message.payload.x, message.payload.y);
+        return;
+      case "cursor_leave":
+        if (state === "joined" && room) room.cursorLeft(client);
         return;
     }
   }
@@ -179,7 +184,9 @@ export function handleConnection({
       return;
     }
     const { message } = parsed;
-    if (message.type === "cursor_move" && !cursors.take()) return;
+    // cursor_move and cursor_leave share the cursor bucket; over it they are dropped silently.
+    const isCursor = message.type === "cursor_move" || message.type === "cursor_leave";
+    if (isCursor && !cursors.take()) return;
     if (message.type === "elements_update" && !updates.take()) {
       sendError("RATE_LIMITED", "Too many updates. Slow down.");
       violation();

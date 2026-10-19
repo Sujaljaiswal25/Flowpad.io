@@ -6,18 +6,27 @@ import {
   WS_MAX_ELEMENTS_PER_MESSAGE,
   type CanvasElement,
   type ClientMessage,
+  type Point,
   type Role,
   type RoomUser,
   type ServerMessage,
   type WsErrorCode,
 } from "@repo/common";
 import { ApiError } from "../api";
+import { createThrottle, type Throttle } from "../canvas/throttle";
+import { createCursorBatcher, type CursorBatcher } from "./cursor-batcher";
 import { createFrameBatcher, type FrameBatcher, type FrameScheduler } from "./frame-batcher";
 import type { Collaborators, SyncAdapter, SyncSink, SyncStatus } from "./sync-adapter";
 
 // Signed-in canvases (LLD 6, 7.2). The ONLY code that talks to the WebSocket. The live room
 // on the WS server is the source of truth: load() resolves with the first room_state.
 
+/**
+ * This user's cursor is sent at most this often (about 20 per second; the server drops
+ * anything over 30). TODO(hardening): a lower rate in large rooms (each cursor_move fans out
+ * to every other user). TODO(follow mode, after v1): also send the viewport.
+ */
+export const CURSOR_SEND_INTERVAL_MS = 50;
 /** Pending local changes are sent at most this often. */
 export const SEND_INTERVAL_MS = 50;
 /** Well under the server's 512 KB maxPayload. */
@@ -102,6 +111,8 @@ export interface WsAdapterOptions {
   getTicket(): Promise<string>;
   createSocket?(url: string): SocketLike;
   random?(): number;
+  /** The clock for remote cursors' lastSeen (tests pass a fake). */
+  now?(): number;
   frameScheduler?: FrameScheduler;
   window?: EventTarget;
   document?: LifecycleDocument;
@@ -120,6 +131,13 @@ export class WsAdapter implements SyncAdapter {
   private readonly options: WsAdapterOptions;
   private readonly random: () => number;
   private readonly batcher: FrameBatcher;
+  private readonly now: () => number;
+  private readonly cursorBatcher: CursorBatcher;
+  private readonly cursorThrottle: Throttle;
+  /** The latest local point not sent yet. */
+  private pendingCursor: Point | null = null;
+  /** A cursor_move went out since the last cursor_leave (on this connection). */
+  private cursorShown = false;
   private sink: SyncSink | null = null;
 
   private readonly statusListeners = new Set<(status: SyncStatus) => void>();
@@ -166,6 +184,12 @@ export class WsAdapter implements SyncAdapter {
       options.frameScheduler,
     );
     this.firstState = new Promise((resolve) => (this.resolveFirstState = resolve));
+    this.now = options.now ?? Date.now;
+    this.cursorBatcher = createCursorBatcher(
+      (patch) => this.sink?.updateCursors(patch),
+      options.frameScheduler,
+    );
+    this.cursorThrottle = createThrottle(this.sendPendingCursor, CURSOR_SEND_INTERVAL_MS);
   }
 
   get status(): SyncStatus {
@@ -222,6 +246,31 @@ export class WsAdapter implements SyncAdapter {
     this.updateStatus();
   }
 
+  /**
+   * This user's pointer (scene coordinates), throttled; null when it left the canvas. Only
+   * while joined: nothing is queued for later. Never touches the element queue.
+   */
+  sendCursor(point: Point | null): void {
+    if (point === null) {
+      this.cursorThrottle.cancel();
+      this.pendingCursor = null;
+      if (this.cursorShown && this.joined) this.send({ type: "cursor_leave", payload: {} });
+      this.cursorShown = false;
+      return;
+    }
+    if (!this.joined) return;
+    this.pendingCursor = point;
+    this.cursorThrottle.call();
+  }
+
+  private readonly sendPendingCursor = (): void => {
+    const point = this.pendingCursor;
+    this.pendingCursor = null;
+    if (!point || !this.joined) return;
+    this.send({ type: "cursor_move", payload: { x: point.x, y: point.y } });
+    this.cursorShown = true;
+  };
+
   subscribeStatus(listener: (status: SyncStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
@@ -255,6 +304,7 @@ export class WsAdapter implements SyncAdapter {
     this.retryTimer = undefined;
     this.flushTimer = undefined;
     this.batcher.dispose();
+    this.resetCursors();
     this.window.removeEventListener("online", this.reconnectNow);
     this.window.removeEventListener("pagehide", this.flushNow);
     this.document.removeEventListener("visibilitychange", this.onVisibilityChange);
@@ -270,6 +320,7 @@ export class WsAdapter implements SyncAdapter {
     this.closeSocket();
     this.joined = false;
     this.clearCollaborators();
+    this.resetCursors();
     this.updateStatus();
 
     let ticket: string;
@@ -344,6 +395,7 @@ export class WsAdapter implements SyncAdapter {
     this.closeSocket();
     this.joined = false;
     this.clearCollaborators();
+    this.resetCursors();
     clearTimeout(this.retryTimer);
     clearTimeout(this.flushTimer);
     this.retryTimer = undefined;
@@ -358,6 +410,7 @@ export class WsAdapter implements SyncAdapter {
     this.joined = false;
     // Offline: only the current user is shown (the header adds them); room_state rebuilds.
     this.clearCollaborators();
+    this.resetCursors();
     this.batcher.flush();
     if (code === WS_CLOSE.UNAUTHORIZED) {
       // A valid session can still meet a stale ticket: one immediate retry per page load.
@@ -415,14 +468,22 @@ export class WsAdapter implements SyncAdapter {
         next.set(userId, { name, color });
         return this.setCollaborators(next);
       }
+      case "cursor_update": {
+        const { userId, x, y } = message.payload;
+        this.cursorBatcher.push(userId, { x, y, lastSeen: this.now(), stale: false });
+        return;
+      }
+      case "cursor_left":
+        return this.removeCursor(message.payload.userId);
       case "user_left": {
+        this.removeCursor(message.payload.userId);
         if (!this.collaborators.has(message.payload.userId)) return;
         const next = new Map(this.collaborators);
         next.delete(message.payload.userId);
         return this.setCollaborators(next);
       }
       default:
-        // TODO(phase 4): cursor_update and role_changed.
+        // TODO(phase 4): role_changed.
         return;
     }
   }
@@ -443,6 +504,21 @@ export class WsAdapter implements SyncAdapter {
 
   private clearCollaborators(): void {
     if (this.collaborators.size > 0) this.setCollaborators(new Map());
+  }
+
+  /** Removes a remote cursor at once (also a point still waiting for the next frame). */
+  private removeCursor(userId: string): void {
+    this.cursorBatcher.drop(userId);
+    this.sink?.updateCursors(new Map([[userId, null]]));
+  }
+
+  /** Not connected: no remote cursors, and nothing of ours pending or shown. */
+  private resetCursors(): void {
+    this.cursorBatcher.dispose();
+    this.sink?.clearCursors();
+    this.cursorThrottle.cancel();
+    this.pendingCursor = null;
+    this.cursorShown = false;
   }
 
   private onRoomState(elements: CanvasElement[], role: Role): void {

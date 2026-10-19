@@ -56,6 +56,7 @@ apps/
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
                           use-eraser-tool, use-select-tool,
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
+                          RemoteCursors (overlay layer), use-cursor-broadcast;
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
                           ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O,
@@ -82,6 +83,8 @@ apps/
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
                           (palette, widths, sizes, fonts: the only place for these choices),
                           presence-view.ts (presenceView, initials by grapheme, MAX_AVATARS),
+                          cursor-expiry.ts (sweepCursors, clampCursorPoint), cursor-sweeper.ts,
+                          cursor-label.ts, measure-cursors.ts (dev),
                           element-props.ts (element -> Konva props, z-order, memo compare)
     lib/export/           download.ts (exportFileName, downloadBlob), import-scene.ts
                           (readSceneFile, addOffset, replaceViewport), png.ts (exportPng), svg.ts
@@ -109,11 +112,13 @@ apps/
     lib/sync/             sync-adapter.ts (interface, SyncSink), local-adapter.ts (guest
                           localStorage), ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
                           sync-sink.ts (createSyncSink), status-label.ts (labels, delayed
-                          "Saving…"), frame-batcher.ts (remote/batch updates once per frame)
+                          "Saving…"), frame-batcher.ts (remote/batch updates once per frame),
+                          cursor-batcher.ts (remote cursors once per frame)
     scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx),
-                          measure-thumbnail.ts (dev: thumbnail time and leaks, needs pnpm dev)
+                          measure-thumbnail.ts (dev: thumbnail time and leaks, needs pnpm dev),
+                          measure-cursors.ts (dev: fps with 20 simulated cursors, needs pnpm dev)
   http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
                           config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS,
                           password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
@@ -130,7 +135,7 @@ apps/
                           check), auth/ticket.ts (verifier + one-time jti), limits/rate-limiter.ts
                           (token bucket, violations), rooms/ (scene.ts: applyElementsUpdate, caps,
                           pruneExpiredTombstones; flush-scheduler.ts; room.ts (clients, presence:
-                          users once per user, user_joined / user_left); room-manager.ts), store/ (types.ts RoomStore, prisma-store.ts), test/
+                          users once per user, user_joined / user_left, cursor relay); room-manager.ts), store/ (types.ts RoomStore, prisma-store.ts), test/
                           (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev)
 packages/
   common/src/             element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
@@ -157,8 +162,9 @@ packages/
                           api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
                           roles and hasRole, canvas request/response schemas, isCanvasId),
                           ws-messages.ts (client/server message unions, parseClientMessage,
-                          WS_CLOSE, canvas caps, WS_MAX_ROOM_USERS), presence.ts
-                          (PRESENCE_COLORS, colorForUser), jwt-claims.ts (claim names, HS256, tolerance)
+                          WS_CLOSE, canvas caps, WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT), presence.ts
+                          (PRESENCE_COLORS, colorForUser, contrastRatio, readableTextColor,
+                          sanitizeDisplayName), jwt-claims.ts (claim names, HS256, tolerance)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -277,9 +283,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 4: Collaboration (see `docs/PLAN.md` and `docs/phase-4-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), 4.1 presence.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), 4.1 presence, 4.2 live cursors.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 4.2 live cursors, 4.3 share links and join flow, 4.4 roles (viewer read-only), 4.5 members and internal notify, then 4.8 convergence test, 4.6 conflict polish, 4.7 reconnect hardening.
+- Now: 4.3 share links and join flow, 4.4 roles (viewer read-only), 4.5 members and internal notify, then 4.8 convergence test, 4.6 conflict polish, 4.7 reconnect hardening.
 - Not in this phase: follow mode and comments (after v1), AI text-to-diagram (phase 5).
 
 Patterns every change must follow:
@@ -314,3 +320,4 @@ Collaboration rules (phase 4):
 19. Secrets in URLs (share tokens, the WS ticket) are never logged and never sent in a Referer header. The join page removes the token from the URL after use.
 20. The internal listener on the WS server needs the shared secret, binds to loopback by default, and its failures never fail the HTTP request that triggered them.
 21. Presence colors come only from `colorForUser` (`common`); the client draws only palette colors. Presence lives in the store's `collaborators`, never in `elements`, and is not a live region (only the group label changes). Names are rendered as text only.
+22. Cursors never touch `commit()`, history, the element queue or `elements`: they go out through the store's `sendCursor` and come in through `remoteCursors` (per-frame batcher), drawn only in the overlay layer. Names are drawn through `sanitizeDisplayName`. Any interval or timer that runs for cursors stops when there are none and on unmount.

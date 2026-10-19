@@ -1,4 +1,4 @@
-import { colorForUser, PRESENCE_COLORS } from "@repo/common";
+import { colorForUser, PRESENCE_COLORS, sanitizeDisplayName } from "@repo/common";
 import type { Collaborators } from "../sync/sync-adapter";
 
 export type { Collaborators };
@@ -29,15 +29,16 @@ const segmenter =
     ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
     : null;
 
-/** The first user-perceived character: a whole emoji or a letter with its marks. */
-function firstGrapheme(word: string): string {
-  if (segmenter) {
-    for (const { segment } of segmenter.segment(word)) return segment;
-    return "";
-  }
-  // Without Intl.Segmenter: at least never split a surrogate pair.
-  return Array.from(word)[0] ?? "";
+/**
+ * User-perceived characters: a whole emoji or a letter with its marks. Without
+ * Intl.Segmenter, code points (at least never a split surrogate pair).
+ */
+export function graphemes(text: string): string[] {
+  if (segmenter) return Array.from(segmenter.segment(text), ({ segment }) => segment);
+  return Array.from(text);
 }
+
+const firstGrapheme = (word: string): string => graphemes(word)[0] ?? "";
 
 /** Up to two characters (first and last word), uppercased; "?" for a blank name. */
 export function initials(name: string): string {
@@ -54,7 +55,7 @@ const PALETTE: ReadonlySet<string> = new Set(PRESENCE_COLORS);
 const safeColor = (userId: string, color: string) =>
   PALETTE.has(color) ? color : colorForUser(userId);
 
-const displayName = (name: string) => (name.trim() ? name.trim() : "Unnamed");
+const displayName = (name: string) => name || "Unnamed";
 
 /**
  * The header's presence list: the current user first (always, from the session, even
@@ -66,17 +67,19 @@ export function presenceView(
   self: { id: string; name: string },
   max: number = MAX_AVATARS,
 ): PresenceView {
+  const selfName = sanitizeDisplayName(self.name);
   const me: PresenceEntry = {
     userId: self.id,
-    name: self.name,
+    name: selfName,
     label: "You",
-    initials: initials(self.name),
+    initials: initials(selfName),
     color: colorForUser(self.id),
     isSelf: true,
   };
   const others: PresenceEntry[] = [];
-  for (const [userId, { name, color }] of collaborators) {
+  for (const [userId, { name: rawName, color }] of collaborators) {
     if (userId === self.id) continue;
+    const name = sanitizeDisplayName(rawName);
     others.push({
       userId,
       name,

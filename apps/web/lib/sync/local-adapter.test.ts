@@ -2,7 +2,7 @@ import { createElement } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOSAVE_DELAY_MS, GUEST_SCENE_KEY, LocalAdapter } from "./local-adapter";
-import type { SyncStatus } from "./sync-adapter";
+import type { SyncAdapter, SyncStatus } from "./sync-adapter";
 
 class MemoryStorage {
   readonly data = new Map<string, string>();
@@ -216,5 +216,16 @@ describe("LocalAdapter status", () => {
     vi.runAllTimers();
     expect(adapter.status).toBe("offline");
     expect(console.warn).toHaveBeenCalled();
+  });
+});
+
+describe("cursors", () => {
+  it("sendCursor does nothing for a guest (no storage, no timers)", () => {
+    const { adapter, storage } = setup();
+    const sync: SyncAdapter = adapter;
+    sync.sendCursor?.({ x: 1, y: 2 });
+    sync.sendCursor?.(null);
+    expect(storage.data.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

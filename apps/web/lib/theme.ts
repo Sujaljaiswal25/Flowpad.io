@@ -11,3 +11,6 @@ export const ERASE_PREVIEW_OPACITY = 0.3;
 
 /** Fill of the selection box while dragging. */
 export const SELECTION_BOX_FILL = "rgba(76, 110, 245, 0.08)";
+
+/** Outline around remote cursor arrows, so any user color stands out on the canvas. */
+export const CURSOR_OUTLINE = "#ffffff";

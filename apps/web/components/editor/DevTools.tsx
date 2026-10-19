@@ -5,6 +5,7 @@
 import { screenToScene } from "@repo/common";
 import { useState } from "react";
 import type { MouseEvent } from "react";
+import { measureCursors } from "../../lib/canvas/measure-cursors";
 import { generateStressScene } from "../../lib/canvas/stress-scene";
 import type { StressLayout } from "../../lib/canvas/stress-scene";
 import { measureText } from "../../lib/canvas/text-measure";
@@ -15,6 +16,15 @@ import styles from "./DevTools.module.css";
 export function DevTools() {
   const store = useEditorStoreApi();
   const [thumbnailReport, setThumbnailReport] = useState("");
+  const [cursorReport, setCursorReport] = useState("");
+
+  // Task 4.2: frame rate with 20 simulated remote cursors at 20 updates per second.
+  const measureCursorFps = async () => {
+    setCursorReport("running");
+    const report = await measureCursors(store);
+    console.info("Cursors x20", report);
+    setCursorReport(JSON.stringify(report));
+  };
 
   // Task 3.7: thumbnail time on the current scene, and leaks after 20 in a row.
   const measureThumbnail = async () => {
@@ -76,6 +86,16 @@ export function DevTools() {
         title="Make the dashboard thumbnail 20 times; results in the console"
       >
         Thumbnail x20
+      </button>
+      <button
+        type="button"
+        className={styles.button}
+        onMouseDown={noFocus}
+        onClick={() => void measureCursorFps()}
+        data-cursor-report={cursorReport}
+        title="Frame rate with 20 simulated cursors at 20 updates per second; results in the console"
+      >
+        Cursors x20
       </button>
     </div>
   );

@@ -10,6 +10,15 @@ export const WS_MAX_PAYLOAD_BYTES = 512 * 1024;
 export const WS_MAX_ELEMENTS_PER_MESSAGE = 200;
 /** room_state.users: the server sends at most this many (the earliest joined). */
 export const WS_MAX_ROOM_USERS = 200;
+/**
+ * cursor_move coordinates beyond this (scene units, either sign) are dropped by the server
+ * silently (not a violation) and clamped by the client before drawing.
+ */
+export const CURSOR_COORD_LIMIT = 10_000_000;
+
+export const isCursorInRange = (x: number, y: number) =>
+  Math.abs(x) <= CURSOR_COORD_LIMIT && Math.abs(y) <= CURSOR_COORD_LIMIT;
+
 /** Live (not deleted) elements per canvas. */
 export const MAX_CANVAS_ELEMENTS = 5000;
 /** Live elements plus tombstones per canvas; the oldest tombstones are pruned first. */
@@ -62,6 +71,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   ),
   // Scene coordinates; zod numbers are always finite.
   message("cursor_move", z.object({ x: z.number(), y: z.number() })),
+  /** The pointer left the canvas (or the window lost focus): the others hide the cursor. */
+  message("cursor_leave", z.object({})),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
@@ -88,6 +99,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     z.object({ from: z.string(), elements: z.array(canvasElementSchema) }),
   ),
   message("cursor_update", z.object({ userId: z.string(), x: z.number(), y: z.number() })),
+  message("cursor_left", z.object({ userId: z.string() })),
   message("user_joined", roomUserSchema),
   message("user_left", z.object({ userId: z.string() })),
   /**

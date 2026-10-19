@@ -59,6 +59,9 @@ export class LocalAdapter implements SyncAdapter {
     this.setStatus("saving");
   }
 
+  /** Guests have no room: there is no one to show a cursor to. */
+  sendCursor(): void {}
+
   subscribeStatus(listener: (status: SyncStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);

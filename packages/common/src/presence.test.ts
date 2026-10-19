@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { colorForUser, PRESENCE_COLORS } from "./presence.js";
+import {
+  colorForUser,
+  contrastRatio,
+  PRESENCE_COLORS,
+  readableTextColor,
+  sanitizeDisplayName,
+} from "./presence.js";
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -88,5 +94,76 @@ describe("colorForUser", () => {
   it("gives similar ids different colors", () => {
     const colors = new Set(["user1", "user2", "user3", "user4"].map(colorForUser));
     expect(colors.size).toBeGreaterThan(1);
+  });
+});
+
+describe("contrastRatio", () => {
+  it("matches the WCAG values for black and white", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrastRatio("#ffffff", "#ffffff")).toBeCloseTo(1, 5);
+    expect(contrastRatio("#777777", "#ffffff")).toBeCloseTo(contrastWithWhite("#777777"), 5);
+  });
+
+  it("is symmetric and accepts upper case and #rgb", () => {
+    expect(contrastRatio("#FFF", "#1E1E1E")).toBeCloseTo(contrastRatio("#1e1e1e", "#ffffff"), 5);
+  });
+});
+
+describe("readableTextColor", () => {
+  it("gives white on every palette color, at 4.5:1 or more", () => {
+    for (const color of PRESENCE_COLORS) {
+      const text = readableTextColor(color);
+      expect(text, color).toBe("#ffffff");
+      expect(contrastRatio(text, color)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("gives dark text on light backgrounds, also at 4.5:1 or more", () => {
+    for (const color of ["#ffd43b", "#ffffff", "#a5d8ff", "#8ce99a"]) {
+      const text = readableTextColor(color);
+      expect(text, color).toBe("#1e1e1e");
+      expect(contrastRatio(text, color)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("falls back to dark text for something that is not a hex color", () => {
+    expect(readableTextColor("red")).toBe("#1e1e1e");
+    expect(readableTextColor("#12345g")).toBe("#1e1e1e");
+  });
+});
+
+describe("sanitizeDisplayName", () => {
+  it("keeps ordinary names, emoji and other scripts as they are", () => {
+    for (const name of [
+      "Asha Rao",
+      "\ud83d\udc69\u200d\ud83d\udcbb Coder",
+      "𝒜lice",
+      "محمد",
+      "e\u0301mile",
+    ]) {
+      expect(sanitizeDisplayName(name)).toBe(name);
+    }
+  });
+
+  it("removes control characters (C0, DEL, C1) and trims", () => {
+    expect(sanitizeDisplayName("A\u0000s\u0007h\u001ba\u007f\u0085\u009f")).toBe("Asha");
+    expect(sanitizeDisplayName("Ben\n\tRao")).toBe("BenRao");
+    expect(sanitizeDisplayName("  Ben  ")).toBe("Ben");
+  });
+
+  it("removes bidi embeddings, overrides and isolates (U+202A-202E, U+2066-2069)", () => {
+    const tricky = "\u202aA\u202bs\u202ch\u202da\u202e \u2066R\u2067a\u2068o\u2069";
+    expect(sanitizeDisplayName(tricky)).toBe("Asha Rao");
+    expect(sanitizeDisplayName("evil\u202egnp.exe")).toBe("evilgnp.exe");
+  });
+
+  it("keeps the zero-width joiner inside emoji sequences", () => {
+    expect(sanitizeDisplayName("\ud83d\udc69\u200d\ud83d\udcbb")).toBe(
+      "\ud83d\udc69\u200d\ud83d\udcbb",
+    );
+  });
+
+  it("can end up empty", () => {
+    expect(sanitizeDisplayName("\u202e\u0000 ")).toBe("");
   });
 });

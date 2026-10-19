@@ -9,5 +9,7 @@ export function createSyncSink(store: EditorStoreApi): SyncSink {
     replaceElements: (elements) => store.getState().replaceElements(elements),
     setRole: (role) => store.getState().setRole(role),
     setCollaborators: (collaborators) => store.getState().setCollaborators(collaborators),
+    updateCursors: (patch) => store.getState().updateRemoteCursors(patch),
+    clearCursors: () => store.getState().clearRemoteCursors(),
   };
 }

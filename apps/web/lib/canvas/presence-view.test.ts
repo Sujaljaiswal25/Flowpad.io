@@ -109,4 +109,12 @@ describe("presenceView", () => {
     const map: Collaborators = new Map([["u-x", { name: "X", color: "red;background:url(x)" }]]);
     expect(presenceView(map, SELF).shown[1]?.color).toBe(colorForUser("u-x"));
   });
+
+  it("strips control characters and bidi overrides from names", () => {
+    const view = presenceView(others("\u202eAsha\u0000 Rao"), { id: "u-me", name: "Me\u2066" });
+    expect(view.shown[1]?.label).toBe("Asha Rao");
+    expect(view.shown[1]?.initials).toBe("AR");
+    expect(view.shown[0]?.name).toBe("Me");
+    expect(view.label).toBe("2 people here: Asha Rao, You");
+  });
 });

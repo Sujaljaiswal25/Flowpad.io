@@ -6,6 +6,8 @@ import {
   WS_CLOSE,
   WS_MAX_ELEMENTS_PER_MESSAGE,
   WS_MAX_ROOM_USERS,
+  CURSOR_COORD_LIMIT,
+  isCursorInRange,
 } from "./ws-messages.js";
 
 const element = {
@@ -40,6 +42,7 @@ describe("clientMessageSchema", () => {
       { type: "leave_room", payload: {} },
       { type: "elements_update", payload: { elements: [element] } },
       { type: "cursor_move", payload: { x: -12.5, y: 40 } },
+      { type: "cursor_leave", payload: {} },
     ];
     for (const message of messages) {
       expect(clientMessageSchema.safeParse(message).success, message.type).toBe(true);
@@ -96,6 +99,7 @@ describe("serverMessageSchema", () => {
       { type: "cursor_update", payload: { userId: "u1", x: 1, y: 2 } },
       { type: "user_joined", payload: user },
       { type: "user_left", payload: { userId: "u1" } },
+      { type: "cursor_left", payload: { userId: "u1" } },
       { type: "saved", payload: { at: "2026-10-18T10:00:00.000Z", ack: 3 } },
       { type: "role_changed", payload: { role: "VIEWER" } },
       { type: "error", payload: { code: "CANVAS_FULL", message: "Full" } },
@@ -122,6 +126,7 @@ describe("serverMessageSchema", () => {
       { type: "saved", payload: { at: "2026-10-18T10:00:00.000Z", ack: -1 } },
       { type: "saved", payload: { at: "yesterday", ack: 0 } },
       { type: "role_changed", payload: { role: "ADMIN" } },
+      { type: "cursor_left", payload: {} },
       { type: "error", payload: { code: "TEAPOT", message: "x" } },
     ]) {
       expect(serverMessageSchema.safeParse(message).success, message.type).toBe(false);
@@ -159,5 +164,29 @@ describe("WS_CLOSE", () => {
       JOIN_TIMEOUT: 4408,
       TOO_MANY_VIOLATIONS: 4429,
     });
+  });
+});
+
+describe("cursor messages", () => {
+  it("accepts any finite cursor_move (the range is checked by the server, not the schema)", () => {
+    const message = { type: "cursor_move", payload: { x: 1e12, y: -1e12 } };
+    expect(clientMessageSchema.safeParse(message).success).toBe(true);
+  });
+
+  it("cursor_leave carries an empty payload", () => {
+    expect(clientMessageSchema.safeParse({ type: "cursor_leave" }).success).toBe(false);
+    expect(parseClientMessage('{"type":"cursor_leave","payload":{}}')).toEqual({
+      success: true,
+      message: { type: "cursor_leave", payload: {} },
+    });
+  });
+
+  it("isCursorInRange keeps about +-10 million scene units", () => {
+    expect(CURSOR_COORD_LIMIT).toBe(10_000_000);
+    expect(isCursorInRange(0, 0)).toBe(true);
+    expect(isCursorInRange(CURSOR_COORD_LIMIT, -CURSOR_COORD_LIMIT)).toBe(true);
+    expect(isCursorInRange(CURSOR_COORD_LIMIT + 1, 0)).toBe(false);
+    expect(isCursorInRange(0, -CURSOR_COORD_LIMIT - 1)).toBe(false);
+    expect(isCursorInRange(Number.NaN, 0)).toBe(false);
   });
 });
