@@ -9,6 +9,7 @@ import { EditorLoader } from "../editor/EditorLoader";
 import { StatusMessage, type Status } from "../editor/StatusMessage";
 import { CanvasHeader } from "./CanvasHeader";
 import { CanvasProblem } from "./CanvasProblem";
+import { ThumbnailUploader } from "./ThumbnailUploader";
 
 /** One open signed-in canvas: the editor on a WsAdapter, the header, notices and stops. */
 export function CanvasSession({ canvasId, title }: { canvasId: string; title: string }) {
@@ -63,6 +64,7 @@ export function CanvasSession({ canvasId, title }: { canvasId: string; title: st
       header={
         <>
           <CanvasHeader title={title} adapter={adapter} />
+          <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
         </>
       }

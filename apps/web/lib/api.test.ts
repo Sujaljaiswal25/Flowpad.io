@@ -112,7 +112,8 @@ describe("api client", () => {
       updatedAt: "2026-10-18T10:00:00.000Z",
     };
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
-      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      if (init.method === "DELETE" || init.method === "PUT")
+        return new Response(null, { status: 204 });
       if (init.method === "GET") return jsonResponse(200, { canvases: [] });
       return jsonResponse(init.method === "POST" ? 201 : 200, { canvas: meta });
     });
@@ -121,6 +122,7 @@ describe("api client", () => {
     await expect(api.createCanvas({})).resolves.toEqual({ canvas: meta });
     await expect(api.renameCanvas(meta.id, { title: "New" })).resolves.toEqual({ canvas: meta });
     await expect(api.deleteCanvas(meta.id)).resolves.toBeUndefined();
+    await expect(api.putThumbnail(meta.id, { dataUrl: null })).resolves.toBeUndefined();
 
     const calls = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(
       ([url, init]) => [init.method, url.slice(BASE.length), init.body],
@@ -130,6 +132,7 @@ describe("api client", () => {
       ["POST", "/canvases", "{}"],
       ["PATCH", `/canvases/${meta.id}`, '{"title":"New"}'],
       ["DELETE", `/canvases/${meta.id}`, undefined],
+      ["PUT", `/canvases/${meta.id}/thumbnail`, '{"dataUrl":null}'],
     ]);
   });
 

@@ -217,3 +217,21 @@ export const canvasDetailResponseSchema = z.object({
 });
 
 export type CanvasDetailResponse = z.infer<typeof canvasDetailResponseSchema>;
+
+// ---- Thumbnails (LLD 5.3, task 3.7) ----
+
+/** Longest thumbnail data URL, whole string (prefix included). */
+export const THUMBNAIL_MAX_LENGTH = 100 * 1024;
+
+/**
+ * PUT /canvases/:id/thumbnail. `null` clears it (an empty scene). The server also checks
+ * the prefix (PNG or JPEG base64 only) and the image signature of the decoded bytes.
+ */
+export const thumbnailBodySchema = z.object({
+  dataUrl: z
+    .string({ error: "Send a data URL or null." })
+    .max(THUMBNAIL_MAX_LENGTH, "The thumbnail is too large (100 KB max).")
+    .nullable(),
+});
+
+export type ThumbnailBody = z.infer<typeof thumbnailBodySchema>;

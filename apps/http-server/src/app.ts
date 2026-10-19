@@ -10,7 +10,7 @@ import { createErrorHandler } from "./middleware/error-handler.js";
 import { noStore } from "./middleware/no-store.js";
 import { notFound } from "./middleware/not-found.js";
 import { originCheck } from "./middleware/origin-check.js";
-import { createAuthRateLimiter } from "./middleware/rate-limit.js";
+import { createAuthRateLimiter, createUserRateLimiter } from "./middleware/rate-limit.js";
 import { createRequireAuth } from "./middleware/require-auth.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCanvasesRouter } from "./routes/canvases.js";
@@ -28,6 +28,8 @@ export type AppOptions = {
   secureCookies: boolean;
   /** Defaults to 10 requests per minute per IP. Tests pass a tiny one. */
   authRateLimiter?: RequestHandler;
+  /** Defaults to 10 thumbnail uploads per minute per user. */
+  thumbnailRateLimiter?: RequestHandler;
   /** Extra routes under /api/v1, mounted before the 404 handler (tests only). */
   testRoutes?: Router;
 };
@@ -40,6 +42,7 @@ export function createApp({
   jwtSecret,
   secureCookies,
   authRateLimiter = createAuthRateLimiter(),
+  thumbnailRateLimiter = createUserRateLimiter(),
   testRoutes,
 }: AppOptions): Express {
   const origin = new URL(webOrigin).origin;
@@ -67,6 +70,7 @@ export function createApp({
     createCanvasesRouter({
       canvasService: createCanvasService(prisma),
       requireAuth: createRequireAuth(jwt, secureCookies),
+      thumbnailRateLimiter,
     }),
   );
   if (testRoutes) app.use("/api/v1", testRoutes);

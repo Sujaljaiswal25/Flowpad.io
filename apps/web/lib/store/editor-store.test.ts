@@ -1900,6 +1900,24 @@ describe("applyRemoteElements never acts like a local edit", () => {
   });
 });
 
+describe("localCommits", () => {
+  it("counts local commits only: never remote updates, replaceElements or hydrate", () => {
+    const a = createElement({ type: "rectangle", id: "a" });
+    const { store } = setup([a]);
+    expect(store.getState().localCommits).toBe(0);
+    store.getState().commit([{ ...a, x: 5 }], { history: true });
+    store.getState().commit([createElement({ type: "ellipse", id: "b" })]);
+    expect(store.getState().localCommits).toBe(2);
+    store.getState().undo();
+    expect(store.getState().localCommits).toBe(3);
+    store.getState().applyRemoteElements([{ ...a, version: 99 }]);
+    store.getState().replaceElements([a]);
+    store.getState().hydrate([a]);
+    store.getState().commit([]);
+    expect(store.getState().localCommits).toBe(3);
+  });
+});
+
 describe("waitForLoad", () => {
   it("ignores every commit until the first hydrate, so an empty scene is never sent", () => {
     const { adapter } = fakeAdapter();

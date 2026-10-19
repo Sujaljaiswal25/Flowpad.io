@@ -210,3 +210,118 @@ describe("canvas routes (integration)", () => {
     expect((await request(app).post("/api/v1/canvases").send({})).status).toBe(401);
   });
 });
+
+const PNG_URL = `data:image/png;base64,${Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(30, 1),
+]).toString("base64")}`;
+
+const storedCanvas = (id: string) => integrationPrisma.canvas.findUniqueOrThrow({ where: { id } });
+
+describe("thumbnail route (integration)", () => {
+  it("sets and clears the thumbnail for an editor without changing updatedAt", async () => {
+    const owner = await signedIn("thumb-owner@x.co");
+    const editor = await signedIn("thumb-editor@x.co");
+    const id = await createCanvas(owner.agent, "Pic");
+    await addMember(id, editor.userId, "EDITOR");
+    const before = await storedCanvas(id);
+    // Later than the creation time, so a write that touched updatedAt would show.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const put = await editor.agent
+      .put(`/api/v1/canvases/${id}/thumbnail`)
+      .send({ dataUrl: PNG_URL });
+    expect(put.status).toBe(204);
+    const after = await storedCanvas(id);
+    expect(after.thumbnail).toBe(PNG_URL);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+
+    const list = await owner.agent.get("/api/v1/canvases");
+    expect(list.body.canvases[0].thumbnail).toBe(PNG_URL);
+
+    const clear = await editor.agent
+      .put(`/api/v1/canvases/${id}/thumbnail`)
+      .send({ dataUrl: null });
+    expect(clear.status).toBe(204);
+    const cleared = await storedCanvas(id);
+    expect(cleared.thumbnail).toBeNull();
+    expect(cleared.updatedAt).toEqual(before.updatedAt);
+  });
+
+  it("a normal rename still updates updatedAt", async () => {
+    const { agent } = await signedIn("thumb-rename@x.co");
+    const id = await createCanvas(agent, "Old");
+    const before = await storedCanvas(id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await agent.patch(`/api/v1/canvases/${id}`).send({ title: "New" })).status).toBe(200);
+    expect((await storedCanvas(id)).updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+  });
+
+  it("forbids viewers (403), hides from non-members (404), and 404s a malformed id", async () => {
+    const owner = await signedIn("thumb-o2@x.co");
+    const viewer = await signedIn("thumb-v2@x.co");
+    const stranger = await signedIn("thumb-s2@x.co");
+    const id = await createCanvas(owner.agent, "Private");
+    await addMember(id, viewer.userId, "VIEWER");
+    const body = { dataUrl: PNG_URL };
+    expect((await viewer.agent.put(`/api/v1/canvases/${id}/thumbnail`).send(body)).status).toBe(
+      403,
+    );
+    expect((await stranger.agent.put(`/api/v1/canvases/${id}/thumbnail`).send(body)).status).toBe(
+      404,
+    );
+    const malformed = await owner.agent.put("/api/v1/canvases/not-a-cuid/thumbnail").send(body);
+    expect(malformed.status).toBe(404);
+    expect(malformed.body.error.code).toBe("NOT_FOUND");
+    expect((await storedCanvas(id)).thumbnail).toBeNull();
+  });
+
+  it("rejects SVG, extra parameters, a bad signature and oversized data URLs with 400", async () => {
+    const { agent } = await signedIn("thumb-bad@x.co");
+    const id = await createCanvas(agent, "Bad");
+    const payload = PNG_URL.slice("data:image/png;base64,".length);
+    for (const dataUrl of [
+      `data:image/svg+xml;base64,${payload}`,
+      `data:image/png;charset=utf-8;base64,${payload}`,
+      `data:image/jpeg;base64,${payload}`,
+      `${PNG_URL}${"A".repeat(110 * 1024)}`,
+      42,
+    ]) {
+      const res = await agent.put(`/api/v1/canvases/${id}/thumbnail`).send({ dataUrl });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("VALIDATION_ERROR");
+      expect(res.text).not.toContain(payload);
+    }
+    expect((await storedCanvas(id)).thumbnail).toBeNull();
+  });
+
+  it("limits each user to 10 thumbnail uploads per minute", async () => {
+    const { agent } = await signedIn("thumb-rate@x.co");
+    const id = await createCanvas(agent, "Busy");
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (await agent.put(`/api/v1/canvases/${id}/thumbnail`).send({ dataUrl: PNG_URL })).status,
+      ).toBe(204);
+    }
+    const limited = await agent.put(`/api/v1/canvases/${id}/thumbnail`).send({ dataUrl: PNG_URL });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe("RATE_LIMITED");
+    // Another user is not affected.
+    const other = await signedIn("thumb-rate-2@x.co");
+    const otherId = await createCanvas(other.agent, "Calm");
+    expect(
+      (await other.agent.put(`/api/v1/canvases/${otherId}/thumbnail`).send({ dataUrl: PNG_URL }))
+        .status,
+    ).toBe(204);
+  });
+
+  it("deleting the canvas removes its thumbnail with it (cascade)", async () => {
+    const { agent } = await signedIn("thumb-del@x.co");
+    const id = await createCanvas(agent, "Gone");
+    await agent.put(`/api/v1/canvases/${id}/thumbnail`).send({ dataUrl: PNG_URL });
+    expect((await agent.delete(`/api/v1/canvases/${id}`)).status).toBe(204);
+    expect(await integrationPrisma.canvas.findUnique({ where: { id } })).toBeNull();
+  });
+});

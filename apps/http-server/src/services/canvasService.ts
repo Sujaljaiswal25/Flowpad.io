@@ -103,7 +103,18 @@ export function createCanvasService(prisma: PrismaClient) {
       return toMeta(row);
     },
 
-    /** Hard delete: members and share links go with it (Prisma cascade). */
+    /**
+     * Sets or clears (null) the thumbnail WITHOUT touching updatedAt: Prisma's @updatedAt
+     * would move the canvas to the top of the dashboard for a thumbnail. Parameterized SQL
+     * (tagged template), never concatenated.
+     */
+    async setThumbnail(canvasId: string, dataUrl: string | null): Promise<void> {
+      const count =
+        await prisma.$executeRaw`UPDATE "Canvas" SET "thumbnail" = ${dataUrl} WHERE "id" = ${canvasId}`;
+      if (count === 0) throw canvasNotFound();
+    },
+
+    /** Hard delete: members, share links and the thumbnail go with it (Prisma cascade). */
     async remove(canvasId: string): Promise<void> {
       const { count } = await prisma.canvas.deleteMany({ where: { id: canvasId } });
       if (count === 0) throw canvasNotFound();

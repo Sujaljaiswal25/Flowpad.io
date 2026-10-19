@@ -31,14 +31,15 @@ export interface EditorProps {
 export function Editor({ adapter: adapterProp, header }: EditorProps) {
   const [{ adapter, store }] = useState(() => {
     const adapter: SyncAdapter = adapterProp ?? new LocalAdapter();
-    const store = createEditorStore(adapter, { waitForLoad: true });
-    adapter.attach?.(createSyncSink(store));
-    return { adapter, store };
+    return { adapter, store: createEditorStore(adapter, { waitForLoad: true }) };
   });
   const loaded = useStore(store, (state) => state.loaded);
 
   useEffect(() => {
     let cancelled = false;
+    // Here, not in the useState initializer: StrictMode runs initializers twice and keeps
+    // one result, so attaching there could hand the adapter a store React threw away.
+    adapter.attach?.(createSyncSink(store));
     void adapter.load().then((elements) => {
       if (!cancelled && !store.getState().loaded) store.getState().hydrate(elements);
     });

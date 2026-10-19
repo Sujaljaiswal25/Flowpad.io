@@ -337,6 +337,14 @@ Canvas routes (task 3.4):
 - Create is one nested write (Canvas plus the OWNER `CanvasMember`), so one transaction. A valid session whose user was deleted gets 401 and nothing is written.
 - TODO(hardening): a per-user write rate limit on `POST /canvases` (phase 6).
 
+Thumbnails (task 3.7):
+
+- `PUT /canvases/:id/thumbnail` (EDITOR) takes `{ dataUrl: string | null }`; `null` clears it (an empty scene). Only exactly `data:image/png;base64,` or `data:image/jpeg;base64,` followed by strict base64, no other parameters (a `charset` is rejected), at most 100 KB for the whole data URL (`THUMBNAIL_MAX_LENGTH`, the route's own limit, not just the 1 MB body limit), and the decoded bytes must start with the PNG or JPEG signature of the stated type. Anything else is `400 VALIDATION_ERROR` without the value. Malformed id, non-member and viewer get 404, 404 and 403 as on every canvas route.
+- The write never changes `updatedAt` (a thumbnail is not an edit: the dashboard order and "Edited ..." stay): it is one parameterized raw `UPDATE` (Prisma's `@updatedAt` would bump it, even with `updateMany`). Renames still do.
+- Per-user rate limit: 10 thumbnail writes per minute (keyed on the user id, in memory). Deleting the canvas removes its thumbnail with the row.
+- The stored value is only ever a checked PNG or JPEG data URL, shown on the dashboard as `<img>` (`loading="lazy"`, `decoding="async"`, 320 x 200 box, empty `alt`), falling back to the dotted placeholder.
+- Client (`components/canvas/ThumbnailUploader.tsx`, `lib/thumbnail/`): driven by the store's `localCommits` counter, bumped only by local `commit` (never by remote updates). About 10 s after the last local commit and at most once every 30 s, owners and editors only, while the tab is visible, the adapter is not offline and no gesture, text edit or dialog is open (checked again inside `requestIdleCallback`). The exact signature (sorted live `id:version:versionNonce`) is computed only then; unchanged means no upload. 320 px on the longer side (`fitToMaxSide`), light theme, white background, padding 8: PNG, then JPEG 0.75 and 0.5 if over 100 KB. A thumbnail that takes over 200 ms raises the idle delay to 30 s (the dense 1,000-element scene takes about 0.6 s in the dev build). 403 or 404 stops it; every other failure is silent and the next local commit tries again. `scripts/measure-thumbnail.ts` (dev, Chrome) times it and checks that 20 in a row leave no Konva stage, canvas or DOM node behind.
+
 ### 5.4 Error format
 
 All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`.

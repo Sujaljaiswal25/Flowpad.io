@@ -6,11 +6,20 @@ import { createRoot } from "react-dom/client";
 import { ExportStage } from "../../components/editor/ExportStage";
 import { measureText } from "../canvas/text-measure";
 import { elementsToExport } from "./export-elements";
-import { fitExportScale } from "./limits";
+import { fitExportScale, fitToMaxSide } from "./limits";
 import type { ExportScale } from "./limits";
 
 // PNG export (PRD EXP-1, LLD 9). Browser only: renders an off-screen Konva stage that is
 // never attached to the page, then destroys it.
+
+/** A small dashboard preview instead of a full-size export (task 3.7). */
+export interface ThumbnailOptions {
+  /** The longer side in pixels (never enlarged). */
+  maxSide: number;
+  mimeType: "image/png" | "image/jpeg";
+  /** JPEG quality, 0 to 1. */
+  quality?: number;
+}
 
 export interface PngOptions {
   scale: ExportScale;
@@ -18,6 +27,8 @@ export interface PngOptions {
   /** Scene units around the content. */
   padding: number;
   selectionOnly: boolean;
+  /** Fit to `maxSide` instead of `scale`; the light theme background is always drawn. */
+  thumbnail?: ThumbnailOptions;
 }
 
 export type PngResult = { blob: Blob; scale: ExportScale } | { error: string };
@@ -39,22 +50,43 @@ export async function exportPng(scene: ExportScene, options: PngOptions): Promis
   await document.fonts.ready;
   const bounds = getExportBounds(elements, options.padding, measureText);
   if (!bounds) return { error: "Nothing to export." };
-  const fit = fitExportScale(bounds, options.scale);
-  if ("error" in fit) return fit;
+  const { thumbnail } = options;
+  let pixelRatio: number;
+  if (thumbnail) {
+    const { width, height } = exportPixelSize(bounds, 1);
+    pixelRatio = fitToMaxSide(width, height, thumbnail.maxSide).scale;
+  } else {
+    const fit = fitExportScale(bounds, options.scale);
+    if ("error" in fit) return fit;
+    pixelRatio = fit.scale;
+  }
   try {
-    const blob = await renderPng(elements, bounds, fit.scale, options.background);
-    return blob && blob.size > 0 ? { blob, scale: fit.scale } : { error: FAILED };
+    const blob = await renderPng(elements, bounds, {
+      pixelRatio,
+      background: thumbnail ? true : options.background,
+      mimeType: thumbnail?.mimeType ?? "image/png",
+      quality: thumbnail?.quality,
+    });
+    const scale = thumbnail ? options.scale : (pixelRatio as ExportScale);
+    return blob && blob.size > 0 ? { blob, scale } : { error: FAILED };
   } catch {
     return { error: FAILED };
   }
 }
 
 /** Mounts ExportStage on a detached container, encodes it, and always unmounts it. */
+type RenderOptions = {
+  /** Output pixels per scene unit. */
+  pixelRatio: number;
+  background: boolean;
+  mimeType: "image/png" | "image/jpeg";
+  quality?: number;
+};
+
 async function renderPng(
   elements: readonly CanvasElement[],
   bounds: Bounds,
-  scale: ExportScale,
-  background: boolean,
+  { pixelRatio, background, mimeType, quality }: RenderOptions,
 ): Promise<Blob | null> {
   const { width, height } = exportPixelSize(bounds, 1);
   const container = document.createElement("div");
@@ -76,7 +108,7 @@ async function renderPng(
     });
     // pixelRatio multiplies the stage size: the output is exportPixelSize(bounds, scale),
     // whatever the screen's devicePixelRatio is.
-    return await stage.toBlob({ pixelRatio: scale });
+    return await stage.toBlob({ pixelRatio, mimeType, quality });
   } finally {
     clearTimeout(timer);
     // Unmounting destroys the Konva stage and its canvases, also after an error.

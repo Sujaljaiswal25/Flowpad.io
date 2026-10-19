@@ -47,7 +47,8 @@ apps/
                           optimistic rename, delete), use-now.ts
     components/canvas/    CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
                           (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
-                          CanvasHeader (back, title, status label) ; CanvasProblem (panels)
+                          CanvasHeader (back, title, status label) + ThumbnailUploader
+                          (local commits -> PUT thumbnail) ; CanvasProblem (panels)
     components/editor/    EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
                           (client only; mounts the editable UI only after the first load) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
@@ -92,6 +93,9 @@ apps/
     lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
                           lib/api-client.ts is the app instance
     lib/dashboard/        relative-time.ts (formatEdited), rename.ts (createRenameSession)
+    lib/thumbnail/        thumbnail-scheduler.ts (10 s idle, 30 s interval), signature.ts
+                          (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
+                          editor-idle.ts, measure-thumbnails.ts (dev)
     lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER), safe-next-path.ts,
                           form-errors.ts, session-guard.ts (loop guard)
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
@@ -106,12 +110,14 @@ apps/
                           "Saving…"), frame-batcher.ts (remote/batch updates once per frame)
     scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
-                          vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx)
+                          vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx),
+                          measure-thumbnail.ts (dev: thumbnail time and leaks, needs pnpm dev)
   http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
                           config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS,
                           password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
                           middleware/ (error-handler, not-found, validate, origin-check,
-                          rate-limit, no-store, require-auth, require-role); routes/ (health.ts,
+                          rate-limit (IP auth limit, per-user limit), no-store, require-auth,
+                          require-role); lib/thumbnail.ts (checkThumbnailDataUrl); routes/ (health.ts,
                           auth.ts, canvases.ts); services/canvasService.ts;
                           test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
                           setup, context; test-env.ts reads TEST_DATABASE_URL)
@@ -270,8 +276,9 @@ Phase 3: Auth, dashboard, cloud save (see `docs/PLAN.md` and `docs/phase-3-promp
 
 - Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 JSON, 2.2 PNG, 2.3 SVG, 2.4 export dialog, 2.5 Copy as PNG).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert) and 2.6 embed scene data in PNG and SVG.
-- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page.
-- Now: 3.7 thumbnails (P1).
+- Done in phase 3: 3.1 HTTP base, 3.2 auth routes, 3.3 auth pages, 3.4 canvas CRUD and dashboard, 3.5 WS server, 3.6 WsAdapter and editor page, 3.7 thumbnails. Phase 3 is complete.
+- Thumbnail rules (3.7): only local commits trigger uploads (`localCommits`), never remote updates; thumbnail writes never change `updatedAt`; only checked PNG/JPEG data URLs are stored.
+- Adapters are attached to the store in the Editor's effect, never in a useState initializer (StrictMode runs those twice).
 - Sync rules (3.6, LLD 6.4, 6.7, 7.2): the editor store uses `waitForLoad` (no commits and no editable UI before the first scene); "saved" only when `lastAck === sent - dropped` on the current connection; refused changes re-sync with the server copy winning; viewers never send (read-only UI is phase 4).
 - Left for phase 4 in the WS server: presence broadcasts (cursor_update, user_joined, user_left, full `users`), the internal listener on WS_INTERNAL_PORT (LLD 6.8), role_changed.
 - Not in 3.4: the redacting canvas serializer. It moves to the share-link task in phase 4.

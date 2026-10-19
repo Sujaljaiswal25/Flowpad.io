@@ -10,6 +10,7 @@ import {
   type RenameCanvasBody,
   type SigninBody,
   type SignupBody,
+  type ThumbnailBody,
 } from "@repo/common";
 import type { z } from "zod";
 
@@ -102,6 +103,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
     renameCanvas: (id: string, body: RenameCanvasBody) =>
       request("PATCH", canvasPath(id), canvasResponseSchema, body),
     deleteCanvas: (id: string) => requestEmpty("DELETE", canvasPath(id)),
+    putThumbnail: (id: string, body: ThumbnailBody) =>
+      requestEmpty("PUT", `${canvasPath(id)}/thumbnail`, body),
   };
 }
 

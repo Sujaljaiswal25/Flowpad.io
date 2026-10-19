@@ -33,3 +33,23 @@ export function fitExportScale(bounds: Bounds, requested: ExportScale): FitResul
     error: `The image would be too large (${formatPx(width)} × ${formatPx(height)} px). Export a selection, or move elements closer together.`,
   };
 }
+
+/**
+ * The scale (at most 1: never enlarged) that makes the longer side at most `maxSide`, and
+ * the resulting pixel size (each side at least 1). Thumbnails use 320.
+ */
+export function fitToMaxSide(
+  width: number,
+  height: number,
+  maxSide: number,
+): { scale: number; width: number; height: number } {
+  const w = Number.isFinite(width) && width > 0 ? width : 0;
+  const h = Number.isFinite(height) && height > 0 ? height : 0;
+  const longer = Math.max(w, h);
+  const scale = longer > maxSide ? maxSide / longer : 1;
+  return {
+    scale,
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+  };
+}

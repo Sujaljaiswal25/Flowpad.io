@@ -3,15 +3,26 @@
 // Development-only tools (rendered only when IS_DEV; dead code in production builds).
 
 import { screenToScene } from "@repo/common";
+import { useState } from "react";
 import type { MouseEvent } from "react";
 import { generateStressScene } from "../../lib/canvas/stress-scene";
 import type { StressLayout } from "../../lib/canvas/stress-scene";
 import { measureText } from "../../lib/canvas/text-measure";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
+import { measureThumbnails } from "../../lib/thumbnail/measure-thumbnails";
 import styles from "./DevTools.module.css";
 
 export function DevTools() {
   const store = useEditorStoreApi();
+  const [thumbnailReport, setThumbnailReport] = useState("");
+
+  // Task 3.7: thumbnail time on the current scene, and leaks after 20 in a row.
+  const measureThumbnail = async () => {
+    setThumbnailReport("running");
+    const report = await measureThumbnails(store.getState().elements);
+    console.info("Thumbnail x20", report);
+    setThumbnailReport(JSON.stringify(report));
+  };
 
   // 1,000 mixed elements from the top-left of the screen, as one undo step (LLD 8.8).
   const insertStress = (layout: StressLayout) => {
@@ -55,6 +66,16 @@ export function DevTools() {
       </button>
       <button type="button" className={styles.button} onMouseDown={noFocus} onClick={clearScene}>
         Clear scene
+      </button>
+      <button
+        type="button"
+        className={styles.button}
+        onMouseDown={noFocus}
+        onClick={() => void measureThumbnail()}
+        data-thumbnail-report={thumbnailReport}
+        title="Make the dashboard thumbnail 20 times; results in the console"
+      >
+        Thumbnail x20
       </button>
     </div>
   );

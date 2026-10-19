@@ -8,6 +8,10 @@ import { formatEdited } from "../../lib/dashboard/relative-time";
 import { createRenameSession, type RenameEvent } from "../../lib/dashboard/rename";
 import styles from "./Dashboard.module.css";
 
+/** The card's thumbnail box (16:10); the image is fitted inside it. */
+const THUMBNAIL_WIDTH = 320;
+const THUMBNAIL_HEIGHT = 200;
+
 const ROLE_LABELS: Record<Role, string> = { OWNER: "Owner", EDITOR: "Editor", VIEWER: "Viewer" };
 
 interface CanvasCardProps {
@@ -70,7 +74,21 @@ export function CanvasCard({ canvas, now, onRename, onDelete }: CanvasCardProps)
 
   return (
     <article className={styles.card}>
-      <div className={styles.thumbnail} aria-hidden="true" />
+      {canvas.thumbnail ? (
+        // A PNG or JPEG data URL (checked by the server); next/image cannot optimize those.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={`${styles.thumbnail} ${styles.thumbnailImage}`}
+          src={canvas.thumbnail}
+          alt=""
+          width={THUMBNAIL_WIDTH}
+          height={THUMBNAIL_HEIGHT}
+          loading="lazy"
+          decoding="async"
+        />
+      ) : (
+        <div className={styles.thumbnail} aria-hidden="true" />
+      )}
       <div className={styles.cardBody}>
         {editing ? (
           <input

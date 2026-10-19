@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitExportScale } from "./limits";
+import { MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitExportScale, fitToMaxSide } from "./limits";
 
 const box = (width: number, height: number) => ({ minX: 0, minY: 0, maxX: width, maxY: height });
 
@@ -36,5 +36,24 @@ describe("fitExportScale", () => {
   it("allows exactly the limits", () => {
     expect(fitExportScale(box(MAX_CANVAS_SIDE, 1), 1)).toMatchObject({ scale: 1 });
     expect(fitExportScale(box(5000, MAX_CANVAS_PIXELS / 5000), 1)).toMatchObject({ scale: 1 });
+  });
+});
+
+describe("fitToMaxSide", () => {
+  it("scales the longer side down to the max side, keeping the aspect ratio", () => {
+    expect(fitToMaxSide(1600, 800, 320)).toEqual({ scale: 0.2, width: 320, height: 160 });
+    expect(fitToMaxSide(500, 1000, 320)).toEqual({ scale: 0.32, width: 160, height: 320 });
+    expect(fitToMaxSide(640, 640, 320)).toEqual({ scale: 0.5, width: 320, height: 320 });
+  });
+
+  it("never scales up a small scene", () => {
+    expect(fitToMaxSide(100, 40, 320)).toEqual({ scale: 1, width: 100, height: 40 });
+    expect(fitToMaxSide(320, 10, 320)).toEqual({ scale: 1, width: 320, height: 10 });
+  });
+
+  it("keeps at least 1 px on each side and handles empty or invalid sizes", () => {
+    expect(fitToMaxSide(100_000, 10, 320)).toEqual({ scale: 0.0032, width: 320, height: 1 });
+    expect(fitToMaxSide(0, 0, 320)).toEqual({ scale: 1, width: 1, height: 1 });
+    expect(fitToMaxSide(Number.NaN, 50, 320)).toEqual({ scale: 1, width: 1, height: 50 });
   });
 });

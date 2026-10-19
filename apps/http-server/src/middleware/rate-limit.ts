@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { AppError } from "../lib/app-error.js";
+import { authUser } from "./require-auth.js";
 
 type AuthRateLimitOptions = { limit?: number; windowMs?: number };
 
@@ -18,6 +19,26 @@ export function createAuthRateLimiter({
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    handler: (_req, _res, next) => {
+      next(new AppError("RATE_LIMITED", 429, "Too many requests. Try again later."));
+    },
+  });
+}
+
+/**
+ * Per-user limit for a write route behind requireAuth (keyed on the user id, not the IP):
+ * PUT /canvases/:id/thumbnail, 10 per minute by default. In memory, like the IP limit.
+ */
+export function createUserRateLimiter({
+  limit = 10,
+  windowMs = 60_000,
+}: AuthRateLimitOptions = {}): RequestHandler {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (req) => authUser(req).id,
     handler: (_req, _res, next) => {
       next(new AppError("RATE_LIMITED", 429, "Too many requests. Try again later."));
     },

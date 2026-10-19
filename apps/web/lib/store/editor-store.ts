@@ -177,6 +177,11 @@ export interface EditorState {
   role: Role | null;
   /** True after the first hydrate. With `waitForLoad`, commits are ignored until then. */
   loaded: boolean;
+  /**
+   * Bumped by every local commit (in the same store update), never by remote updates. The
+   * signal for work that follows the user's own edits (thumbnails).
+   */
+  localCommits: number;
 }
 
 export interface CommitOptions {
@@ -435,6 +440,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       historyGroup: null,
       role: null,
       loaded: false,
+      localCommits: 0,
 
       commit: (changed, options) => {
         if (changed.length === 0) return;
@@ -468,7 +474,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           if (index >= 0) committed[index] = next;
           else committed.push(next);
         }
-        const update: Partial<EditorState> = { elements };
+        const update: Partial<EditorState> = { elements, localCommits: get().localCommits + 1 };
         if (options?.history) {
           // Built from the FINAL set of committed elements, so the bound arrows commit adds
           // itself are part of the same undo step.

@@ -1,22 +1,49 @@
 import {
   createCanvasBodySchema,
   renameCanvasBodySchema,
+  thumbnailBodySchema,
   type CanvasDetailResponse,
   type CanvasListResponse,
   type CanvasResponse,
   type CreateCanvasBody,
   type RenameCanvasBody,
+  type ThumbnailBody,
 } from "@repo/common";
 import { Router, type RequestHandler } from "express";
+import { AppError } from "../lib/app-error.js";
+import { checkThumbnailDataUrl } from "../lib/thumbnail.js";
 import { authUser } from "../middleware/require-auth.js";
 import { canvasMembership, createRequireRole } from "../middleware/require-role.js";
 import { validate } from "../middleware/validate.js";
 import type { CanvasService } from "../services/canvasService.js";
 
-type CanvasesRouterDeps = { canvasService: CanvasService; requireAuth: RequestHandler };
+type CanvasesRouterDeps = {
+  canvasService: CanvasService;
+  requireAuth: RequestHandler;
+  /** Per-user limit on PUT /:id/thumbnail. */
+  thumbnailRateLimiter: RequestHandler;
+};
+
+/** The image checks the schema cannot do (prefix, base64, signature): 400 like the schema. */
+const checkThumbnail: RequestHandler = (req, _res, next) => {
+  const { dataUrl } = req.body as ThumbnailBody;
+  const check = dataUrl === null ? ({ ok: true } as const) : checkThumbnailDataUrl(dataUrl);
+  if (check.ok) next();
+  else {
+    next(
+      new AppError("VALIDATION_ERROR", 400, "Invalid request body.", {
+        issues: [{ path: "dataUrl", message: check.message }],
+      }),
+    );
+  }
+};
 
 /** Canvas CRUD (LLD 5.3). The logic lives in canvasService; roles in requireRole. */
-export function createCanvasesRouter({ canvasService, requireAuth }: CanvasesRouterDeps): Router {
+export function createCanvasesRouter({
+  canvasService,
+  requireAuth,
+  thumbnailRateLimiter,
+}: CanvasesRouterDeps): Router {
   const router = Router();
   const requireRole = createRequireRole(canvasService.findRole);
   router.use(requireAuth);
@@ -51,6 +78,20 @@ export function createCanvasesRouter({ canvasService, requireAuth }: CanvasesRou
       const canvas = await canvasService.rename(canvasMembership(req).canvasId, title);
       const body: CanvasResponse = { canvas };
       res.json(body);
+    },
+  );
+
+  // Size: the schema's own 100 KB cap on the whole data URL (not only the 1 MB body limit).
+  router.put(
+    "/:id/thumbnail",
+    requireRole("EDITOR"),
+    thumbnailRateLimiter,
+    validate(thumbnailBodySchema, "body"),
+    checkThumbnail,
+    async (req, res) => {
+      const { dataUrl } = req.body as ThumbnailBody;
+      await canvasService.setThumbnail(canvasMembership(req).canvasId, dataUrl);
+      res.status(204).end();
     },
   );
 
