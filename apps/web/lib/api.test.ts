@@ -142,4 +142,48 @@ describe("api client", () => {
     const [url] = fetchImpl.mock.calls[0] as unknown as [string];
     expect(url).toBe(`${BASE}/canvases/..%2Fauth%2Fme`);
   });
+
+  it("calls the share link and join routes with the right method, path and body", async () => {
+    const token = "A".repeat(43);
+    const link = {
+      id: "l1",
+      token,
+      url: `http://localhost:3000/join/${token}`,
+      role: "VIEWER",
+      expiresAt: null,
+    };
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      if (init.method === "GET") return jsonResponse(200, { links: [link] });
+      if (url.endsWith("/join")) return jsonResponse(200, { canvasId: "c1", role: "EDITOR" });
+      return jsonResponse(201, link);
+    });
+    const api = createApi(BASE, fetchImpl);
+    await expect(api.listShareLinks("c1")).resolves.toEqual({ links: [link] });
+    await expect(api.createShareLink("c1", { role: "VIEWER" })).resolves.toEqual(link);
+    await expect(
+      api.createShareLink("c1", { role: "EDITOR", reset: true, expiresAt: null }),
+    ).resolves.toEqual(link);
+    await expect(api.revokeShareLink("c1", "l1")).resolves.toBeUndefined();
+    await expect(api.joinShare(token)).resolves.toEqual({ canvasId: "c1", role: "EDITOR" });
+
+    const calls = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(
+      ([url, init]) => [init.method, url.slice(BASE.length), init.body],
+    );
+    expect(calls).toEqual([
+      ["GET", "/canvases/c1/share-links", undefined],
+      ["POST", "/canvases/c1/share-links", '{"role":"VIEWER"}'],
+      ["POST", "/canvases/c1/share-links", '{"role":"EDITOR","reset":true,"expiresAt":null}'],
+      ["DELETE", "/canvases/c1/share-links/l1", undefined],
+      ["POST", `/share/${token}/join`, undefined],
+    ]);
+  });
+
+  it("sends the join request without a Referer and encodes the token", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { canvasId: "c1", role: "VIEWER" }));
+    await createApi(BASE, fetchImpl).joinShare("a/../b");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/share/a%2F..%2Fb/join`);
+    expect(init.referrerPolicy).toBe("no-referrer");
+  });
 });

@@ -45,3 +45,31 @@
 .status[data-status="offline"] {
   color: #e67700;
 }
+
+.share {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 1px solid #4c6ef5;
+  border-radius: 8px;
+  background: #4c6ef5;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.share:hover {
+  background: #4263eb;
+}
+
+.share:focus-visible {
+  outline: 2px solid #4dabf7;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .share {
+    min-height: 40px;
+  }
+}

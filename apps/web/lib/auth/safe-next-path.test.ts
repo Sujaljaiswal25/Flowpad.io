@@ -69,3 +69,10 @@ describe("safeNextPath", () => {
     expect(safeNextPath("/signing-tips")).toBe("/signing-tips");
   });
 });
+
+describe("safeNextPath for share links", () => {
+  it("accepts a /join/<token> path (base64url tokens need no escaping)", () => {
+    const path = `/join/${"Ab9_-".repeat(8)}xyz`;
+    expect(safeNextPath(path)).toBe(path);
+  });
+});

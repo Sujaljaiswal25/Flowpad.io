@@ -3,9 +3,13 @@ import {
   canvasDetailResponseSchema,
   canvasListResponseSchema,
   canvasResponseSchema,
+  joinShareResponseSchema,
+  shareLinkListResponseSchema,
+  shareLinkResponseSchema,
   userResponseSchema,
   wsTicketResponseSchema,
   type CreateCanvasBody,
+  type CreateShareLinkBody,
   type ErrorCode,
   type RenameCanvasBody,
   type SigninBody,
@@ -53,8 +57,13 @@ const canvasPath = (id: string) => `/canvases/${encodeURIComponent(id)}`;
 export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => fetch(input, init)) {
   const base = baseUrl.replace(/\/+$/, "");
 
-  async function send(method: Method, path: string, body?: unknown): Promise<Response> {
-    const init: RequestInit = { method, credentials: "include", cache: "no-store" };
+  async function send(
+    method: Method,
+    path: string,
+    body?: unknown,
+    extra: Pick<RequestInit, "referrerPolicy"> = {},
+  ): Promise<Response> {
+    const init: RequestInit = { method, credentials: "include", cache: "no-store", ...extra };
     if (body !== undefined) {
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(body);
@@ -79,8 +88,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
     path: string,
     schema: S,
     body?: unknown,
+    extra?: Pick<RequestInit, "referrerPolicy">,
   ): Promise<z.output<S>> {
-    const response = await send(method, path, body);
+    const response = await send(method, path, body, extra);
     const parsed = schema.safeParse(await readJson(response));
     if (!parsed.success) throw new ApiError("INTERNAL", response.status, UNEXPECTED_MESSAGE);
     return parsed.data;
@@ -105,6 +115,21 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
     deleteCanvas: (id: string) => requestEmpty("DELETE", canvasPath(id)),
     putThumbnail: (id: string, body: ThumbnailBody) =>
       requestEmpty("PUT", `${canvasPath(id)}/thumbnail`, body),
+    listShareLinks: (id: string) =>
+      request("GET", `${canvasPath(id)}/share-links`, shareLinkListResponseSchema),
+    createShareLink: (id: string, body: CreateShareLinkBody) =>
+      request("POST", `${canvasPath(id)}/share-links`, shareLinkResponseSchema, body),
+    revokeShareLink: (id: string, linkId: string) =>
+      requestEmpty("DELETE", `${canvasPath(id)}/share-links/${encodeURIComponent(linkId)}`),
+    /** The token is in the path: never send the page URL along as a Referer (rule 19). */
+    joinShare: (token: string) =>
+      request(
+        "POST",
+        `/share/${encodeURIComponent(token)}/join`,
+        joinShareResponseSchema,
+        undefined,
+        { referrerPolicy: "no-referrer" },
+      ),
   };
 }
 

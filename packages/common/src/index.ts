@@ -20,6 +20,7 @@ export * from "./paste.js";
 export * from "./presence.js";
 export * from "./render-bounds.js";
 export * from "./scene-file.js";
+export * from "./share-links.js";
 export * from "./style.js";
 export * from "./svg/elements-to-svg.js";
 export * from "./svg/escape.js";

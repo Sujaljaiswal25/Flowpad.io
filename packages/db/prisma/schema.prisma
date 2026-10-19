@@ -68,7 +68,8 @@ model ShareLink {
 
   canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
 
-  @@index([canvasId])
+  // At most one link per role per canvas; also serves lookups by canvasId (leading column).
+  @@unique([canvasId, role])
 }
 
 model UsageCounter {

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Role } from "@repo/common";
 import { useEffect, useState } from "react";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "../../lib/api";
 import { api } from "../../lib/api-client";
@@ -10,7 +11,7 @@ import { CanvasSession } from "./CanvasSession";
 
 type PageState =
   | { status: "loading" }
-  | { status: "ready"; title: string }
+  | { status: "ready"; title: string; role: Role }
   | { status: "not_found" }
   | { status: "error"; message: string };
 
@@ -26,8 +27,8 @@ export function CanvasEditorPage({ canvasId }: { canvasId: string }) {
   useEffect(() => {
     let current = true;
     api.getCanvas(canvasId).then(
-      ({ canvas }) => {
-        if (current) setState({ status: "ready", title: canvas.title });
+      ({ canvas, role }) => {
+        if (current) setState({ status: "ready", title: canvas.title, role });
       },
       (error: unknown) => {
         if (!current) return;
@@ -79,5 +80,5 @@ export function CanvasEditorPage({ canvasId }: { canvasId: string }) {
       </main>
     );
   }
-  return <CanvasSession canvasId={canvasId} title={state.title} />;
+  return <CanvasSession canvasId={canvasId} title={state.title} role={state.role} />;
 }

@@ -7,6 +7,7 @@ import {
 } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
 import { AppError } from "../lib/app-error.js";
+import { prismaErrorCode } from "../lib/prisma-error.js";
 import { canvasNotFound } from "../middleware/require-role.js";
 
 /** Never selects elements; only GET /canvases/:id adds them. */
@@ -27,13 +28,6 @@ const toMeta = (row: MetaRow): CanvasMeta => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
-
-/** The code of a Prisma known request error (P2003, P2025, ...), else null. */
-function prismaErrorCode(error: unknown): string | null {
-  if (!(error instanceof Error) || error.name !== "PrismaClientKnownRequestError") return null;
-  const { code } = error as Error & { code?: unknown };
-  return typeof code === "string" ? code : null;
-}
 
 /** Canvas data access for the canvas routes (LLD 5.3). Roles are checked by requireRole. */
 export function createCanvasService(prisma: PrismaClient) {

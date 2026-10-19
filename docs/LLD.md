@@ -241,7 +241,7 @@ model ShareLink {
 
   canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
 
-  @@index([canvasId])
+  @@unique([canvasId, role])   // at most one link per role per canvas
 }
 
 model UsageCounter {
@@ -262,6 +262,7 @@ model UsageCounter {
 - **Elements live in one JSON column.** The WS server keeps the live scene in memory and writes the whole array on save. This is simple and fine for v1 (a 1,000 element canvas is roughly under 1 MB). If it hurts later, move to one row per element.
 - **Share links replace the PRD's Invite entity** and add a role per link. "Link access off" simply means no `ShareLink` rows exist. Joining through a link creates a `CanvasMember` row, so revoking a link stops new joins but does not remove people who already joined (the owner removes them from the members list).
 - Tokens are 32 random bytes, base64url. The link is `WEB_ORIGIN/join/<token>`.
+- **At most one link per role per canvas** (so at most 2), enforced by the `@@unique([canvasId, role])` index (it also serves lookups by `canvasId`). The migration `share_link_role_unique` first deletes duplicates, keeping the newest link per canvas and role (latest `createdAt`, then highest `id`); deleted links behave as revoked, so nobody loses membership. TODO(hardening): prune expired links (they cannot be joined and are replaced on the next create).
 - **Local database.** `docker-compose.yml` at the repo root runs PostgreSQL 18 with a named volume, on host port `5434` (so it does not clash with a locally installed PostgreSQL on `5432`). Migrations live in `packages/db/prisma/migrations`; the first one is `init`.
 
 ## 5. HTTP Server
@@ -285,7 +286,7 @@ src/
 - `validate(schema, 'body' | 'params' | 'query')` parses with the shared zod schema and returns `400 VALIDATION_ERROR` with `details: { issues: [{ path, message }] }` (never the submitted values). Express 5 `req.query` is read-only, so parsed query values go to `res.locals.query`. JSON is enforced implicitly: a non-JSON body is not parsed and fails the schema.
 - Error handler: `AppError(code, status, message, details?)` is sent as 5.4. Body-parser errors become `PAYLOAD_TOO_LARGE` (over 1 MB) or `VALIDATION_ERROR`. Anything else (including non-Error throws) is logged and sent as `INTERNAL` with a generic message, never the message or stack. If headers were already sent, the error goes to Express.
 - IP rate limit on `/auth/*` (10 requests per minute, any path under `/auth`, sends `Retry-After`). The store is in memory: it resets on restart and is not shared between instances. `trust proxy` is off, so the key is the socket address. TODO(hosting): set `trust proxy` to the proxy hop count when hosting is decided.
-- Logging: pino and pino-http. Request bodies are never logged. Redacted paths: `req.headers.cookie`, `req.headers.authorization`, `res.headers["set-cookie"]`, `password`, `token`, `*.password`, `*.token`.
+- Logging: pino and pino-http. Request bodies are never logged. Redacted paths: `req.headers.cookie`, `req.headers.authorization`, `res.headers["set-cookie"]`, `password`, `token`, `*.password`, `*.token`. The pino-http request serializer (`redactRequest`) also rewrites any URL containing `/share/` (or `/share%2F`, any case) to `/share/[REDACTED]` and drops that request's `query` and `params`, so a share token never reaches a log line. Response bodies are never logged (share link responses hold tokens).
 
 ### 5.2 Authentication
 
@@ -303,31 +304,39 @@ src/
 
 Base path `/api/v1`. "Min role" is the lowest canvas role allowed.
 
-| Method and path                            | Auth | Min role       | Body and response                                                                |
-| ------------------------------------------ | ---- | -------------- | -------------------------------------------------------------------------------- |
-| `POST /auth/signup`                        | no   | -              | `{name, email, password}` returns 201 `{user}` and sets cookie                   |
-| `POST /auth/signin`                        | no   | -              | `{email, password}` returns `{user}` and sets cookie                             |
-| `POST /auth/signout`                       | no   | -              | returns 204 and clears cookie (also with an expired or missing session)          |
-| `GET /auth/me`                             | yes  | -              | returns `{user}`                                                                 |
-| `POST /auth/ws-ticket`                     | yes  | -              | returns `{ticket}` (60 s)                                                        |
-| `DELETE /users/me`                         | yes  | -              | `{password}` returns 204. Hard deletes the account (5.6)                         |
-| `POST /canvases`                           | yes  | -              | `{title?}` returns 201 `{canvas}`                                                |
-| `GET /canvases`                            | yes  | -              | returns `{canvases: [{id, title, thumbnail, role, updatedAt}]}`                  |
-| `GET /canvases/:id`                        | yes  | VIEWER         | returns `{canvas, role}` (canvas includes elements)                              |
-| `PATCH /canvases/:id`                      | yes  | OWNER          | `{title}` returns `{canvas}`                                                     |
-| `PUT /canvases/:id/thumbnail`              | yes  | EDITOR         | `{dataUrl}` (max 100 KB) returns 204                                             |
-| `DELETE /canvases/:id`                     | yes  | OWNER          | returns 204. Hard delete, then notifies WS server                                |
-| `GET /canvases/:id/members`                | yes  | VIEWER         | returns `{members: [{userId, name, avatar, role}]}`                              |
-| `PATCH /canvases/:id/members/:userId`      | yes  | OWNER          | `{role: EDITOR or VIEWER}` returns `{member}`                                    |
-| `DELETE /canvases/:id/members/:userId`     | yes  | OWNER, or self | returns 204 (removes member, or leave)                                           |
-| `POST /canvases/:id/share-links`           | yes  | OWNER          | `{role, expiresAt?}` returns 201 `{id, token, url, role}`                        |
-| `GET /canvases/:id/share-links`            | yes  | OWNER          | returns `{links}`                                                                |
-| `DELETE /canvases/:id/share-links/:linkId` | yes  | OWNER          | returns 204 (revokes link)                                                       |
-| `POST /share/:token/join`                  | yes  | -              | returns `{canvasId, role}`. Creates membership, or upgrades it, never downgrades |
-| `GET /ai/usage`                            | yes  | -              | returns `{used, limit, resetsAt}`                                                |
-| `POST /canvases/:id/ai/generate`           | yes  | EDITOR         | `{prompt}` (1 to 500 chars) returns `{elements, usage}`                          |
+| Method and path                            | Auth | Min role       | Body and response                                                                   |
+| ------------------------------------------ | ---- | -------------- | ----------------------------------------------------------------------------------- |
+| `POST /auth/signup`                        | no   | -              | `{name, email, password}` returns 201 `{user}` and sets cookie                      |
+| `POST /auth/signin`                        | no   | -              | `{email, password}` returns `{user}` and sets cookie                                |
+| `POST /auth/signout`                       | no   | -              | returns 204 and clears cookie (also with an expired or missing session)             |
+| `GET /auth/me`                             | yes  | -              | returns `{user}`                                                                    |
+| `POST /auth/ws-ticket`                     | yes  | -              | returns `{ticket}` (60 s)                                                           |
+| `DELETE /users/me`                         | yes  | -              | `{password}` returns 204. Hard deletes the account (5.6)                            |
+| `POST /canvases`                           | yes  | -              | `{title?}` returns 201 `{canvas}`                                                   |
+| `GET /canvases`                            | yes  | -              | returns `{canvases: [{id, title, thumbnail, role, updatedAt}]}`                     |
+| `GET /canvases/:id`                        | yes  | VIEWER         | returns `{canvas, role}` (canvas includes elements)                                 |
+| `PATCH /canvases/:id`                      | yes  | OWNER          | `{title}` returns `{canvas}`                                                        |
+| `PUT /canvases/:id/thumbnail`              | yes  | EDITOR         | `{dataUrl}` (max 100 KB) returns 204                                                |
+| `DELETE /canvases/:id`                     | yes  | OWNER          | returns 204. Hard delete, then notifies WS server                                   |
+| `GET /canvases/:id/members`                | yes  | VIEWER         | returns `{members: [{userId, name, avatar, role}]}`                                 |
+| `PATCH /canvases/:id/members/:userId`      | yes  | OWNER          | `{role: EDITOR or VIEWER}` returns `{member}`                                       |
+| `DELETE /canvases/:id/members/:userId`     | yes  | OWNER, or self | returns 204 (removes member, or leave)                                              |
+| `POST /canvases/:id/share-links`           | yes  | OWNER          | `{role, expiresAt?, reset?}` returns 201 or 200 `{id, token, url, role, expiresAt}` |
+| `GET /canvases/:id/share-links`            | yes  | OWNER          | returns `{links}`                                                                   |
+| `DELETE /canvases/:id/share-links/:linkId` | yes  | OWNER          | returns 204 (revokes link)                                                          |
+| `POST /share/:token/join`                  | yes  | -              | returns `{canvasId, role}`. Creates membership, or upgrades it, never downgrades    |
+| `GET /ai/usage`                            | yes  | -              | returns `{used, limit, resetsAt}`                                                   |
+| `POST /canvases/:id/ai/generate`           | yes  | EDITOR         | `{prompt}` (1 to 500 chars) returns `{elements, usage}`                             |
 
 An unauthenticated call to `/share/:token/join` returns 401, and the frontend sends the user to sign in and back to `/join/:token`.
+
+Share links (task 4.3):
+
+- `role` is `EDITOR` or `VIEWER` (never `OWNER`). `expiresAt` is an ISO date or null (never); the server checks it is in the future and at most 365 days ahead (400 otherwise).
+- Create is idempotent: if the role already has a live link it is returned unchanged with 200 (a different `expiresAt` is ignored). A new link, a reset or a replaced expired link returns 201. `reset: true` and an expired existing link issue a new token (and expiry) in ONE upsert on the unique index, so a failure never leaves the role without a link; the row id stays the same. Two concurrent first creates end with one link (the loser reads the winner on `P2002`).
+- Per-user rate limit on POST: 20 per minute. GET and DELETE are not limited. All share routes send `Cache-Control: no-store`.
+- `GET` returns `{links: [...]}` with the same shape. `DELETE` with a malformed id, an unknown id or another canvas's link id returns 404. Revoking stops new joins only; members stay (section 4).
+- Join: IP rate limit 30 per minute on `/share/*` (its own budget), then `requireAuth`, so a signed-out caller cannot probe tokens. Unknown, malformed, revoked and expired tokens all get the identical `410 INVALID_LINK`. Expiry uses the server clock: a link is dead from the instant `expiresAt` is reached. The decision is `decideJoin` in `common`: a new member gets the link's role; an existing one is upgraded with a conditional update that only matches lower roles, never downgraded; an OWNER stays OWNER. Returns the caller's resulting role. If the canvas is deleted during the join (foreign key failure), the answer is `INVALID_LINK`, not 500; if the session's user was deleted it is 401.
 
 Canvas routes (task 3.4):
 
@@ -356,7 +365,7 @@ All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`
 | `FORBIDDEN`           | 403    | Role too low (for example a viewer editing)                             |
 | `NOT_FOUND`           | 404    | Missing resource, or the user is not a member                           |
 | `EMAIL_TAKEN`         | 409    | Sign-up with an existing email                                          |
-| `INVALID_LINK`        | 410    | Share link revoked or expired                                           |
+| `INVALID_LINK`        | 410    | Share link unknown, malformed, revoked or expired (identical response)  |
 | `PAYLOAD_TOO_LARGE`   | 413    | Request body over 1 MB                                                  |
 | `DAILY_LIMIT_REACHED` | 429    | 15 AI prompts used today. Message: "You have reached your daily limit." |
 | `RATE_LIMITED`        | 429    | IP rate limit hit                                                       |
@@ -536,6 +545,10 @@ The HTTP server calls these after its database change commits. Failures are logg
 | `/dashboard`         | List, create, rename and delete canvases                      | Signed in |
 | `/canvas/[id]`       | Collaborative editor with AI panel                            | Signed in |
 | `/join/[token]`      | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
+
+Join page (`components/join/JoinPage.tsx`, task 4.3): before any network call it calls `history.replaceState` to `/join`, keeping the token only in memory (never `localStorage` or `sessionStorage`); on success `router.replace('/canvas/<id>')` replaces that same history entry, so Back never returns to a page that retries the token. `/join` alone redirects to the dashboard. `INVALID_LINK` shows a friendly page with a link to the dashboard; other failures offer Retry; a 401 puts the token back for the single sign-in redirect (`next=/join/<token>`). The proxy sends `Referrer-Policy: no-referrer` on `/join/*`, `/signin` and `/signup` (their `next` can hold the token), the page sets the same `referrer` metadata, and the join fetch uses `referrerPolicy: "no-referrer"`. `next dev` prints request paths (including `/join/<token>`) to the terminal; see the README.
+
+Share dialog (`components/canvas/ShareDialog.tsx`): opened from the "Share" button in the canvas header (shown to the OWNER only; the server checks again, and a 403 or 404 shows "Only the owner of this canvas can manage share links."). One row per role with a switch (on creates, off revokes), an expiry choice (never, 1, 7 or 30 days) used when creating or resetting, the link in a read-only field that selects itself on focus, a Copy button (polite live region "Copied", a visible message if the clipboard fails), "Reset link", the expiry date, a warning that the edit link gives edit access to the whole canvas, and the note "People who already joined keep access until you remove them."
 
 Route protection is `apps/web/proxy.ts` (Next.js 16 renamed `middleware` to `proxy`; it runs on the Node.js runtime). It is for UX only; the API server enforces everything.
 
@@ -787,7 +800,7 @@ All export runs on the client, so no export endpoints exist.
 | Cross-site hosting | TODO(hosting): if web and API end up on different sites, cookie needs `SameSite=None; Secure`; on different hosts the web proxy cannot see the API's cookie (7.1). Preferred: serve the API under the web origin |
 | Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection                                                                                                              |
 | Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 live / 10,000 stored / about 20 MB per canvas, per-element limits (3.1)                                            |
-| Rate limits        | IP limit on auth. 15 AI prompts per user per day. WS per-connection limits (6.7)                                                                                                                                 |
+| Rate limits        | IP limit on auth (10/min) and on share joins (30/min). Per user: thumbnails (10/min), share link create or reset (20/min). 15 AI prompts per user per day. WS per-connection limits (6.7)                        |
 | Logging            | `pino`. Never log passwords, tokens or prompt text                                                                                                                                                               |
 | Secrets            | Only in environment variables, never in the repo                                                                                                                                                                 |
 

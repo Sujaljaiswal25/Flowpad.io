@@ -8,8 +8,14 @@ import {
   canvasListResponseSchema,
   canvasResponseSchema,
   createCanvasBodySchema,
+  createShareLinkBodySchema,
   hasRole,
   isCanvasId,
+  isShareToken,
+  joinShareResponseSchema,
+  SHARE_LINK_ROLES,
+  shareLinkListResponseSchema,
+  shareLinkResponseSchema,
   renameCanvasBodySchema,
   ROLES,
   AUTH_MESSAGES,
@@ -22,6 +28,50 @@ import {
   toValidationDetails,
   validationDetailsSchema,
 } from "./api-schemas.js";
+
+describe("share link schemas", () => {
+  const token = "A".repeat(42) + "_";
+
+  it("accepts EDITOR and VIEWER links only, with optional expiry and reset", () => {
+    expect(createShareLinkBodySchema.safeParse({ role: "VIEWER" }).success).toBe(true);
+    expect(
+      createShareLinkBodySchema.safeParse({
+        role: "EDITOR",
+        expiresAt: "2026-10-21T00:00:00.000Z",
+        reset: true,
+      }).success,
+    ).toBe(true);
+    expect(createShareLinkBodySchema.safeParse({ role: "VIEWER", expiresAt: null }).success).toBe(
+      true,
+    );
+    for (const body of [{ role: "OWNER" }, {}, { role: "VIEWER", expiresAt: "tomorrow" }]) {
+      expect(createShareLinkBodySchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it("isShareToken accepts exactly 43 base64url characters", () => {
+    expect(isShareToken(token)).toBe(true);
+    expect(isShareToken("-".repeat(43))).toBe(true);
+    for (const bad of [token.slice(1), `${token}A`, `${token.slice(1)}=`, `${token.slice(1)}+`]) {
+      expect(isShareToken(bad)).toBe(false);
+    }
+    expect(isShareToken(undefined)).toBe(false);
+  });
+
+  it("parses link, list and join responses", () => {
+    const link = {
+      id: "l1",
+      token,
+      url: `http://localhost:3000/join/${token}`,
+      role: "EDITOR",
+      expiresAt: null,
+    };
+    expect(shareLinkResponseSchema.safeParse(link).success).toBe(true);
+    expect(shareLinkListResponseSchema.safeParse({ links: [link] }).success).toBe(true);
+    expect(joinShareResponseSchema.safeParse({ canvasId: "c1", role: "OWNER" }).success).toBe(true);
+    expect(SHARE_LINK_ROLES).toEqual(["EDITOR", "VIEWER"]);
+  });
+});
 
 describe("ERROR_CODES", () => {
   it("has a status for every code (LLD 5.4)", () => {

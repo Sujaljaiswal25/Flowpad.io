@@ -1,5 +1,6 @@
 "use client";
 
+import type { Role } from "@repo/common";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api-client";
 import { config } from "../../lib/config";
@@ -12,7 +13,15 @@ import { CanvasProblem } from "./CanvasProblem";
 import { ThumbnailUploader } from "./ThumbnailUploader";
 
 /** One open signed-in canvas: the editor on a WsAdapter, the header, notices and stops. */
-export function CanvasSession({ canvasId, title }: { canvasId: string; title: string }) {
+export function CanvasSession({
+  canvasId,
+  title,
+  role,
+}: {
+  canvasId: string;
+  title: string;
+  role: Role;
+}) {
   const { rejectSession } = useSession();
   const [adapter] = useState(
     () =>
@@ -63,7 +72,12 @@ export function CanvasSession({ canvasId, title }: { canvasId: string; title: st
       adapter={adapter}
       header={
         <>
-          <CanvasHeader title={title} adapter={adapter} />
+          <CanvasHeader
+            canvasId={canvasId}
+            title={title}
+            adapter={adapter}
+            canShare={role === "OWNER"}
+          />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
         </>

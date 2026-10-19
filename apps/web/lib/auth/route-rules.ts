@@ -27,6 +27,17 @@ export function isAuthPage(pathname: string): boolean {
   return AUTH_PAGES.some((page) => isUnder(pathname, page));
 }
 
+/** The share link page; its URL holds the token until the page replaces it (rule 19). */
+export const JOIN_PATH = "/join";
+
+/**
+ * `no-referrer` for pages whose URL can hold a share token: /join/<token>, and /signin and
+ * /signup (their `next` can be /join/<token>). Null leaves the default policy.
+ */
+export function referrerPolicyFor(pathname: string): "no-referrer" | null {
+  return isUnder(pathname, JOIN_PATH) || isAuthPage(pathname) ? "no-referrer" : null;
+}
+
 /** `/signin?next=<path and query, URL-encoded>`. */
 export function signinUrl(pathAndQuery: string): string {
   return `${SIGNIN_PATH}?next=${encodeURIComponent(pathAndQuery)}`;

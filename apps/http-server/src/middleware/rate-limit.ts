@@ -26,8 +26,20 @@ export function createAuthRateLimiter({
 }
 
 /**
+ * IP rate limit for /share/* (the join route): 30 requests per minute by default, its own
+ * budget (not shared with /auth). Runs before requireAuth, like the auth limit.
+ */
+export function createShareJoinRateLimiter({
+  limit = 30,
+  windowMs = 60_000,
+}: AuthRateLimitOptions = {}): RequestHandler {
+  return createAuthRateLimiter({ limit, windowMs });
+}
+
+/**
  * Per-user limit for a write route behind requireAuth (keyed on the user id, not the IP):
- * PUT /canvases/:id/thumbnail, 10 per minute by default. In memory, like the IP limit.
+ * PUT /canvases/:id/thumbnail (10 per minute, the default) and creating or resetting share
+ * links (20 per minute). In memory, like the IP limit.
  */
 export function createUserRateLimiter({
   limit = 10,

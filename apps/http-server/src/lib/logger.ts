@@ -13,6 +13,36 @@ export const REDACT_PATHS = [
   "*.token",
 ];
 
+// "/share/" (or "/share%2F") and everything after it, query included, in any case.
+const SHARE_URL = /\/share(?:\/|%2f).*$/is;
+
+/**
+ * The URL without secrets: the share token in /share/:token/join lives in the path, so
+ * everything after /share/ is replaced (CLAUDE.md rule 19). Other URLs are unchanged.
+ */
+export function redactUrl(url: string): string {
+  return url.replace(SHARE_URL, (match) => `${match.slice(0, 6)}/[REDACTED]`);
+}
+
+type SerializedRequest = { url?: unknown; query?: unknown; params?: unknown };
+
+/**
+ * pino-http request serializer: wraps the standard one (it gets its output) and redacts
+ * the URL. The standard output also copies the parsed `query` and route `params`, which
+ * can hold the token too, so a share URL drops both. Every log line that carries `req`
+ * (request completed, errors) goes through it.
+ */
+export function redactRequest<T extends SerializedRequest>(req: T): T {
+  if (typeof req.url !== "string") return req;
+  const redacted = redactUrl(req.url);
+  if (redacted !== req.url) {
+    req.url = redacted;
+    req.query = {};
+    req.params = {};
+  }
+  return req;
+}
+
 type LoggerOptions = { level?: Level | "silent"; destination?: DestinationStream };
 
 export function createLogger({ level = "info", destination }: LoggerOptions = {}): Logger {

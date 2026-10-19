@@ -235,3 +235,53 @@ export const thumbnailBodySchema = z.object({
 });
 
 export type ThumbnailBody = z.infer<typeof thumbnailBodySchema>;
+
+// ---- Share links (LLD 4, 5.3, task 4.3) ----
+
+/** A link grants one of these; never OWNER. At most one link per role per canvas. */
+export const SHARE_LINK_ROLES = ["EDITOR", "VIEWER"] as const;
+
+export const shareLinkRoleSchema = z.enum(SHARE_LINK_ROLES);
+
+export type ShareLinkRole = z.infer<typeof shareLinkRoleSchema>;
+
+/** Tokens are 32 random bytes, base64url without padding: 43 characters. */
+const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** A malformed token is answered like an unknown one (410), so it is a check, not a schema. */
+export function isShareToken(value: unknown): value is string {
+  return typeof value === "string" && SHARE_TOKEN_PATTERN.test(value);
+}
+
+/**
+ * POST /canvases/:id/share-links. Without `reset` an existing link for the role is returned
+ * unchanged (idempotent). `reset: true` replaces its token (and expiry) in one transaction.
+ * `expiresAt` null or missing means never; the server checks it is in the future.
+ */
+export const createShareLinkBodySchema = z.object({
+  role: shareLinkRoleSchema,
+  expiresAt: isoDateSchema.nullable().optional(),
+  reset: z.boolean().optional(),
+});
+
+export type CreateShareLinkBody = z.infer<typeof createShareLinkBodySchema>;
+
+/** One link, as the OWNER sees it (the token is a secret: owner-only routes). */
+export const shareLinkResponseSchema = z.object({
+  id: z.string(),
+  token: z.string(),
+  url: z.string(),
+  role: shareLinkRoleSchema,
+  expiresAt: isoDateSchema.nullable(),
+});
+
+export type ShareLinkResponse = z.infer<typeof shareLinkResponseSchema>;
+
+export const shareLinkListResponseSchema = z.object({ links: z.array(shareLinkResponseSchema) });
+
+export type ShareLinkListResponse = z.infer<typeof shareLinkListResponseSchema>;
+
+/** POST /share/:token/join: the caller's role after joining (never lower than before). */
+export const joinShareResponseSchema = z.object({ canvasId: z.string(), role: roleSchema });
+
+export type JoinShareResponse = z.infer<typeof joinShareResponseSchema>;

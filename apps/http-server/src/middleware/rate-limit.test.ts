@@ -1,7 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { buildTestApp } from "../test/test-app.js";
-import { createAuthRateLimiter } from "./rate-limit.js";
+import { createAuthRateLimiter, createShareJoinRateLimiter } from "./rate-limit.js";
 
 const tinyApp = () => buildTestApp({ authRateLimiter: createAuthRateLimiter({ limit: 2 }) });
 
@@ -36,5 +36,30 @@ describe("auth rate limit", () => {
       expect((await request(app).get("/api/v1/auth/me")).status).not.toBe(429);
     }
     expect((await request(app).get("/api/v1/auth/me")).status).toBe(429);
+  });
+});
+
+describe("share join rate limit", () => {
+  const path = `/api/v1/share/${"a".repeat(43)}/join`;
+
+  it("defaults to 30 requests per minute per IP, before the session check", async () => {
+    const app = buildTestApp({ shareJoinRateLimiter: createShareJoinRateLimiter() });
+    for (let i = 0; i < 30; i++) {
+      expect((await request(app).post(path).send({})).status).toBe(401);
+    }
+    const res = await request(app).post(path).send({});
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe("RATE_LIMITED");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  it("does not share its budget with /auth", async () => {
+    const app = buildTestApp({
+      authRateLimiter: createAuthRateLimiter({ limit: 1 }),
+      shareJoinRateLimiter: createShareJoinRateLimiter({ limit: 1 }),
+    });
+    expect((await request(app).post(path).send({})).status).toBe(401);
+    expect((await request(app).get("/api/v1/auth/me")).status).toBe(401);
+    expect((await request(app).post(path).send({})).status).toBe(429);
   });
 });

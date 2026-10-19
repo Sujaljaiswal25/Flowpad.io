@@ -6,16 +6,24 @@ import helmet from "helmet";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { createJwt } from "./lib/jwt.js";
+import { redactRequest } from "./lib/logger.js";
 import { createErrorHandler } from "./middleware/error-handler.js";
 import { noStore } from "./middleware/no-store.js";
 import { notFound } from "./middleware/not-found.js";
 import { originCheck } from "./middleware/origin-check.js";
-import { createAuthRateLimiter, createUserRateLimiter } from "./middleware/rate-limit.js";
+import {
+  createAuthRateLimiter,
+  createShareJoinRateLimiter,
+  createUserRateLimiter,
+} from "./middleware/rate-limit.js";
 import { createRequireAuth } from "./middleware/require-auth.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCanvasesRouter } from "./routes/canvases.js";
 import { healthRouter } from "./routes/health.js";
+import { createShareRouter } from "./routes/share.js";
+import { createShareLinksRouter } from "./routes/shareLinks.js";
 import { createCanvasService } from "./services/canvasService.js";
+import { createShareLinkService } from "./services/shareLinkService.js";
 
 export type AppOptions = {
   /** WEB_ORIGIN from config; normalized here with `new URL(...).origin`. */
@@ -30,6 +38,12 @@ export type AppOptions = {
   authRateLimiter?: RequestHandler;
   /** Defaults to 10 thumbnail uploads per minute per user. */
   thumbnailRateLimiter?: RequestHandler;
+  /** Defaults to 30 requests per minute per IP on /share/*. */
+  shareJoinRateLimiter?: RequestHandler;
+  /** Defaults to 20 share link creates or resets per minute per user. */
+  shareLinkRateLimiter?: RequestHandler;
+  /** The server clock (share link expiry). Tests pin it. */
+  now?: () => Date;
   /** Extra routes under /api/v1, mounted before the 404 handler (tests only). */
   testRoutes?: Router;
 };
@@ -43,35 +57,52 @@ export function createApp({
   secureCookies,
   authRateLimiter = createAuthRateLimiter(),
   thumbnailRateLimiter = createUserRateLimiter(),
+  shareJoinRateLimiter = createShareJoinRateLimiter(),
+  shareLinkRateLimiter = createUserRateLimiter({ limit: 20 }),
+  now = () => new Date(),
   testRoutes,
 }: AppOptions): Express {
   const origin = new URL(webOrigin).origin;
   const jwt = createJwt(jwtSecret);
+  const requireAuth = createRequireAuth(jwt, secureCookies);
+  const canvasService = createCanvasService(prisma);
+  const shareLinkService = createShareLinkService(prisma, { webOrigin: origin, now });
   const app = express();
 
   // TODO(hosting): off, so req.ip is the socket address and X-Forwarded-For cannot change
   // the rate limit key. Set it to the proxy hop count once hosting is decided (LLD 10).
   app.set("trust proxy", false);
 
-  app.use(pinoHttp({ logger }));
+  // The request serializer redacts the share token in /share/:token/join (CLAUDE.md rule 19).
+  app.use(pinoHttp({ logger, serializers: { req: redactRequest } }));
   app.use(helmet());
   app.use(
     cors({ origin: (requestOrigin, cb) => cb(null, requestOrigin === origin), credentials: true }),
   );
   app.use(originCheck(origin));
   app.use("/api/v1/auth", noStore, authRateLimiter);
+  app.use("/api/v1/share", noStore, shareJoinRateLimiter);
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
   app.use("/api/v1", healthRouter);
   app.use("/api/v1/auth", createAuthRouter({ prisma, jwt, secureCookies }));
+  app.use("/api/v1/share", createShareRouter({ shareLinkService, requireAuth }));
+  // Before the canvases router, so these paths do not run its requireAuth as well.
+  app.use(
+    "/api/v1/canvases/:id/share-links",
+    noStore,
+    createShareLinksRouter({
+      shareLinkService,
+      findRole: canvasService.findRole,
+      requireAuth,
+      shareLinkRateLimiter,
+      now,
+    }),
+  );
   app.use(
     "/api/v1/canvases",
-    createCanvasesRouter({
-      canvasService: createCanvasService(prisma),
-      requireAuth: createRequireAuth(jwt, secureCookies),
-      thumbnailRateLimiter,
-    }),
+    createCanvasesRouter({ canvasService, requireAuth, thumbnailRateLimiter }),
   );
   if (testRoutes) app.use("/api/v1", testRoutes);
 

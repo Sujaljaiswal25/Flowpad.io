@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROXY_MATCHER, proxyRedirect } from "./route-rules";
+import { PROXY_MATCHER, proxyRedirect, referrerPolicyFor } from "./route-rules";
 
 describe("proxyRedirect", () => {
   it("sends a protected path without a cookie to /signin with next (query kept, encoded)", () => {
@@ -45,5 +45,19 @@ describe("PROXY_MATCHER", () => {
       "/signin",
       "/signup",
     ]);
+  });
+});
+
+describe("referrerPolicyFor", () => {
+  it("sends no Referer from the join page and the auth pages (their URLs can hold a token)", () => {
+    for (const path of ["/join", "/join/abc_-123", "/signin", "/signup"]) {
+      expect(referrerPolicyFor(path)).toBe("no-referrer");
+    }
+  });
+
+  it("leaves other pages to the default policy", () => {
+    for (const path of ["/dashboard", "/canvas/abc", "/joinx", "/"]) {
+      expect(referrerPolicyFor(path)).toBeNull();
+    }
   });
 });

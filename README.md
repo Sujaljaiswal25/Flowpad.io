@@ -58,6 +58,11 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
    | http-server | http://localhost:4000/api/v1/health |
    | ws-server   | ws://localhost:8080/ws              |
 
+   Note: `next dev` prints every request path to the terminal, including share links
+   (`/join/<token>`). Treat dev terminal output as secret if you open real share links, and
+   do not paste it into issues. The API servers never log the token; `next start` (production)
+   does not print request paths.
+
 ## Other commands
 
 ```sh

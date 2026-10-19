@@ -37,8 +37,10 @@ apps/
   web/                    Next.js App Router
     app/                  routes: / (landing) and /draw (guest, no session); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
-                          (app)/dashboard, (app)/canvas/[id] (CanvasEditorPage)
-    proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only
+                          (app)/dashboard, (app)/canvas/[id] (CanvasEditorPage),
+                          (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard)
+    proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only,
+                          Referrer-Policy no-referrer on /join, /signin, /signup
     components/auth/      SessionProvider (useSession, rejectSession for any 401), SessionGate,
                           SigninForm, SignupForm,
                           TextField, use-auth-form.ts (validation, double-submit guard, focus)
@@ -48,8 +50,10 @@ apps/
     components/canvas/    CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
                           (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
                           CanvasHeader (back, title, status label, PresenceList: avatars,
-                          current user first, max 5 then +N) + ThumbnailUploader
+                          current user first, max 5 then +N; Share button for the OWNER ->
+                          ShareDialog (shared Modal, one switch per role)) + ThumbnailUploader
                           (local commits -> PUT thumbnail) ; CanvasProblem (panels)
+    components/join/      JoinPage (replaceState to /join before the call, router.replace)
     components/editor/    EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
                           (client only; mounts the editable UI only after the first load) -> Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
@@ -98,10 +102,12 @@ apps/
     lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
                           lib/api-client.ts is the app instance
     lib/dashboard/        relative-time.ts (formatEdited), rename.ts (createRenameSession)
+    lib/share/            share-links.ts (expiry choices, describeExpiry, copyText, error and
+                          join failure mapping, dialog texts)
     lib/thumbnail/        thumbnail-scheduler.ts (10 s idle, 30 s interval), signature.ts
                           (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
                           editor-idle.ts, measure-thumbnails.ts (dev)
-    lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER), safe-next-path.ts,
+    lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor), safe-next-path.ts,
                           form-errors.ts, session-guard.ts (loop guard)
     lib/env-mode.ts       IS_DEV (NODE_ENV only)
     lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
@@ -120,12 +126,14 @@ apps/
                           measure-thumbnail.ts (dev: thumbnail time and leaks, needs pnpm dev),
                           measure-cursors.ts (dev: fps with 20 simulated cursors, needs pnpm dev)
   http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
-                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS,
+                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS and
+                          redactRequest (share token URLs), prisma-error.ts, share-token.ts,
                           password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
                           middleware/ (error-handler, not-found, validate, origin-check,
-                          rate-limit (IP auth limit, per-user limit), no-store, require-auth,
+                          rate-limit (IP auth limit, IP share join limit, per-user limit), no-store, require-auth,
                           require-role); lib/thumbnail.ts (checkThumbnailDataUrl); routes/ (health.ts,
-                          auth.ts, canvases.ts); services/canvasService.ts;
+                          auth.ts, canvases.ts, shareLinks.ts (owner routes), share.ts (join));
+                          services/canvasService.ts, services/shareLinkService.ts;
                           test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
                           setup, context; test-env.ts reads TEST_DATABASE_URL)
   ws-server/src/          index.ts (wiring, SIGTERM/SIGINT), server.ts (createWsServer: noServer upgrade,
@@ -160,7 +168,9 @@ packages/
                           viewport.ts (screenToScene,
                           sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts,
                           api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
-                          roles and hasRole, canvas request/response schemas, isCanvasId),
+                          roles and hasRole, canvas request/response schemas, isCanvasId,
+                          share link schemas, isShareToken), share-links.ts (decideJoin,
+                          isLinkExpired, checkShareExpiry),
                           ws-messages.ts (client/server message unions, parseClientMessage,
                           WS_CLOSE, canvas caps, WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT), presence.ts
                           (PRESENCE_COLORS, colorForUser, contrastRatio, readableTextColor,
@@ -283,9 +293,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 4: Collaboration (see `docs/PLAN.md` and `docs/phase-4-prompts.md`). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), 4.1 presence, 4.2 live cursors.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), 4.1 presence, 4.2 live cursors, 4.3 share links and join flow.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 4.3 share links and join flow, 4.4 roles (viewer read-only), 4.5 members and internal notify, then 4.8 convergence test, 4.6 conflict polish, 4.7 reconnect hardening.
+- Now: 4.4 roles (viewer read-only), 4.5 members and internal notify, then 4.8 convergence test, 4.6 conflict polish, 4.7 reconnect hardening.
 - Not in this phase: follow mode and comments (after v1), AI text-to-diagram (phase 5).
 
 Patterns every change must follow:
