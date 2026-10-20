@@ -5,7 +5,7 @@ import type Konva from "konva";
 import { useRef } from "react";
 import type { RefObject } from "react";
 import { gridBackground } from "../../lib/canvas/grid";
-import { isDrawTool } from "../../lib/canvas/draw-tool";
+import { canvasCursor } from "../../lib/canvas/read-only-ui";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { CANVAS_BACKGROUND } from "../../lib/theme";
 import styles from "./Canvas.module.css";
@@ -37,10 +37,8 @@ export function Canvas({
   size: Size;
 }) {
   const viewport = useEditorStore((state) => state.viewport);
-  const handTool = useEditorStore((state) => state.tool === "hand");
-  const drawTool = useEditorStore((state) => isDrawTool(state.tool));
-  const textTool = useEditorStore((state) => state.tool === "text");
-  const eraserTool = useEditorStore((state) => state.tool === "eraser");
+  const tool = useEditorStore((state) => state.tool);
+  const canEdit = useEditorStore((state) => state.canEdit);
   const { spaceHeld } = useShortcuts();
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
@@ -55,19 +53,16 @@ export function Canvas({
   const moving = useEditorStore((state) => state.move !== null);
   const duplicating = useEditorStore((state) => !!state.move?.duplicatedIds);
 
-  const cursor = panning
-    ? "grabbing"
-    : spaceHeld || handTool
-      ? "grab"
-      : drawTool || eraserTool
-        ? "crosshair"
-        : textTool
-          ? "text"
-          : duplicating || (hovering && altHeld)
-            ? "copy"
-            : moving || hovering
-              ? "move"
-              : "default";
+  const cursor = canvasCursor({
+    tool,
+    canEdit,
+    panning,
+    spaceHeld,
+    moving,
+    duplicating,
+    hovering,
+    altHeld,
+  });
 
   return (
     <div

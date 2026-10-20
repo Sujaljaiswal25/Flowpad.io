@@ -121,6 +121,13 @@ export interface WsAdapterOptions {
 /** What the next room_state does: merge (resend local newer) or take the server copy. */
 type JoinMode = "merge" | "serverWins";
 
+/** "info" notices are polite and short-lived; "error" ones stay longer. */
+export type NoticeKind = "info" | "error";
+
+export const VIEW_ONLY_NOTICE = "You can now only view this canvas.";
+export const CAN_EDIT_NOTICE = "You can now edit this canvas.";
+const DISCARDED_TEXT_NOTICE = "Your unsaved text was discarded.";
+
 const REFUSED_NOTICES: Partial<Record<WsErrorCode, string>> = {
   CANVAS_FULL: "This canvas is full (5,000 elements). Your last change was not saved.",
   FORBIDDEN: "You can only view this canvas. Your change was not saved.",
@@ -141,7 +148,7 @@ export class WsAdapter implements SyncAdapter {
   private sink: SyncSink | null = null;
 
   private readonly statusListeners = new Set<(status: SyncStatus) => void>();
-  private readonly noticeListeners = new Set<(text: string) => void>();
+  private readonly noticeListeners = new Set<(text: string, kind: NoticeKind) => void>();
   private readonly fatalListeners = new Set<(reason: WsFatal) => void>();
   private currentStatus: SyncStatus = "connecting";
 
@@ -276,8 +283,8 @@ export class WsAdapter implements SyncAdapter {
     return () => this.statusListeners.delete(listener);
   }
 
-  /** Short messages for the user (refused changes, offline queue full). */
-  subscribeNotice(listener: (text: string) => void): () => void {
+  /** Short messages for the user (refused changes, offline queue full, role changes). */
+  subscribeNotice(listener: (text: string, kind: NoticeKind) => void): () => void {
     this.noticeListeners.add(listener);
     return () => this.noticeListeners.delete(listener);
   }
@@ -482,9 +489,44 @@ export class WsAdapter implements SyncAdapter {
         next.delete(message.payload.userId);
         return this.setCollaborators(next);
       }
-      default:
-        // TODO(phase 4): role_changed.
-        return;
+      case "role_changed":
+        return this.onRoleChanged(message.payload.role);
+    }
+  }
+
+  // ---- role ----
+
+  /**
+   * The owner changed this user's role. A downgrade to VIEWER makes the store read-only at
+   * once (it cancels any gesture), drops the unsent queue and reconnects with the server copy
+   * winning: a fresh room_state also covers changes of ours the server took before the
+   * downgrade, and refusals of messages still in flight arrive on the old, ignored socket.
+   */
+  private onRoleChanged(role: Role): void {
+    if (role === this.role) return;
+    const downgrade = role === "VIEWER";
+    if (downgrade) {
+      this.pending.clear();
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+      this.unsaved = false;
+    }
+    this.applyRole(role);
+    if (downgrade) this.resync("serverWins");
+    this.updateStatus();
+  }
+
+  /** The role from room_state or role_changed into the store; a notice when it changed. */
+  private applyRole(role: Role): void {
+    const previous = this.role;
+    this.role = role;
+    const change = this.sink?.setRole(role);
+    if (previous === null || previous === role) return;
+    if (role === "VIEWER") {
+      if (change?.discardedText) this.notice(`${VIEW_ONLY_NOTICE} ${DISCARDED_TEXT_NOTICE}`);
+      else this.notice(VIEW_ONLY_NOTICE, "info");
+    } else if (previous === "VIEWER") {
+      this.notice(CAN_EDIT_NOTICE, "info");
     }
   }
 
@@ -529,8 +571,7 @@ export class WsAdapter implements SyncAdapter {
     this.sent = 0;
     this.dropped = 0;
     this.lastAck = 0;
-    this.role = role;
-    this.sink?.setRole(role);
+    this.applyRole(role);
     this.serverScene = new Map(elements.map((element) => [element.id, element]));
     const mode = this.nextJoin;
     this.nextJoin = "merge";
@@ -603,7 +644,10 @@ export class WsAdapter implements SyncAdapter {
     this.updateStatus();
   };
 
-  /** Viewers never send: the server copy comes back, with a notice (not on every frame). */
+  /**
+   * Viewers never send: everything is dropped. The store does not commit for a viewer, so
+   * this is defense in depth: the server copy comes back, with a notice (not every frame).
+   */
   private revertViewerChange(): void {
     const now = Date.now();
     if (now - this.lastViewerNotice >= VIEWER_NOTICE_INTERVAL_MS) {
@@ -639,7 +683,7 @@ export class WsAdapter implements SyncAdapter {
     for (const listener of this.statusListeners) listener(status);
   }
 
-  private notice(text: string): void {
-    for (const listener of this.noticeListeners) listener(text);
+  private notice(text: string, kind: NoticeKind = "error"): void {
+    for (const listener of this.noticeListeners) listener(text, kind);
   }
 }

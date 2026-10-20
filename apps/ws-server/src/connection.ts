@@ -76,6 +76,9 @@ export function handleConnection({
     name: "",
     color: colorForUser(userId),
     role: "VIEWER",
+    setRole: (role) => {
+      if (state !== "closed") client.role = role;
+    },
     send: sender.send,
     sendBroadcast: sender.sendBroadcast,
     close: (code, reason) => close(code, reason),
@@ -154,8 +157,11 @@ export function handleConnection({
           sendError("NOT_IN_ROOM", "Send join_room first.");
           return;
         }
+        // The role when the message is handled: a role change applies to every later message.
+        // A refused edit is a violation (a viewer flooding edits gets 4429).
         if (client.role === "VIEWER") {
           sendError("FORBIDDEN", "Viewers cannot edit.");
+          violation();
           return;
         }
         const result = room.applyUpdate(client, message.payload.elements);

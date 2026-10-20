@@ -36,7 +36,9 @@ export function CanvasSession({
   const dismissNotice = useCallback(() => setNotice(null), []);
 
   useEffect(() => {
-    const offNotice = adapter.subscribeNotice((text) => setNotice({ text, error: true }));
+    const offNotice = adapter.subscribeNotice((text, kind) =>
+      setNotice({ text, error: kind === "error" }),
+    );
     const offFatal = adapter.subscribeFatal((reason) => {
       // The session's own sign-in redirect and loop guard (lib/auth/session-guard.ts).
       if (reason === "unauthenticated") rejectSession();
@@ -72,12 +74,7 @@ export function CanvasSession({
       adapter={adapter}
       header={
         <>
-          <CanvasHeader
-            canvasId={canvasId}
-            title={title}
-            adapter={adapter}
-            canShare={role === "OWNER"}
-          />
+          <CanvasHeader canvasId={canvasId} title={title} adapter={adapter} pageRole={role} />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
         </>

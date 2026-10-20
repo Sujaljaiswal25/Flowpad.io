@@ -119,3 +119,17 @@ describe("createThumbnailScheduler", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("cancelPending (downgrade to viewer)", () => {
+  it("drops the pending run; the next local commit schedules again", async () => {
+    const { scheduler, run } = setup();
+    scheduler.noteLocalCommit();
+    await vi.advanceTimersByTimeAsync(5000);
+    scheduler.cancelPending();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(run).not.toHaveBeenCalled();
+    scheduler.noteLocalCommit();
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_IDLE_MS);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

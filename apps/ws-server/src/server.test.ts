@@ -297,6 +297,37 @@ describe("ws server (integration, fake store)", () => {
     expect((await client.closed).code).toBe(4408);
   });
 
+  it("checks every edit after a downgrade against the NEW role", async () => {
+    const editor = connect(await signTicket("editor"));
+    const watcher = connect(await signTicket("viewer"));
+    join(editor);
+    join(watcher);
+    await editor.next("room_state");
+    await watcher.next("room_state");
+
+    expect(server.rooms.changeRole(CANVAS, "editor", "VIEWER")).toBe(1);
+    expect((await editor.next("role_changed")).payload).toEqual({ role: "VIEWER" });
+    // The edit is queued behind another message on the same connection.
+    editor.send({ type: "cursor_move", payload: { x: 1, y: 1 } });
+    update(editor, [rect("after-downgrade")]);
+    expect((await editor.next("error")).payload.code).toBe("FORBIDDEN");
+
+    expect(watcher.messages.some((m) => m.type === "elements_update")).toBe(false);
+    await server.rooms.flushAll();
+    const stored = (store.canvases.get(CANVAS) as { id: string }[]).map((e) => e.id);
+    expect(stored).toEqual(["a"]);
+  });
+
+  it("counts FORBIDDEN as a violation: more than 3 closes with 4429", async () => {
+    const viewer = connect(await signTicket("viewer"));
+    join(viewer);
+    await viewer.next("room_state");
+    for (let i = 0; i < 4; i++) update(viewer, [rect(`v${i}`)]);
+    expect((await viewer.closed).code).toBe(4429);
+    const errors = viewer.messages.filter((m) => m.type === "error");
+    expect(errors.map((m) => m.payload.code)).toEqual(Array(4).fill("FORBIDDEN"));
+  });
+
   it("closes with 1000 on leave_room", async () => {
     const client = connect(await signTicket("editor"));
     join(client);

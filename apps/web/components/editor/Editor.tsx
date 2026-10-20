@@ -5,13 +5,14 @@ import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { createEditorStore } from "../../lib/store/editor-store";
 import { IS_DEV } from "../../lib/env-mode";
-import { EditorStoreProvider } from "../../lib/store/editor-store-context";
+import { EditorStoreProvider, useEditorStore } from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
 import type { SyncAdapter } from "../../lib/sync/sync-adapter";
 import { createSyncSink } from "../../lib/sync/sync-sink";
 import { Canvas } from "./Canvas";
 import { DevTools } from "./DevTools";
 import { MainMenu } from "./MainMenu";
+import { ReadOnlyHint } from "./ReadOnlyHint";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import styles from "./Editor.module.css";
@@ -71,14 +72,15 @@ export function Editor({ adapter: adapterProp, header }: EditorProps) {
 function EditorBody() {
   const containerRef = useRef<HTMLDivElement>(null);
   const size = useContainerSize(containerRef);
+  const canEdit = useEditorStore((state) => state.canEdit);
   return (
     <>
       <Canvas containerRef={containerRef} size={size} />
       <MainMenu size={size} />
       <Toolbar />
-      <StylePanel />
+      {canEdit ? <StylePanel /> : <ReadOnlyHint />}
       <ZoomControls size={size} />
-      {IS_DEV && <DevTools />}
+      {IS_DEV && canEdit && <DevTools />}
     </>
   );
 }

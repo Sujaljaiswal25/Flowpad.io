@@ -62,6 +62,15 @@ export function createThumbnailScheduler({ run, canRun }: SchedulerOptions) {
       commits++;
       schedule();
     },
+    /**
+     * Forgets the commits seen so far (the user became a viewer): no run, no polling. The
+     * next local commit (after an upgrade) schedules again.
+     */
+    cancelPending() {
+      clearTimeout(timer);
+      timer = undefined;
+      handled = commits;
+    },
     /** A longer wait for scenes whose thumbnail is slow to make. */
     setIdleDelay(ms: number) {
       idleMs = ms;

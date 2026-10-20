@@ -67,9 +67,21 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
     transformer.forceUpdate();
     transformer.getLayer()?.batchDraw();
     return () => {
+      // Unmounted mid-transform (a downgrade to viewer hides the handles): put the nodes
+      // back to their element data; the store already dropped the transform.
+      if (transformer.isTransforming()) {
+        const { elements } = store.getState();
+        for (const node of transformer.nodes()) {
+          const element = elements.get(node.id());
+          if (element) node.setAttrs({ ...groupProps(element), scaleX: 1, scaleY: 1 });
+        }
+        cancelling.current = true;
+        transformer.stopTransform();
+        cancelling.current = false;
+      }
       transformer.nodes([]);
     };
-  }, [ids, versions]);
+  }, [ids, versions, store]);
 
   // Escape during a transform: stop it and put every node back to its element data.
   useEffect(() => {

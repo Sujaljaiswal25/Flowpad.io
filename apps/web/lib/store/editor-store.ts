@@ -50,8 +50,22 @@ import type {
   RemoteCursors,
   SyncAdapter,
 } from "../sync/sync-adapter";
-import { DEFAULT_TOOL } from "./tools";
+import { DEFAULT_TOOL, isViewerTool } from "./tools";
 import type { Tool } from "./tools";
+
+/** OWNER, EDITOR and guests (null: /draw) edit; a VIEWER is read-only (PRD COL-2). */
+export function canEditRole(role: Role | null): boolean {
+  return role !== "VIEWER";
+}
+
+/** The "View only" hint for a viewer's editing shortcut shows at most this often. */
+export const READ_ONLY_HINT_INTERVAL_MS = 3000;
+
+/** What setRole cancelled on a downgrade to VIEWER (for the notice). */
+export interface RoleChange {
+  /** An open text edit was discarded (its text was not saved). */
+  discardedText: boolean;
+}
 
 // Editor state (LLD 7.2). Element data is the single source of truth; Konva nodes are
 // derived from it. Every element change goes through commit().
@@ -182,6 +196,10 @@ export interface EditorState {
   historyGroup: { entry: HistoryEntry | null } | null;
   /** The caller's role on a signed-in canvas (from the server); null for guests. */
   role: Role | null;
+  /** canEditRole(role): always set together with role (setRole). False: read-only viewer. */
+  canEdit: boolean;
+  /** Bumped (throttled) when a viewer tries an edit; drives the "View only" hint. */
+  readOnlyHints: number;
   /** Who is online in the room (presence), apart from the elements. Empty for guests. */
   collaborators: Collaborators;
   /** Other users' pointers (overlay layer only). Never committed, never in history. */
@@ -231,7 +249,13 @@ export interface EditorActions {
    * given, without bump, history or send; the selection keeps only ids that still exist.
    */
   replaceElements(elements: readonly CanvasElement[]): void;
-  setRole(role: Role | null): void;
+  /**
+   * Sets role and canEdit together. A downgrade to VIEWER drops any gesture, text edit and
+   * history group without committing, and a draw tool goes back to select.
+   */
+  setRole(role: Role | null): RoleChange;
+  /** A viewer tried to edit: shows the "View only" hint (at most every few seconds). */
+  noteReadOnly(): void;
   setCollaborators(collaborators: Collaborators): void;
   /** Points replace, null removes. Keeps the same map when nothing changes. */
   updateRemoteCursors(patch: CursorPatch): void;
@@ -364,7 +388,7 @@ export interface EditorActions {
 }
 
 export type ImportMode = "replace" | "add";
-export type ImportResult = "imported" | "busy" | "empty" | "tooMany";
+export type ImportResult = "imported" | "busy" | "empty" | "tooMany" | "readOnly";
 
 const REORDER = {
   front: bringToFront,
@@ -383,11 +407,15 @@ export interface EditorStoreOptions {
    * an empty scene before the real one arrives can be sent and overwrite the server copy.
    */
   waitForLoad?: boolean;
+  /** Clock for the read-only hint throttle (tests pass a fake). */
+  now?: () => number;
 }
 
 export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStoreOptions = {}) {
   let moveThrottle: Throttle | null = null;
+  let lastReadOnlyHint = Number.NEGATIVE_INFINITY;
   const measure = storeOptions.measureText ?? konvaMeasureText;
+  const now = storeOptions.now ?? Date.now;
 
   return createStore<EditorStore>()((set, get) => {
     /** Commits start + total distance for every moved element, if anything changed. */
@@ -418,6 +446,11 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       const { draft, move, transform, pointEdit, textEdit, erase, historyGroup } = get();
       return !!(draft || move || transform || pointEdit || textEdit || erase || historyGroup);
     };
+
+    /** A VIEWER: every action that changes elements does nothing (commit too). */
+    const readOnly = () => !get().canEdit;
+    /** A viewer may only pick select and hand. */
+    const toolAllowed = (tool: Tool) => get().canEdit || isViewerTool(tool);
 
     /** Selected live elements, grown to whole groups. */
     const selectedElements = (): CanvasElement[] => {
@@ -458,13 +491,15 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       history: emptyHistory(),
       historyGroup: null,
       role: null,
+      canEdit: canEditRole(null),
+      readOnlyHints: 0,
       collaborators: new Map(),
       remoteCursors: new Map(),
       loaded: false,
       localCommits: 0,
 
       commit: (changed, options) => {
-        if (changed.length === 0) return;
+        if (changed.length === 0 || readOnly()) return;
         if (storeOptions.waitForLoad && !get().loaded) return;
         const stored = get().elements;
         const elements = new Map(stored);
@@ -527,19 +562,29 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           history: group.entry ? pushEntry(get().history, group.entry) : get().history,
         });
       },
-      undo: () => (busy() ? false : applyHistoryStep(undoHistory(get().history, get().elements))),
-      redo: () => (busy() ? false : applyHistoryStep(redoHistory(get().history, get().elements))),
+      undo: () =>
+        busy() || readOnly() ? false : applyHistoryStep(undoHistory(get().history, get().elements)),
+      redo: () =>
+        busy() || readOnly() ? false : applyHistoryStep(redoHistory(get().history, get().elements)),
 
       applyRemoteElements: (incoming) => {
-        const { elements, activeIds } = get();
+        const { elements, activeIds, selectedIds } = get();
         let next: Map<string, CanvasElement> | null = null;
+        let deselect = false;
         for (const element of incoming) {
           if (activeIds.has(element.id) || !shouldAccept(elements.get(element.id), element))
             continue;
           next ??= new Map(elements);
           next.set(element.id, element);
+          if (element.isDeleted && selectedIds.has(element.id)) deselect = true;
         }
-        if (next) set({ elements: next });
+        if (!next) return;
+        // A remote deletion leaves the selection (for viewers too: they only select).
+        const update: Partial<EditorState> = { elements: next };
+        if (deselect) {
+          update.selectedIds = new Set([...selectedIds].filter((id) => !next.get(id)?.isDeleted));
+        }
+        set(update);
       },
       hydrate: (loaded) =>
         set({ elements: new Map(loaded.map((el) => [el.id, el])), loaded: true }),
@@ -550,7 +595,39 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         );
         set({ elements, selectedIds });
       },
-      setRole: (role) => set({ role }),
+      setRole: (role) => {
+        const canEdit = canEditRole(role);
+        if (canEdit || readOnly()) {
+          set({ role, canEdit });
+          return { discardedText: false };
+        }
+        // Downgrade to VIEWER: drop whatever is in progress without committing (the
+        // adapter then takes the server copy, so anything half-sent is reset too).
+        stopThrottle();
+        const { tool, textEdit } = get();
+        set({
+          role,
+          canEdit,
+          draft: null,
+          draftOrigin: null,
+          move: null,
+          transform: null,
+          pointEdit: null,
+          textEdit: null,
+          erase: null,
+          historyGroup: null,
+          activeIds: new Set(),
+          toolLocked: false,
+          ...(isViewerTool(tool) ? {} : { tool: DEFAULT_TOOL }),
+        });
+        return { discardedText: textEdit !== null };
+      },
+      noteReadOnly: () => {
+        const at = now();
+        if (at - lastReadOnlyHint < READ_ONLY_HINT_INTERVAL_MS) return;
+        lastReadOnlyHint = at;
+        set({ readOnlyHints: get().readOnlyHints + 1 });
+      },
       setCollaborators: (collaborators) => set({ collaborators }),
       updateRemoteCursors: (patch) => {
         const current = get().remoteCursors;
@@ -572,16 +649,22 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         if (next !== current) set({ remoteCursors: next });
       },
       sendCursor: (point) => adapter.sendCursor?.(point),
-      setTool: (tool) => set({ tool }),
-      selectTool: (tool) => set({ tool, toolLocked: false }),
-      lockTool: (tool) => set({ tool, toolLocked: true }),
+      setTool: (tool) => {
+        if (toolAllowed(tool)) set({ tool });
+      },
+      selectTool: (tool) => {
+        if (toolAllowed(tool)) set({ tool, toolLocked: false });
+      },
+      lockTool: (tool) => {
+        if (toolAllowed(tool)) set({ tool, toolLocked: true });
+      },
       toggleToolLock: () => set({ toolLocked: !get().toolLocked }),
       resetTool: () =>
         set({ tool: DEFAULT_TOOL, toolLocked: false, draft: null, draftOrigin: null, erase: null }),
 
       beginDraft: (point, options) => {
         const { tool, currentStyle, elements, viewport } = get();
-        if (!isDrawTool(tool)) return;
+        if (!isDrawTool(tool) || readOnly()) return;
         // An arrow starting near a shape outline starts ON it, bound.
         const target =
           tool === "arrow" && options?.bind !== false
@@ -620,6 +703,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         const { draft, viewport, toolLocked } = get();
         if (!draft) return;
         set({ draft: null, draftOrigin: null });
+        if (readOnly()) return;
         const element = finishDraft(draft, viewport.scale);
         if (!element) return; // A click, not a drawing: the tool stays active.
         get().commit([element], { history: true });
@@ -631,7 +715,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       cancelDraft: () => set({ draft: null, draftOrigin: null }),
 
       beginErase: (point) => {
-        if (get().tool !== "eraser" || busy()) return;
+        if (get().tool !== "eraser" || busy() || readOnly()) return;
         set({ erase: { ids: new Set(), last: point } });
         get().eraseTo(point);
       },
@@ -651,6 +735,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         const { erase, elements, selectedIds } = get();
         if (!erase) return;
         set({ erase: null });
+        if (readOnly()) return;
         const deleted: CanvasElement[] = [];
         for (const id of erase.ids) {
           const element = elements.get(id);
@@ -676,6 +761,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       setSelectionBox: (selectionBox) => set({ selectionBox }),
 
       beginMove: (ids, options) => {
+        if (readOnly()) return; // Viewers select (outline only), never move.
         const { elements } = get();
         let moving = ids
           .map((id) => elements.get(id))
@@ -768,7 +854,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       },
       deleteSelected: () => {
         const { move, transform, pointEdit, textEdit, selectedIds, elements } = get();
-        if (move || transform || pointEdit || textEdit) return;
+        if (move || transform || pointEdit || textEdit || readOnly()) return;
         const deleted: CanvasElement[] = [];
         for (const id of selectedIds) {
           const element = elements.get(id);
@@ -779,6 +865,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         set({ selectedIds: new Set(), activeIds: new Set(), move: null });
       },
       beginTransform: (ids) => {
+        if (readOnly()) return;
         const { elements } = get();
         const originals = ids
           .map((id) => elements.get(id))
@@ -805,7 +892,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
 
       beginPointEdit: (id, index) => {
         const element = get().elements.get(id);
-        if (!element || (element.type !== "line" && element.type !== "arrow")) return;
+        if (readOnly() || !element || (element.type !== "line" && element.type !== "arrow")) return;
         // preview starts as the same object as original: "unchanged" means preview === original.
         const original = { ...element };
         set({
@@ -856,7 +943,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
 
       editText: (id) => {
         const element = get().elements.get(id);
-        if (busy() || !element || !canHoldText(element)) return false;
+        if (busy() || readOnly() || !element || !canHoldText(element)) return false;
         set({
           textEdit: { id, isNew: false, element: { ...element }, text: element.text ?? "" },
           selectedIds: new Set([id]),
@@ -865,7 +952,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         return true;
       },
       createText: (point) => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const { currentStyle, elements } = get();
         const element = newTextElement(point, currentStyle, elements.values());
         set({
@@ -888,6 +975,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           activeIds: new Set(),
           ...(tool === "text" && !toolLocked ? { tool: DEFAULT_TOOL } : {}),
         });
+        if (readOnly()) return;
         // The stored element, so style changes made while typing are kept.
         const base = edit.isNew ? edit.element : get().elements.get(edit.id);
         const result = base && canHoldText(base) ? applyTextEdit(base, edit.text, measure) : null;
@@ -906,7 +994,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       setCurrentStyle: (style) => set({ currentStyle: { ...get().currentStyle, ...style } }),
       applyStylePatch: (patch) => {
         const { move, transform, pointEdit, selectedIds, elements, currentStyle } = get();
-        if (move || transform || pointEdit) return;
+        if (move || transform || pointEdit || readOnly()) return;
         const valid = validStylePatch(patch);
         if (Object.keys(valid).length === 0) return;
         set({ currentStyle: { ...currentStyle, ...valid } });
@@ -936,7 +1024,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
 
       copySelection: () => selectedElements().map((el) => ({ ...el })),
       pasteIntoScene: (source, offset) => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const pasted = pasteElements(source, offset, get().elements.values());
         if (pasted.length === 0) return false;
         get().commit(pasted, { history: true });
@@ -948,14 +1036,14 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         return true;
       },
       duplicateSelected: () => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const source = selectedElements();
         if (source.length === 0) return false;
         const step = PASTE_OFFSET_PX / get().viewport.scale;
         return get().pasteIntoScene(source, { x: step, y: step });
       },
       reorderSelected: (placement) => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const { elements, selectedIds } = get();
         const changed = REORDER[placement]([...elements.values()], selectedIds);
         if (changed.length === 0) return false;
@@ -963,14 +1051,14 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         return true;
       },
       groupSelected: () => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const changed = groupElements(selectedElements());
         if (changed.length === 0) return false;
         get().commit(changed, { history: true });
         return true;
       },
       ungroupSelected: () => {
-        if (busy()) return false;
+        if (busy() || readOnly()) return false;
         const changed = ungroupElements(selectedElements());
         if (changed.length === 0) return false;
         get().commit(changed, { history: true });
@@ -978,6 +1066,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       },
       isBusy: busy,
       importScene: (source, mode, offset) => {
+        if (readOnly()) return "readOnly";
         if (busy()) return "busy";
         const { elements } = get();
         const pasted = pasteElements(source, offset, elements.values());

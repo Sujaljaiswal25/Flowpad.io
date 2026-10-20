@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isModalOpen, isPanKey, isTypingTarget, shortcutAction } from "../../lib/canvas/shortcuts";
+import {
+  isModalOpen,
+  isPanKey,
+  isTypingTarget,
+  shortcutAction,
+  shortcutAllowed,
+} from "../../lib/canvas/shortcuts";
 import { useEditorStoreApi } from "../../lib/store/editor-store-context";
 
 /**
  * Keyboard shortcuts from lib/canvas/shortcuts.ts, plus Space-to-pan. Returns whether Space
  * is held. While a draft is drawn or the eraser is dragged only Escape works (it cancels
  * them; nothing is erased). Delete and Backspace are ignored while typing (isTypingTarget)
- * and during a move.
+ * and during a move. A viewer only gets the shortcuts shortcutAllowed keeps.
  */
 export function useShortcuts(): { spaceHeld: boolean } {
   const store = useEditorStoreApi();
@@ -26,6 +32,13 @@ export function useShortcuts(): { spaceHeld: boolean } {
       const action = shortcutAction(event);
       if (!action || action.type === "pan") return;
       const state = store.getState();
+      // A viewer's editing shortcut does nothing but show the "View only" hint (throttled).
+      // Cut and paste are stopped here, so no clipboard event fires at all.
+      if (!shortcutAllowed(action, state.canEdit)) {
+        if (action.type === "clipboard") event.preventDefault();
+        if (!event.repeat) state.noteReadOnly();
+        return;
+      }
       if (action.type === "escape") {
         // During a move Escape only reverts it; otherwise it cancels a draft or selection
         // box, clears the selection and returns to the select tool.

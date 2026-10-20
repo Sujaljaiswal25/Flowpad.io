@@ -36,7 +36,8 @@ export interface SyncSink {
   getElements(): ReadonlyMap<string, CanvasElement>;
   /** The server copy wins: replaces the scene as given. */
   replaceElements(elements: readonly CanvasElement[]): void;
-  setRole(role: Role | null): void;
+  /** Sets role and canEdit; on a downgrade, reports whether an open text edit was discarded. */
+  setRole(role: Role | null): { discardedText: boolean };
   /** Everyone online in the room (empty while not connected). */
   setCollaborators(collaborators: Collaborators): void;
   /** Remote cursors, batched per frame; null entries remove at once. */

@@ -2,6 +2,7 @@ import {
   WS_CLOSE,
   WS_MAX_ROOM_USERS,
   isCursorInRange,
+  serverMessageSchema,
   type CanvasElement,
   type Role,
   type RoomUser,
@@ -25,8 +26,13 @@ export interface RoomClient {
   readonly userId: string;
   readonly name: string;
   readonly color: string;
-  /** Read from CanvasMember at join time, never from the client. */
+  /** Read from CanvasMember at join time, never from the client; changed by setRole. */
   readonly role: Role;
+  /**
+   * The owner changed this user's role: every later message is checked against it. A closed
+   * connection ignores it.
+   */
+  setRole(role: Role): void;
   send(message: ServerMessage): void;
   /** For broadcasts: a client too far behind (send buffer over the limit) is closed instead. */
   sendBroadcast(message: ServerMessage): void;
@@ -174,6 +180,31 @@ export function createRoom({
     cursorLeft(client: RoomClient) {
       if (!clients.has(client)) return;
       sendToOtherUsers(client, { type: "cursor_left", payload: { userId: client.userId } });
+    },
+
+    /**
+     * The owner changed `userId`'s role (LLD 6.4, 6.8): every connection of that user takes
+     * the new role, so its next elements_update is checked against it, and gets role_changed.
+     * Only EDITOR and VIEWER can be given; an OWNER is never changed; an unchanged role and a
+     * user not in the room are no-ops. Returns how many connections changed.
+     */
+    changeRole(userId: string, role: Role): number {
+      if (role === "OWNER") return 0;
+      const message: ServerMessage = { type: "role_changed", payload: { role } };
+      if (!serverMessageSchema.safeParse(message).success) return 0;
+      let changed = 0;
+      for (const client of clients.keys()) {
+        if (client.userId !== userId || client.role === "OWNER" || client.role === role) continue;
+        try {
+          client.setRole(role);
+          client.send(message);
+          changed++;
+        } catch (error) {
+          log.warn({ err: errorForLog(error) }, "Role change for a connection failed");
+        }
+      }
+      if (changed > 0) log.info({ userId, role, connections: changed }, "Role changed");
+      return changed;
     },
 
     users: roomUsers,

@@ -1,4 +1,4 @@
-import { canvasElementSchema, type CanvasElement } from "@repo/common";
+import { canvasElementSchema, type CanvasElement, type Role } from "@repo/common";
 import type { Logger } from "pino";
 import type { Clock, TimerHandle } from "../clock.js";
 import type { RoomStore } from "../store/types.js";
@@ -122,6 +122,11 @@ export function createRoomManager({
       if (room.size() > 0) return;
       armDrop(room);
       void room.flushNow();
+    },
+
+    /** A user's role changed: their connections in the live room (Room.changeRole); 0 if none. */
+    changeRole(canvasId: string, userId: string, role: Role): number {
+      return rooms.get(canvasId)?.changeRole(userId, role) ?? 0;
     },
 
     size: () => rooms.size,

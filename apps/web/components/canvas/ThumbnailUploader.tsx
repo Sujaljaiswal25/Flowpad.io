@@ -36,10 +36,8 @@ export function ThumbnailUploader({ canvasId, adapter }: { canvasId: string; ada
     /** What the server shows now, as far as this page knows (null: unknown). */
     let lastSignature: string | null = null;
 
-    const canEdit = () => {
-      const { role } = store.getState();
-      return role === "OWNER" || role === "EDITOR";
-    };
+    // A signed-in canvas always has a role once loaded; null means not loaded yet.
+    const canEdit = () => store.getState().role !== null && store.getState().canEdit;
     const canRun = () =>
       canEdit() &&
       document.visibilityState === "visible" &&
@@ -63,6 +61,7 @@ export function ThumbnailUploader({ canvasId, adapter }: { canvasId: string; ada
           scheduler.setIdleDelay(SLOW_SCENE_IDLE_MS);
         }
         if (signature !== "" && dataUrl === null) return "skipped";
+        if (!canEdit()) return "skipped"; // Downgraded while the image was made.
         try {
           await api.putThumbnail(canvasId, { dataUrl });
         } catch (error) {
@@ -79,6 +78,9 @@ export function ThumbnailUploader({ canvasId, adapter }: { canvasId: string; ada
 
     const unsubscribe = store.subscribe((state, previous) => {
       if (state.localCommits !== previous.localCommits) scheduler.noteLocalCommit();
+      // Downgraded to viewer: nothing pending is uploaded (an upgrade resumes on the next
+      // local commit).
+      if (previous.canEdit && !state.canEdit) scheduler.cancelPending();
     });
     return () => {
       unsubscribe();

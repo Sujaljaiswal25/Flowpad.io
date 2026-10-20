@@ -62,7 +62,7 @@ apps/
                           use-text-tool (text tool, double-click, saving); TextEditor (textarea);
                           RemoteCursors (overlay layer), use-cursor-broadcast;
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
-                          or EndpointHandles, edit preview, draft); handle-guard.ts; Toolbar +
+                          or EndpointHandles, edit preview, draft); handle-guard.ts; ReadOnlyHint (viewer "View only" hint); Toolbar +
                           ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O,
                           Export image..., Copy as PNG) + StatusMessage (role=status toast),
                           ImportDialog, ExportDialog + ExportPreview (PNG
@@ -71,7 +71,9 @@ apps/
                           dense/spread, clear scene); use-visible-ids (culled scene ids)
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
-    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map),
+    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed),
+                          read-only-ui.ts (viewer UI rules: effectiveRole, toolbarTools,
+                          handlesShown, canvasCursor),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
                           the font stacks from common), text-measure.ts (the only text
                           measurement: measureText, wrapText, fontMetrics), text-edit.ts (hit, fit, applyTextEdit; re-exports the
@@ -114,7 +116,8 @@ apps/
                           SELECTION_COLOR, SELECTION_BOX_FILL)
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
-                          editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS)
+                          editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS,
+                          VIEWER_TOOLS); canEdit / canEditRole: viewers are read-only (LLD 7.3)
     lib/sync/             sync-adapter.ts (interface, SyncSink), local-adapter.ts (guest
                           localStorage), ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
                           sync-sink.ts (createSyncSink), status-label.ts (labels, delayed
@@ -143,7 +146,7 @@ apps/
                           check), auth/ticket.ts (verifier + one-time jti), limits/rate-limiter.ts
                           (token bucket, violations), rooms/ (scene.ts: applyElementsUpdate, caps,
                           pruneExpiredTombstones; flush-scheduler.ts; room.ts (clients, presence:
-                          users once per user, user_joined / user_left, cursor relay); room-manager.ts), store/ (types.ts RoomStore, prisma-store.ts), test/
+                          users once per user, user_joined / user_left, cursor relay); room-manager.ts: changeRole for role_changed), store/ (types.ts RoomStore, prisma-store.ts), test/
                           (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev)
 packages/
   common/src/             element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,

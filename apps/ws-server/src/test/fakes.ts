@@ -40,8 +40,11 @@ export function createFakeClient(userId: string, role: Role = "EDITOR") {
     userId,
     name: userId,
     color: "#000000",
-    role,
+    role: role as Role,
     sent,
+    setRole: vi.fn((next: Role) => {
+      client.role = next;
+    }),
     closed: undefined as { code: number; reason: string } | undefined,
     send: vi.fn((message: ServerMessage) => {
       sent.push(message);

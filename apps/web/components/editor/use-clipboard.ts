@@ -46,13 +46,24 @@ export function useClipboard(): void {
       if (!ignore(event)) copy(event);
     };
 
+    /**
+     * A viewer cannot cut or paste (the Edit menu; the keys are stopped in useShortcuts).
+     * preventDefault without setData leaves the clipboard untouched.
+     */
+    const refuseViewer = (event: ClipboardEvent): boolean => {
+      if (store.getState().canEdit) return false;
+      event.preventDefault();
+      store.getState().noteReadOnly();
+      return true;
+    };
+
     const onCut = (event: ClipboardEvent) => {
-      if (ignore(event) || store.getState().move) return;
+      if (ignore(event) || refuseViewer(event) || store.getState().move) return;
       if (copy(event)) store.getState().deleteSelected();
     };
 
     const onPaste = (event: ClipboardEvent) => {
-      if (ignore(event)) return;
+      if (ignore(event) || refuseViewer(event)) return;
       const text = event.clipboardData ? event.clipboardData.getData("text/plain") : memory.text;
       if (!text) return;
       const elements = parseClipboard(text);

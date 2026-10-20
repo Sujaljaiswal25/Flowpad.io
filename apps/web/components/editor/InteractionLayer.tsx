@@ -3,6 +3,7 @@
 import type { CanvasElement } from "@repo/common";
 import { memo, useMemo } from "react";
 import { Group, Layer } from "react-konva";
+import { handlesShown } from "../../lib/canvas/read-only-ui";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import { ElementShape } from "./elements/ElementNode";
 import { BindingHighlight } from "./BindingHighlight";
@@ -25,6 +26,7 @@ export const InteractionLayer = memo(function InteractionLayer() {
   const moving = useEditorStore((state) => state.move !== null);
   const pointEdit = useEditorStore((state) => state.pointEdit);
   const editingText = useEditorStore((state) => state.textEdit !== null);
+  const canEdit = useEditorStore((state) => state.canEdit);
 
   const selected = useMemo(() => {
     const list: CanvasElement[] = [];
@@ -35,8 +37,15 @@ export const InteractionLayer = memo(function InteractionLayer() {
     return list;
   }, [elements, selectedIds]);
 
-  // Handles only with the select tool, not while the selection is moved or text is edited.
-  const showHandles = tool === "selection" && !moving && !editingText && selected.length > 0;
+  // Handles only with the select tool, not while the selection is moved or text is edited,
+  // and never for a viewer (outline only; the Transformer is not even mounted).
+  const showHandles = handlesShown({
+    tool,
+    moving,
+    editingText,
+    selectedCount: selected.length,
+    canEdit,
+  });
   const single = selected.length === 1 ? selected[0] : undefined;
   const singleLinear =
     single && (single.type === "line" || single.type === "arrow") ? single : undefined;

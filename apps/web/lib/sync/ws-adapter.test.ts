@@ -492,14 +492,96 @@ describe("refused changes", () => {
     expect(last().updates()).toEqual([]);
   });
 
-  it("viewers: nothing is sent, a clear notice, and the server copy comes back", async () => {
+  it("viewers: a commit changes nothing and sends nothing", async () => {
     const server = rect("a");
-    const { store, notices } = await loaded([server], "VIEWER");
+    const { store } = await loaded([server], "VIEWER");
     commit(store, { ...store.getState().elements.get("a")!, x: 300 });
     await vi.advanceTimersByTimeAsync(1000);
     expect(last().updates()).toEqual([]);
-    expect(notices[0]).toMatch(/view/i);
     expect(store.getState().elements.get("a")).toEqual(server);
+  });
+
+  it("sendElements drops everything while the role is VIEWER", async () => {
+    const server = rect("a");
+    const { adapter, store } = await loaded([server], "VIEWER");
+    adapter.sendElements([{ ...server, x: 300, version: 9 }, rect("new")]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(last().updates()).toEqual([]);
+    expect(adapter.hasUnsavedChanges()).toBe(false);
+    expect(adapter.status).toBe("saved");
+    expect([...store.getState().elements.values()]).toEqual([server]);
+  });
+});
+
+describe("role changes (role_changed)", () => {
+  const roleChanged = (role: "EDITOR" | "VIEWER"): ServerMessage => ({
+    type: "role_changed",
+    payload: { role },
+  });
+
+  it("downgrade: read-only at once, unsent changes dropped, server copy wins, a notice", async () => {
+    const server = rect("a");
+    const { adapter, store, notices } = await loaded([server], "EDITOR");
+    commit(store, rect("unsent"));
+    expect(adapter.hasUnsavedChanges()).toBe(true);
+    last().receive(roleChanged("VIEWER"));
+    expect(store.getState().role).toBe("VIEWER");
+    expect(store.getState().canEdit).toBe(false);
+    expect(notices).toEqual(["You can now only view this canvas."]);
+    expect(adapter.hasUnsavedChanges()).toBe(false);
+    // Reconnects for a fresh room_state; the old socket sent nothing more.
+    const old = sockets[0]!;
+    await joinWith([server], "VIEWER");
+    expect(sockets).toHaveLength(2);
+    expect(old.updates()).toEqual([]);
+    expect([...store.getState().elements.values()]).toEqual([server]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(last().updates()).toEqual([]);
+    expect(notices).toHaveLength(1);
+  });
+
+  it("downgrade during a text edit: the edit is discarded with the notice", async () => {
+    const { store, notices } = await loaded([rect("a")], "EDITOR");
+    store.getState().editText("a");
+    store.getState().updateTextEdit("typed");
+    last().receive(roleChanged("VIEWER"));
+    expect(store.getState().textEdit).toBeNull();
+    expect(notices).toEqual([
+      "You can now only view this canvas. Your unsaved text was discarded.",
+    ]);
+  });
+
+  it("upgrade: editable again without reconnecting, with a notice", async () => {
+    const { store, notices } = await loaded([rect("a")], "VIEWER");
+    last().receive(roleChanged("EDITOR"));
+    expect(store.getState().canEdit).toBe(true);
+    expect(notices).toEqual(["You can now edit this canvas."]);
+    commit(store, rect("b"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sockets).toHaveLength(1);
+    expect(
+      last()
+        .updates()
+        .flat()
+        .map((e) => e.id),
+    ).toEqual(["b"]);
+  });
+
+  it("an unchanged role does nothing", async () => {
+    const { notices } = await loaded([rect("a")], "VIEWER");
+    last().receive(roleChanged("VIEWER"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(notices).toEqual([]);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("a downgrade found at reconnect (room_state) also makes the store read-only", async () => {
+    const { store, notices } = await loaded([rect("a")], "EDITOR");
+    last().serverClose(1006);
+    await vi.advanceTimersByTimeAsync(1200);
+    await joinWith([rect("a")], "VIEWER");
+    expect(store.getState().canEdit).toBe(false);
+    expect(notices).toEqual(["You can now only view this canvas."]);
   });
 });
 

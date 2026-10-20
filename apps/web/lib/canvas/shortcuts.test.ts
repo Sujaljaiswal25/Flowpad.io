@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TOOLBAR_TOOLS } from "../store/tools";
-import { SHORTCUTS, isPanKey, shortcutAction } from "./shortcuts";
+import { SHORTCUTS, isPanKey, shortcutAction, shortcutAllowed } from "./shortcuts";
+import type { ShortcutAction } from "./shortcuts";
 import type { KeyInput } from "./shortcuts";
 
 const key = (input: Partial<KeyInput>): KeyInput => ({
@@ -170,9 +171,18 @@ describe("edit shortcuts: duplicate, layer order, groups, clipboard", () => {
   });
 
   it("copy, cut and paste are listed but handled by the native clipboard events", () => {
-    expect(shortcutAction(key({ key: "c", ctrlKey: true }))).toEqual({ type: "clipboard" });
-    expect(shortcutAction(key({ key: "x", metaKey: true }))).toEqual({ type: "clipboard" });
-    expect(shortcutAction(key({ key: "v", ctrlKey: true }))).toEqual({ type: "clipboard" });
+    expect(shortcutAction(key({ key: "c", ctrlKey: true }))).toEqual({
+      type: "clipboard",
+      op: "copy",
+    });
+    expect(shortcutAction(key({ key: "x", metaKey: true }))).toEqual({
+      type: "clipboard",
+      op: "cut",
+    });
+    expect(shortcutAction(key({ key: "v", ctrlKey: true }))).toEqual({
+      type: "clipboard",
+      op: "paste",
+    });
     const labels = SHORTCUTS.filter((s) => s.action.type === "clipboard").map((s) => s.label);
     expect(labels).toEqual(["Copy", "Cut", "Paste"]);
   });
@@ -203,5 +213,37 @@ describe("isPanKey", () => {
     expect(isPanKey(key({ key: " ", code: "Space" }))).toBe(true);
     expect(isPanKey(key({ key: " ", code: "Space", ctrlKey: true }))).toBe(false);
     expect(isPanKey(key({ key: "h", code: "KeyH" }))).toBe(false);
+  });
+});
+
+describe("shortcutAllowed (per role)", () => {
+  const allActions = (): ShortcutAction[] => SHORTCUTS.map((s) => s.action);
+
+  it("an editor (or guest) can use every shortcut", () => {
+    for (const action of allActions()) expect(shortcutAllowed(action, true)).toBe(true);
+  });
+
+  it("a viewer keeps only select, hand, Escape, pan, copy and save", () => {
+    const allowed = SHORTCUTS.filter((s) => shortcutAllowed(s.action, false)).map((s) => s.display);
+    expect(allowed).toEqual(["V", "H", "Esc", "Space", "Ctrl/Cmd+C", "Ctrl/Cmd+S"]);
+  });
+
+  it.each([
+    ["delete", { type: "delete" }],
+    ["undo", { type: "undo" }],
+    ["redo", { type: "redo" }],
+    ["duplicate", { type: "duplicate" }],
+    ["order", { type: "order", placement: "front" }],
+    ["group", { type: "group" }],
+    ["ungroup", { type: "ungroup" }],
+    ["cut", { type: "clipboard", op: "cut" }],
+    ["paste", { type: "clipboard", op: "paste" }],
+    ["open file", { type: "openFile" }],
+    ["lock", { type: "toggleLock" }],
+    ["rectangle", { type: "tool", tool: "rectangle" }],
+    ["eraser", { type: "tool", tool: "eraser" }],
+    ["text", { type: "tool", tool: "text" }],
+  ] as [string, ShortcutAction][])("a viewer cannot use %s", (_name, action) => {
+    expect(shortcutAllowed(action, false)).toBe(false);
   });
 });

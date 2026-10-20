@@ -1,7 +1,10 @@
 "use client";
 
+import type { Role } from "@repo/common";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { effectiveRole } from "../../lib/canvas/read-only-ui";
+import { useEditorStore } from "../../lib/store/editor-store-context";
 import type { SyncStatus } from "../../lib/sync/sync-adapter";
 import { createDelayedStatus, STATUS_LABELS } from "../../lib/sync/status-label";
 import type { WsAdapter } from "../../lib/sync/ws-adapter";
@@ -13,15 +16,21 @@ interface CanvasHeaderProps {
   canvasId: string;
   title: string;
   adapter: WsAdapter;
-  /** Shows the Share button (OWNER). UX only: the server checks the role again. */
-  canShare: boolean;
+  /** The role from the page's GET: shown only until the server's role is in the store. */
+  pageRole: Role;
 }
 
 /**
- * Back to the dashboard, the canvas title, the save status (role=status), presence and,
- * for the owner, Share.
+ * Back to the dashboard, the canvas title, the save status (role=status), presence, a
+ * "View only" badge for viewers and, for the owner, Share (UX only: the server checks the
+ * role again). The role follows room_state and role_changed live.
  */
-export function CanvasHeader({ canvasId, title, adapter, canShare }: CanvasHeaderProps) {
+export function CanvasHeader({ canvasId, title, adapter, pageRole }: CanvasHeaderProps) {
+  const role = effectiveRole(
+    pageRole,
+    useEditorStore((state) => state.role),
+  );
+  const canShare = role === "OWNER";
   const [status, setStatus] = useState<SyncStatus>(adapter.status);
   const [sharing, setSharing] = useState(false);
   const shareRef = useRef<HTMLButtonElement>(null);
@@ -52,6 +61,7 @@ export function CanvasHeader({ canvasId, title, adapter, canShare }: CanvasHeade
         <span className={styles.status} data-status={status} role="status" aria-live="polite">
           {STATUS_LABELS[status]}
         </span>
+        {role === "VIEWER" && <span className={styles.viewOnly}>View only</span>}
         <PresenceList />
         {canShare && (
           <button
@@ -67,7 +77,7 @@ export function CanvasHeader({ canvasId, title, adapter, canShare }: CanvasHeade
           </button>
         )}
       </header>
-      {sharing && <ShareDialog canvasId={canvasId} onClose={closeShare} />}
+      {sharing && canShare && <ShareDialog canvasId={canvasId} onClose={closeShare} />}
     </>
   );
 }

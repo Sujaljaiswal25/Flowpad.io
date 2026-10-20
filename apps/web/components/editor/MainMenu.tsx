@@ -24,16 +24,19 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
   busy: "Finish the current action on the canvas first, then try again.",
   empty: "The file has no elements to import.",
   tooMany: `Adding these would go over ${MAX_SCENE_ELEMENTS.toLocaleString("en-US")} elements. Use Replace, or delete some first.`,
+  readOnly: "You can only view this canvas.",
 };
 
 /**
  * Top-left main menu: save the scene as JSON and open a JSON file (PRD EXP-2, EXP-3).
  * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), opens the export
  * dialog (PRD EXP-6: PNG or SVG with a live preview; no shortcut, see LLD 9) and copies the
- * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements).
+ * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements). A viewer can
+ * save and export (by design in v1) but not open a file.
  */
 export function MainMenu({ size }: { size: Size }) {
   const store = useEditorStoreApi();
+  const canEdit = useEditorStore((state) => state.canEdit);
   const [open, setOpen] = useState(false);
   const [importState, setImportState] = useState<ImportState | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -59,6 +62,7 @@ export function MainMenu({ size }: { size: Size }) {
 
   const pickFile = () => {
     setOpen(false);
+    if (!store.getState().canEdit) return;
     store.getState().endTextEdit();
     inputRef.current?.click();
   };
@@ -145,6 +149,8 @@ export function MainMenu({ size }: { size: Size }) {
       if (action?.type === "saveFile") {
         event.preventDefault();
         save();
+      } else if (action?.type === "openFile" && !store.getState().canEdit) {
+        store.getState().noteReadOnly();
       } else if (action?.type === "openFile" && !store.getState().isBusy()) {
         event.preventDefault();
         pickFile();
@@ -201,16 +207,18 @@ export function MainMenu({ size }: { size: Size }) {
               Save to file (JSON)
               <span className={styles.key}>Ctrl/Cmd+S</span>
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.item}
-              onMouseDown={noFocus}
-              onClick={pickFile}
-            >
-              Open file...
-              <span className={styles.key}>Ctrl/Cmd+O</span>
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.item}
+                onMouseDown={noFocus}
+                onClick={pickFile}
+              >
+                Open file...
+                <span className={styles.key}>Ctrl/Cmd+O</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"

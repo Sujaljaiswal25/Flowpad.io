@@ -3,7 +3,7 @@
 import type { MouseEvent } from "react";
 import { toolShortcut } from "../../lib/canvas/shortcuts";
 import { useEditorStore, useEditorStoreApi } from "../../lib/store/editor-store-context";
-import { TOOLBAR_TOOLS } from "../../lib/store/tools";
+import { toolbarTools } from "../../lib/canvas/read-only-ui";
 import { ToolIcon } from "./ToolIcon";
 import styles from "./Toolbar.module.css";
 
@@ -15,10 +15,12 @@ export function Toolbar() {
   const store = useEditorStoreApi();
   const tool = useEditorStore((state) => state.tool);
   const locked = useEditorStore((state) => state.toolLocked);
+  // A viewer gets only select and hand: the others are not rendered (not focusable).
+  const tools = toolbarTools(useEditorStore((state) => state.canEdit));
 
   return (
     <div className={styles.toolbar} role="toolbar" aria-label="Tools" data-ui-overlay="">
-      {TOOLBAR_TOOLS.map((item) => {
+      {tools.map((item) => {
         const shortcut = toolShortcut(item);
         const active = item === tool;
         const label = shortcut ? `${shortcut.label} — ${shortcut.display}` : item;

@@ -1,3 +1,4 @@
+import { isViewerTool } from "../store/tools";
 import type { Tool } from "../store/tools";
 
 // Every keyboard shortcut of the canvas, in one place so a help dialog can list them.
@@ -27,7 +28,7 @@ export type ShortcutAction =
   | { type: "group" }
   | { type: "ungroup" }
   /** Copy, cut, paste: listed for the help dialog, handled by the native clipboard events. */
-  | { type: "clipboard" }
+  | { type: "clipboard"; op: "copy" | "cut" | "paste" }
   /** Save and open a JSON file: handled by MainMenu, which owns the file actions. */
   | { type: "saveFile" }
   | { type: "openFile" }
@@ -84,9 +85,27 @@ export const SHORTCUTS: readonly Shortcut[] = [
     action: { type: "redo" },
   },
   { key: "y", mod: true, display: "Ctrl/Cmd+Y", label: "Redo", action: { type: "redo" } },
-  { key: "c", mod: true, display: "Ctrl/Cmd+C", label: "Copy", action: { type: "clipboard" } },
-  { key: "x", mod: true, display: "Ctrl/Cmd+X", label: "Cut", action: { type: "clipboard" } },
-  { key: "v", mod: true, display: "Ctrl/Cmd+V", label: "Paste", action: { type: "clipboard" } },
+  {
+    key: "c",
+    mod: true,
+    display: "Ctrl/Cmd+C",
+    label: "Copy",
+    action: { type: "clipboard", op: "copy" },
+  },
+  {
+    key: "x",
+    mod: true,
+    display: "Ctrl/Cmd+X",
+    label: "Cut",
+    action: { type: "clipboard", op: "cut" },
+  },
+  {
+    key: "v",
+    mod: true,
+    display: "Ctrl/Cmd+V",
+    label: "Paste",
+    action: { type: "clipboard", op: "paste" },
+  },
   { key: "d", mod: true, display: "Ctrl/Cmd+D", label: "Duplicate", action: { type: "duplicate" } },
   {
     key: "]",
@@ -192,4 +211,24 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement
   );
+}
+
+/**
+ * Whether a shortcut is available. A viewer (canEdit false) keeps only what changes nothing:
+ * select and hand, Escape, Space to pan, copy and save to file (PRD COL-2).
+ */
+export function shortcutAllowed(action: ShortcutAction, canEdit: boolean): boolean {
+  if (canEdit) return true;
+  switch (action.type) {
+    case "tool":
+      return isViewerTool(action.tool);
+    case "clipboard":
+      return action.op === "copy";
+    case "escape":
+    case "pan":
+    case "saveFile":
+      return true;
+    default:
+      return false;
+  }
 }
