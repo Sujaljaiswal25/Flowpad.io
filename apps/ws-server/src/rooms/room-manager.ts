@@ -1,12 +1,15 @@
-import { canvasElementSchema, type CanvasElement, type Role } from "@repo/common";
+import { canvasElementSchema, WS_CLOSE, type CanvasElement, type Role } from "@repo/common";
 import type { Logger } from "pino";
 import type { Clock, TimerHandle } from "../clock.js";
+import { errorForLog } from "../logger.js";
 import type { RoomStore } from "../store/types.js";
 import type { FlushTimings } from "./flush-scheduler.js";
 import { createRoom, type Room, type RoomClient } from "./room.js";
 import type { SceneLimits } from "./scene.js";
 
 export const EMPTY_ROOM_TTL_MS = 30_000;
+/** How often connected users are checked against the database (lost notifications). */
+export const MEMBERSHIP_RECHECK_MS = 5 * 60_000;
 
 type RoomManagerOptions = {
   store: RoomStore;
@@ -92,6 +95,29 @@ export function createRoomManager({
     return room;
   }
 
+  async function recheckMemberships(): Promise<void> {
+    for (const room of [...rooms.values()]) {
+      // One query per connected user (a user with several tabs counts once).
+      const users = new Map<string, Role>();
+      for (const client of room.clientList()) users.set(client.userId, client.role);
+      for (const [userId, role] of users) {
+        let membership;
+        try {
+          membership = await store.getMembership(userId, room.canvasId);
+        } catch (error) {
+          logger.warn(
+            { err: errorForLog(error), canvasId: room.canvasId },
+            "Membership re-check failed",
+          );
+          continue;
+        }
+        if (rooms.get(room.canvasId) !== room) break; // Dropped meanwhile.
+        if (!membership) room.removeUser(userId);
+        else if (membership.role !== role) room.changeRole(userId, membership.role);
+      }
+    }
+  }
+
   function getOrLoad(canvasId: string): Promise<Room | null> {
     const existing = rooms.get(canvasId);
     if (existing) return Promise.resolve(existing);
@@ -127,6 +153,40 @@ export function createRoomManager({
     /** A user's role changed: their connections in the live room (Room.changeRole); 0 if none. */
     changeRole(canvasId: string, userId: string, role: Role): number {
       return rooms.get(canvasId)?.changeRole(userId, role) ?? 0;
+    },
+
+    /** A user was removed or left: their connections close with 4403 (Room.removeUser). */
+    removeUser(canvasId: string, userId: string): number {
+      return rooms.get(canvasId)?.removeUser(userId) ?? 0;
+    },
+
+    /**
+     * The canvas was deleted: every client closes with 4404 and the room is dropped WITHOUT
+     * saving (the row is gone; a flush would only find it missing). Returns the client count.
+     */
+    deleteCanvas(canvasId: string): number {
+      const room = rooms.get(canvasId);
+      if (!room) return 0;
+      const list = room.clientList();
+      forget(room);
+      for (const client of list) client.close(WS_CLOSE.NOT_FOUND, "Canvas deleted.");
+      logger.info({ canvasId, connections: list.length }, "Canvas deleted; room closed");
+      return list.length;
+    },
+
+    /**
+     * Every MEMBERSHIP_RECHECK_MS, compares each connected user with the database: a gone
+     * membership closes their connections (4403), a different role is applied. Catches lost
+     * internal notifications. Returns a stop function.
+     */
+    startMembershipRecheck(intervalMs = MEMBERSHIP_RECHECK_MS): () => void {
+      let running = false;
+      const timer = clock.setInterval(() => {
+        if (running) return;
+        running = true;
+        void recheckMemberships().finally(() => (running = false));
+      }, intervalMs);
+      return () => clock.clearInterval(timer);
     },
 
     size: () => rooms.size,

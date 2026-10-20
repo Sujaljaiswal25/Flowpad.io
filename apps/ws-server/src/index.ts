@@ -3,6 +3,7 @@ import { createTicketVerifier } from "./auth/ticket.js";
 import { systemClock } from "./clock.js";
 import { config } from "./config.js";
 import { createLogger } from "./logger.js";
+import { createInternalServer } from "./internal/internal-server.js";
 import { createWsServer } from "./server.js";
 import { createShutdown } from "./shutdown.js";
 import { createPrismaStore } from "./store/prisma-store.js";
@@ -17,7 +18,14 @@ const server = createWsServer({
   logger,
 });
 
-// TODO(phase 4): the internal listener on WS_INTERNAL_PORT (LLD 6.8).
+// The internal listener for the HTTP server (LLD 6.8): loopback by default, shared secret.
+const internal = createInternalServer({
+  secret: config.INTERNAL_SECRET,
+  rooms: server.rooms,
+  logger,
+});
+const internalPort = await internal.listen(config.WS_INTERNAL_PORT, config.WS_INTERNAL_HOST);
+logger.info({ port: internalPort, host: config.WS_INTERNAL_HOST }, "internal listener ready");
 
 const port = await server.listen(config.WS_PORT);
 logger.info({ port }, "ws-server listening");
@@ -27,7 +35,10 @@ logger.warn(
 );
 
 const shutdown = createShutdown({
-  stopAccepting: () => server.stopAccepting(),
+  stopAccepting: () => {
+    server.stopAccepting();
+    void internal.close();
+  },
   flushAll: () => server.rooms.flushAll(),
   closeSockets: (code, reason) => server.closeSockets(code, reason),
   exit: (code) => {

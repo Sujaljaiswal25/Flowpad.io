@@ -29,7 +29,12 @@ export type WsServerOptions = {
   clock?: Clock;
   /** Shorter timings for tests. */
   timings?: Partial<
-    ConnectionTimings & { heartbeatMs: number; emptyRoomTtlMs: number; flush: FlushTimings }
+    ConnectionTimings & {
+      heartbeatMs: number;
+      emptyRoomTtlMs: number;
+      membershipRecheckMs: number;
+      flush: FlushTimings;
+    }
   >;
   limits?: SceneLimits;
 };
@@ -75,6 +80,8 @@ export function createWsServer({
     flushTimings: timings.flush,
     emptyRoomTtlMs: timings.emptyRoomTtlMs,
   });
+  // Catches lost internal notifications (LLD 6.8): the database is the truth.
+  const stopRecheck = rooms.startMembershipRecheck(timings.membershipRecheckMs);
   const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES });
   const alive = new WeakMap<WebSocket, boolean>();
 
@@ -159,6 +166,7 @@ export function createWsServer({
     /** Tests: everything down, nothing saved. */
     async close() {
       clock.clearInterval(heartbeat);
+      stopRecheck();
       for (const ws of wss.clients) ws.terminate();
       rooms.dispose();
       await new Promise<void>((resolve) => {

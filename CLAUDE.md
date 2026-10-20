@@ -51,7 +51,8 @@ apps/
                           (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
                           CanvasHeader (back, title, status label, PresenceList: avatars,
                           current user first, max 5 then +N; Share button for the OWNER ->
-                          ShareDialog (shared Modal, one switch per role)) + ThumbnailUploader
+                          ShareDialog (shared Modal, one switch per role, then MembersList: role select,
+                          Remove with confirm); MembersDialog for non-owners (read-only list, Leave)) + ThumbnailUploader
                           (local commits -> PUT thumbnail) ; CanvasProblem (panels)
     components/join/      JoinPage (replaceState to /join before the call, router.replace)
     components/editor/    EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
@@ -104,7 +105,8 @@ apps/
     lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
                           lib/api-client.ts is the app instance
     lib/dashboard/        relative-time.ts (formatEdited), rename.ts (createRenameSession)
-    lib/share/            share-links.ts (expiry choices, describeExpiry, copyText, error and
+    lib/share/            members.ts (sortMembers, optimistic, memberName, createLeaveGuard,
+                          fatalOutcome), share-links.ts (expiry choices, describeExpiry, copyText, error and
                           join failure mapping, dialog texts)
     lib/thumbnail/        thumbnail-scheduler.ts (10 s idle, 30 s interval), signature.ts
                           (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
@@ -131,12 +133,13 @@ apps/
   http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
                           config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS and
                           redactRequest (share token URLs), prisma-error.ts, share-token.ts,
-                          password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts);
+                          password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts,
+                          ws-notifier.ts (internal calls to the WS server, 2 s, never fails a request));
                           middleware/ (error-handler, not-found, validate, origin-check,
                           rate-limit (IP auth limit, IP share join limit, per-user limit), no-store, require-auth,
                           require-role); lib/thumbnail.ts (checkThumbnailDataUrl); routes/ (health.ts,
-                          auth.ts, canvases.ts, shareLinks.ts (owner routes), share.ts (join));
-                          services/canvasService.ts, services/shareLinkService.ts;
+                          auth.ts, canvases.ts, members.ts, shareLinks.ts (owner routes), share.ts (join));
+                          services/canvasService.ts, services/membersService.ts, services/shareLinkService.ts;
                           test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
                           setup, context; test-env.ts reads TEST_DATABASE_URL)
   ws-server/src/          index.ts (wiring, SIGTERM/SIGINT), server.ts (createWsServer: noServer upgrade,
@@ -146,10 +149,13 @@ apps/
                           check), auth/ticket.ts (verifier + one-time jti), limits/rate-limiter.ts
                           (token bucket, violations), rooms/ (scene.ts: applyElementsUpdate, caps,
                           pruneExpiredTombstones; flush-scheduler.ts; room.ts (clients, presence:
-                          users once per user, user_joined / user_left, cursor relay); room-manager.ts: changeRole for role_changed), store/ (types.ts RoomStore, prisma-store.ts), test/
+                          users once per user, user_joined / user_left, cursor relay); room-manager.ts: changeRole, removeUser, deleteCanvas,
+                          startMembershipRecheck), internal/ (internal-server.ts: the internal listener,
+                          secret.ts: secretsEqual), store/ (types.ts RoomStore, prisma-store.ts), test/
                           (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev)
 packages/
-  common/src/             element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
+  common/src/             members.ts (member schemas, checkRoleChange, checkRemoval, internal
+                          bodies), element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
                           nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),

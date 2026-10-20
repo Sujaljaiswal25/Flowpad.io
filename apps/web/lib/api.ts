@@ -4,10 +4,13 @@ import {
   canvasListResponseSchema,
   canvasResponseSchema,
   joinShareResponseSchema,
+  memberListResponseSchema,
+  memberResponseSchema,
   shareLinkListResponseSchema,
   shareLinkResponseSchema,
   userResponseSchema,
   wsTicketResponseSchema,
+  type ChangeMemberRoleBody,
   type CreateCanvasBody,
   type CreateShareLinkBody,
   type ErrorCode,
@@ -121,6 +124,18 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
       request("POST", `${canvasPath(id)}/share-links`, shareLinkResponseSchema, body),
     revokeShareLink: (id: string, linkId: string) =>
       requestEmpty("DELETE", `${canvasPath(id)}/share-links/${encodeURIComponent(linkId)}`),
+    listMembers: (id: string) =>
+      request("GET", `${canvasPath(id)}/members`, memberListResponseSchema),
+    changeMemberRole: (id: string, userId: string, body: ChangeMemberRoleBody) =>
+      request(
+        "PATCH",
+        `${canvasPath(id)}/members/${encodeURIComponent(userId)}`,
+        memberResponseSchema,
+        body,
+      ),
+    /** Removes a member (owner), or leaves (your own id). */
+    removeMember: (id: string, userId: string) =>
+      requestEmpty("DELETE", `${canvasPath(id)}/members/${encodeURIComponent(userId)}`),
     /** The token is in the path: never send the page URL along as a Referer (rule 19). */
     joinShare: (token: string) =>
       request(

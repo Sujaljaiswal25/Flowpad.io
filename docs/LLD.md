@@ -338,6 +338,14 @@ Share links (task 4.3):
 - `GET` returns `{links: [...]}` with the same shape. `DELETE` with a malformed id, an unknown id or another canvas's link id returns 404. Revoking stops new joins only; members stay (section 4).
 - Join: IP rate limit 30 per minute on `/share/*` (its own budget), then `requireAuth`, so a signed-out caller cannot probe tokens. Unknown, malformed, revoked and expired tokens all get the identical `410 INVALID_LINK`. Expiry uses the server clock: a link is dead from the instant `expiresAt` is reached. The decision is `decideJoin` in `common`: a new member gets the link's role; an existing one is upgraded with a conditional update that only matches lower roles, never downgraded; an OWNER stays OWNER. Returns the caller's resulting role. If the canvas is deleted during the join (foreign key failure), the answer is `INVALID_LINK`, not 500; if the session's user was deleted it is 401.
 
+Members (task 4.5, rules in `common/members.ts`, routes in `routes/members.ts`):
+
+- `GET` (any member) returns exactly `{userId, name, avatar, role}` per member, in join order: never an email.
+- `PATCH` (OWNER): the body's `role` is `EDITOR` or `VIEWER` (`OWNER` is `400`). A malformed or non-member target is `404`, the owner as target `403` (`checkRoleChange`; also for the owner's own row). An unchanged role returns `200` with the member and notifies nobody. The update is ONE statement whose `WHERE` also excludes `OWNER` rows.
+- `DELETE` (any member, then `checkRemoval`): the OWNER removes anyone but themselves; any other member removes only themselves (leave); the owner cannot leave (`403`, "Delete the canvas instead"). One `deleteMany` that never matches an OWNER. A removed member's next request for the canvas is `404`.
+- After each committed change (role changed, member removed or left, canvas deleted) the route calls `lib/ws-notifier.ts` (6.8) without awaiting it.
+- Client: the owner's Share dialog lists members under the links (role select, Remove with a confirmation that names the person, optimistic with rollback, "Removed <name>" in a polite status line). Others open "Members" in the header: the list read-only and "Leave canvas" (confirm, then the dashboard, with no 4403 panel). Names are text only, through `sanitizeDisplayName`. A removed user gets the 4403 panel; a deleted canvas sends the owner's own tabs to the dashboard and shows the others "This canvas was deleted by the owner."
+
 Canvas routes (task 3.4):
 
 - `POST /canvases` and `PATCH /canvases/:id` return `{canvas}` **without** elements (`id, title, thumbnail, createdAt, updatedAt`); only `GET /canvases/:id` includes them. There, `elements` is `unknown[]` in the response schema and the client validates each one with `canvasElementSchema` when it loads the scene, so one bad stored element cannot break the response.
@@ -456,7 +464,7 @@ Every message is JSON `{ "type": string, "payload": object }`, validated with a 
 
 **The "saved" rule (client).** `saved {at}` alone cannot tell a client whether its latest change is stored, so the WsAdapter keeps three per-connection counters, reset on every join: `sent` (its `elements_update` messages), `dropped` (errors `RATE_LIMITED`, `FORBIDDEN`, `CANVAS_FULL`, `VALIDATION_ERROR`, each for exactly one dropped update) and `lastAck` (from `saved`). The status is **saved** only when nothing is queued and `lastAck === sent - dropped`. The server handles one connection's messages in order and its replies arrive in order, so equality means every sent message was either stored or refused (and known): it can show "saving" too long, never "saved" too early. Messages from an older connection are ignored.
 
-**Error codes** (`error.code`): `VALIDATION_ERROR` (not JSON or fails the schema), `FORBIDDEN` (viewer edit), `CANVAS_FULL`, `RATE_LIMITED`, `ALREADY_IN_ROOM`, `NOT_IN_ROOM` (`elements_update` before joining), `INTERNAL`. A message dropped with `FORBIDDEN`, `CANVAS_FULL` or `RATE_LIMITED` does **not** count toward `ack`; the client re-syncs (task 3.6).
+**Error codes** (`error.code`): `VALIDATION_ERROR` (not JSON or fails the schema), `FORBIDDEN` (viewer edit), `CANVAS_FULL`, `RATE_LIMITED`, `ALREADY_IN_ROOM`, `NOT_IN_ROOM` (`elements_update` before joining), `REMOVED` (removed from the canvas or left; the `4403` close follows, and the client stops at once without re-syncing), `INTERNAL`. A message dropped with `FORBIDDEN`, `CANVAS_FULL` or `RATE_LIMITED` does **not** count toward `ack`; the client re-syncs (task 3.6).
 
 ### 6.5 Rooms and persistence
 
@@ -525,14 +533,22 @@ Sender permission is checked first: a `VIEWER` gets `error FORBIDDEN` and the me
 
 ### 6.8 Internal endpoints (HTTP server to WS server)
 
-A small HTTP listener on `WS_INTERNAL_PORT`, protected by the header `x-internal-secret`.
+A small HTTP listener (`internal/internal-server.ts`) on `WS_INTERNAL_HOST:WS_INTERNAL_PORT` (host `127.0.0.1` by default; a non-loopback host logs a warning at startup), protected by the header `x-internal-secret` (compared in constant time: `secretsEqual` hashes both values, then `timingSafeEqual`). Plain `node:http`: `POST` with `application/json` only, the secret checked first (`401`), unknown path or method `404`, other content types `415`, bodies over 4 KB `413`, schema failures `400` (the bodies are `internalMembersChangedSchema` and `internalCanvasDeletedSchema` in `common`: `role` is `EDITOR` or `VIEWER`, exactly one of `role` or `removed: true`), at most 8 requests at once (`503`), generic JSON error bodies, no CORS headers, WebSocket upgrades dropped. It logs ids only (never the body, headers or secret).
 
-| Endpoint                         | Body                                  | Effect                                                                           |
-| -------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------- |
-| `POST /internal/members-changed` | `{canvasId, userId, role?, removed?}` | Role change sends `role_changed`. Removal sends `error`, then closes with `4403` |
-| `POST /internal/canvas-deleted`  | `{canvasId}`                          | Closes all clients with `4404` and drops the room without saving                 |
+| Endpoint                         | Body                                  | Effect                                                                                   |
+| -------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `POST /internal/members-changed` | `{canvasId, userId, role?, removed?}` | Role change sends `role_changed`. Removal sends `error REMOVED`, then closes with `4403` |
+| `POST /internal/canvas-deleted`  | `{canvasId}`                          | Closes all clients with `4404` and drops the room without saving                         |
 
-The HTTP server calls these after its database change commits. Failures are logged but do not fail the request, because the WS server re-checks membership on every join. Replace with Redis pub/sub when scaling out.
+The HTTP server calls these after its database change commits (`lib/ws-notifier.ts`: 2 s timeout, never awaited by the route, failures logged by path, ids and status or error name only, never the secret). **The database is the truth at join; the notifier is an optimization**: a lost call never grants access, because every join re-reads `CanvasMember`. Also:
+
+- No request changes an OWNER: the schema refuses `role: OWNER` and the rooms skip OWNER connections for a role change or a removal.
+- After a removal the room ignores role changes for that user (stale or racing the close) until they join again.
+- `canvas-deleted` closes the room's clients with `4404` and drops the room without a flush.
+- **Re-check:** every 5 minutes (`MEMBERSHIP_RECHECK_MS`) each room compares its connected users with the database: a membership that is gone closes their connections (`REMOVED`, `4403`), a different role is applied as a `role_changed`. This covers lost notifications. A failed query is logged and retried next round.
+- Dev check: `scripts/smoke.ts` also removes a connected member and expects `4403` within about 1 s, then a refused reconnect (`4404`).
+
+Replace with Redis pub/sub when scaling out.
 
 ## 7. Frontend (Next.js)
 
@@ -808,13 +824,14 @@ All export runs on the client, so no export endpoints exist.
 | CORS               | HTTP server allows only `WEB_ORIGIN`, with credentials                                                                                                                                                           |
 | CSRF               | `SameSite=Lax` cookie, JSON content-type required, `Origin` header checked on all non-GET requests (see below)                                                                                                   |
 | Cross-site hosting | TODO(hosting): if web and API end up on different sites, cookie needs `SameSite=None; Secure`; on different hosts the web proxy cannot see the API's cookie (7.1). Preferred: serve the API under the web origin |
-| Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection                                                                                                              |
+| Authorization      | Every canvas route uses `requireRole`. Every WS message re-checks the role stored on the connection; connections are re-checked against the database every 5 minutes (6.8)                                       |
 | Input              | zod validation everywhere. HTTP body 1 MB, WS payload 512 KB, 200 elements per message, 5,000 live / 10,000 stored / about 20 MB per canvas, per-element limits (3.1)                                            |
 | Rate limits        | IP limit on auth (10/min) and on share joins (30/min). Per user: thumbnails (10/min), share link create or reset (20/min). 15 AI prompts per user per day. WS per-connection limits (6.7)                        |
 | Logging            | `pino`. Never log passwords, tokens or prompt text                                                                                                                                                               |
 | Secrets            | Only in environment variables, never in the repo                                                                                                                                                                 |
 
 - Origin check: on every request except GET, HEAD and OPTIONS, an `Origin` header that is present must equal `WEB_ORIGIN` (`Origin: null` included), otherwise `403 FORBIDDEN`. A missing `Origin` is allowed for non-browser tools: browsers send `Origin` on cross-origin non-GET requests, and the `SameSite=Lax` cookie is not sent on cross-site POSTs anyway.
+- Internal listener (6.8): its port must never be reachable from outside the host (loopback bind by default, firewall it otherwise). The shared secret is only the second layer.
 - `trust proxy` is off. TODO(hosting): set it to the proxy hop count when hosting is decided, or every client behind the proxy shares one rate limit key.
 
 ## 11. Environment Variables
@@ -829,6 +846,7 @@ All export runs on the client, so no export endpoints exist.
 | `INTERNAL_SECRET`                           | http, ws | Protects internal endpoints                           |
 | `WS_INTERNAL_URL`                           | http     | Where the HTTP server calls the WS internal endpoint  |
 | `WS_INTERNAL_PORT`                          | ws       | Port for the internal listener                        |
+| `WS_INTERNAL_HOST`                          | ws       | Bind address of the internal listener (`127.0.0.1`)   |
 | `GEMINI_API_KEY`                            | http     | Free-tier Gemini key                                  |
 | `GEMINI_MODEL`                              | http     | `gemini-3.8-flash`                                    |
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
@@ -836,7 +854,7 @@ All export runs on the client, so no export endpoints exist.
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
 
 - **One `.env` at the repo root**, documented by `.env.example`. The servers load it with Node's `--env-file-if-exists`, the web app with `@next/env` in `next.config.js`, and the Prisma CLI with dotenv in `prisma7.config.ts`. In production, variables come from the host.
-- **Validation at start.** Each server's `src/config.ts` is the only file that reads `process.env`. It validates its own variables (the "Used by" column) with `parseEnv` and the `envFields` validators from `common`. On failure it prints every problem (never the values) and exits with code 1. All variables are required except the two ports.
+- **Validation at start.** Each server's `src/config.ts` is the only file that reads `process.env`. It validates its own variables (the "Used by" column) with `parseEnv` and the `envFields` validators from `common`. On failure it prints every problem (never the values) and exits with code 1. All variables are required except the two public ports and `WS_INTERNAL_HOST`.
 - Rules: ports 1-65535, `DATABASE_URL` a `postgres(ql)://` URL, `JWT_SECRET` and `INTERNAL_SECRET` at least 32 characters, `WEB_ORIGIN` and `WS_INTERNAL_URL` http(s) URLs, `AI_DAILY_LIMIT` a positive integer.
 - The servers also accept `NODE_ENV` (`development`, `test` or `production`, default `development`). It is set by tooling, so it is not in `.env.example`.
 - **Web uses only `NEXT_PUBLIC_*`**, read in `apps/web/lib/config.ts` as `process.env.NEXT_PUBLIC_X` so Next.js can inline them. ESLint blocks any other variable in the web app.

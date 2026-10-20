@@ -1,0 +1,127 @@
+.section {
+  margin: 16px 0 0;
+}
+
+.heading {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.heading:focus {
+  outline: none;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f1f3f5;
+}
+
+.avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.you {
+  color: #868e96;
+}
+
+.role {
+  flex: none;
+  min-height: 28px;
+}
+
+.roleText {
+  flex: none;
+  color: #495057;
+}
+
+.remove {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid #ffc9c9;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #c92a2a;
+  cursor: pointer;
+}
+
+.remove:focus-visible,
+.role:focus-visible {
+  outline: 2px solid #4c6ef5;
+  outline-offset: 2px;
+}
+
+.remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.confirm {
+  margin: 10px 0 0;
+  padding: 10px;
+  border: 1px solid #ffc9c9;
+  border-radius: 8px;
+  background: #fff5f5;
+}
+
+.confirmButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.danger {
+  border-color: #c92a2a;
+  background: #c92a2a;
+  color: #ffffff;
+}
+
+.leave {
+  margin: 12px 0 0;
+}
+
+.loadError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status {
+  min-height: 1em;
+  margin: 8px 0 0;
+  color: #2b8a3e;
+  font-size: 13px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

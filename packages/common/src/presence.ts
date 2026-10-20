@@ -66,10 +66,12 @@ export function readableTextColor(background: string): string {
     : DARK_TEXT;
 }
 
-// C0 and C1 controls, DEL, and the bidi embeddings, overrides and isolates that could
-// reorder the text drawn around a name. ZWJ (U+200D) stays: emoji sequences need it.
-// eslint-disable-next-line no-control-regex -- matching control characters is the point
-const UNSAFE_IN_NAMES = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
+// C0 and C1 controls, DEL, the bidi marks (ALM, LRM, RLM) and the bidi embeddings, overrides
+// and isolates that could reorder the text drawn around a name. ZWJ (U+200D) stays: emoji
+// sequences need it.
+const UNSAFE_IN_NAMES =
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 /** A name as it may be drawn: no control characters or bidi overrides, trimmed. */
 export function sanitizeDisplayName(name: string): string {

@@ -318,6 +318,25 @@ describe("ws server (integration, fake store)", () => {
     expect(stored).toEqual(["a"]);
   });
 
+  it("a removed member gets REMOVED, is closed with 4403, and a reconnect is refused", async () => {
+    const editor = connect(await signTicket("editor"));
+    const watcher = connect(await signTicket("viewer"));
+    join(editor);
+    await editor.next("room_state");
+    join(watcher);
+    await watcher.next("room_state");
+
+    store.members.delete(`${CANVAS}:editor`); // The HTTP server's delete committed.
+    expect(server.rooms.removeUser(CANVAS, "editor")).toBe(1);
+    expect((await editor.next("error")).payload.code).toBe("REMOVED");
+    expect((await editor.closed).code).toBe(4403);
+    expect((await watcher.next("user_left")).payload.userId).toBe("editor");
+
+    const again = connect(await signTicket("editor"));
+    join(again);
+    expect((await again.closed).code).toBe(4404);
+  });
+
   it("counts FORBIDDEN as a violation: more than 3 closes with 4429", async () => {
     const viewer = connect(await signTicket("viewer"));
     join(viewer);

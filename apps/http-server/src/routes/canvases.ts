@@ -15,6 +15,7 @@ import { checkThumbnailDataUrl } from "../lib/thumbnail.js";
 import { authUser } from "../middleware/require-auth.js";
 import { canvasMembership, createRequireRole } from "../middleware/require-role.js";
 import { validate } from "../middleware/validate.js";
+import type { WsNotifier } from "../lib/ws-notifier.js";
 import type { CanvasService } from "../services/canvasService.js";
 
 type CanvasesRouterDeps = {
@@ -22,6 +23,7 @@ type CanvasesRouterDeps = {
   requireAuth: RequestHandler;
   /** Per-user limit on PUT /:id/thumbnail. */
   thumbnailRateLimiter: RequestHandler;
+  wsNotifier: WsNotifier;
 };
 
 /** The image checks the schema cannot do (prefix, base64, signature): 400 like the schema. */
@@ -43,6 +45,7 @@ export function createCanvasesRouter({
   canvasService,
   requireAuth,
   thumbnailRateLimiter,
+  wsNotifier,
 }: CanvasesRouterDeps): Router {
   const router = Router();
   const requireRole = createRequireRole(canvasService.findRole);
@@ -96,8 +99,10 @@ export function createCanvasesRouter({
   );
 
   router.delete("/:id", requireRole("OWNER"), async (req, res) => {
-    await canvasService.remove(canvasMembership(req).canvasId);
-    // TODO(phase 4): notify the WS server (wsNotifier) so the open room closes.
+    const { canvasId } = canvasMembership(req);
+    await canvasService.remove(canvasId);
+    // After the delete committed: the open room closes its clients with 4404 (never saved).
+    void wsNotifier.canvasDeleted(canvasId);
     res.status(204).end();
   });
 

@@ -601,6 +601,14 @@ export class WsAdapter implements SyncAdapter {
 
   private onServerError(code: WsErrorCode): void {
     const refused = REFUSED_NOTICES[code];
+    if (code === "REMOVED") {
+      // Removed from the canvas (or left in another tab): the 4403 close follows. Stop now,
+      // so no re-sync reconnects and meets a 4404 ("deleted") instead.
+      this.pending.clear();
+      this.unsaved = false;
+      this.stop("forbidden");
+      return;
+    }
     if (code === "RATE_LIMITED") {
       this.dropped++;
       this.resync("merge");

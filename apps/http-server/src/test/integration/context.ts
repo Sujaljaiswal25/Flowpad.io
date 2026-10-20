@@ -1,6 +1,7 @@
 import { getPrisma } from "@repo/db";
 import { createApp, type AppOptions } from "../../app.js";
 import { createAuthRateLimiter, createShareJoinRateLimiter } from "../../middleware/rate-limit.js";
+import { noopWsNotifier } from "../../lib/ws-notifier.js";
 import { captureLogger, TEST_JWT_SECRET, WEB_ORIGIN } from "../test-app.js";
 import { testDatabaseUrl } from "./test-env.js";
 
@@ -19,6 +20,7 @@ export function buildIntegrationApp(overrides: Partial<AppOptions> = {}) {
     prisma: integrationPrisma,
     jwtSecret: TEST_JWT_SECRET,
     secureCookies: false,
+    wsNotifier: noopWsNotifier,
     authRateLimiter: createAuthRateLimiter({ limit: 1000 }),
     shareJoinRateLimiter: createShareJoinRateLimiter({ limit: 1000 }),
     ...overrides,

@@ -7,6 +7,7 @@ import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { createJwt } from "./lib/jwt.js";
 import { redactRequest } from "./lib/logger.js";
+import type { WsNotifier } from "./lib/ws-notifier.js";
 import { createErrorHandler } from "./middleware/error-handler.js";
 import { noStore } from "./middleware/no-store.js";
 import { notFound } from "./middleware/not-found.js";
@@ -19,10 +20,12 @@ import {
 import { createRequireAuth } from "./middleware/require-auth.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCanvasesRouter } from "./routes/canvases.js";
+import { createMembersRouter } from "./routes/members.js";
 import { healthRouter } from "./routes/health.js";
 import { createShareRouter } from "./routes/share.js";
 import { createShareLinksRouter } from "./routes/shareLinks.js";
 import { createCanvasService } from "./services/canvasService.js";
+import { createMembersService } from "./services/membersService.js";
 import { createShareLinkService } from "./services/shareLinkService.js";
 
 export type AppOptions = {
@@ -34,6 +37,8 @@ export type AppOptions = {
   jwtSecret: string;
   /** Secure cookies: true when NODE_ENV is production. */
   secureCookies: boolean;
+  /** Tells the WS server about member changes and deleted canvases (after each commit). */
+  wsNotifier: WsNotifier;
   /** Defaults to 10 requests per minute per IP. Tests pass a tiny one. */
   authRateLimiter?: RequestHandler;
   /** Defaults to 10 thumbnail uploads per minute per user. */
@@ -55,6 +60,7 @@ export function createApp({
   prisma,
   jwtSecret,
   secureCookies,
+  wsNotifier,
   authRateLimiter = createAuthRateLimiter(),
   thumbnailRateLimiter = createUserRateLimiter(),
   shareJoinRateLimiter = createShareJoinRateLimiter(),
@@ -66,6 +72,7 @@ export function createApp({
   const jwt = createJwt(jwtSecret);
   const requireAuth = createRequireAuth(jwt, secureCookies);
   const canvasService = createCanvasService(prisma);
+  const membersService = createMembersService(prisma);
   const shareLinkService = createShareLinkService(prisma, { webOrigin: origin, now });
   const app = express();
 
@@ -101,8 +108,17 @@ export function createApp({
     }),
   );
   app.use(
+    "/api/v1/canvases/:id/members",
+    createMembersRouter({
+      membersService,
+      findRole: canvasService.findRole,
+      requireAuth,
+      wsNotifier,
+    }),
+  );
+  app.use(
     "/api/v1/canvases",
-    createCanvasesRouter({ canvasService, requireAuth, thumbnailRateLimiter }),
+    createCanvasesRouter({ canvasService, requireAuth, thumbnailRateLimiter, wsNotifier }),
   );
   if (testRoutes) app.use("/api/v1", testRoutes);
 

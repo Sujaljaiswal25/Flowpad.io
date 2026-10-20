@@ -49,6 +49,8 @@ export const WS_ERROR_CODES = [
   "CANVAS_FULL",
   "RATE_LIMITED",
   "ALREADY_IN_ROOM",
+  /** The owner removed this user (or they left): the socket closes with 4403 next. */
+  "REMOVED",
   "NOT_IN_ROOM",
   "INTERNAL",
 ] as const;

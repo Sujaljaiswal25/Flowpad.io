@@ -1,9 +1,11 @@
 "use client";
 
 import type { Role } from "@repo/common";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api-client";
 import { config } from "../../lib/config";
+import { createLeaveGuard, fatalOutcome } from "../../lib/share/members";
 import { WsAdapter, type WsFatal } from "../../lib/sync/ws-adapter";
 import { useSession } from "../auth/SessionProvider";
 import { EditorLoader } from "../editor/EditorLoader";
@@ -22,7 +24,9 @@ export function CanvasSession({
   title: string;
   role: Role;
 }) {
-  const { rejectSession } = useSession();
+  const { rejectSession, user } = useSession();
+  const router = useRouter();
+  const [leaveGuard] = useState(createLeaveGuard);
   const [adapter] = useState(
     () =>
       new WsAdapter({
@@ -31,7 +35,8 @@ export function CanvasSession({
         getTicket: async () => (await api.wsTicket()).ticket,
       }),
   );
-  const [fatal, setFatal] = useState<WsFatal | null>(null);
+  /** Stops shown on this page ("unauthenticated" goes to sign-in instead). */
+  const [fatal, setFatal] = useState<Exclude<WsFatal, "unauthenticated"> | null>(null);
   const [notice, setNotice] = useState<Status | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
@@ -39,16 +44,18 @@ export function CanvasSession({
     const offNotice = adapter.subscribeNotice((text, kind) =>
       setNotice({ text, error: kind === "error" }),
     );
-    const offFatal = adapter.subscribeFatal((reason) => {
+    const offFatal = adapter.subscribeFatal((stopped) => {
+      // While leaving, our own 4403 is expected: no "No access" panel.
+      const reason = leaveGuard.filter(stopped);
       // The session's own sign-in redirect and loop guard (lib/auth/session-guard.ts).
       if (reason === "unauthenticated") rejectSession();
-      else setFatal(reason);
+      else if (reason) setFatal(reason);
     });
     return () => {
       offNotice();
       offFatal();
     };
-  }, [adapter, rejectSession]);
+  }, [adapter, rejectSession, leaveGuard]);
 
   // Leaving with changes the server has not confirmed (saving, or offline with changes).
   useEffect(() => {
@@ -62,19 +69,42 @@ export function CanvasSession({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [adapter]);
 
-  if (fatal === "forbidden") {
-    return <CanvasProblem title="No access" text="You no longer have access to this canvas." />;
-  }
-  if (fatal === "not_found") {
-    return <CanvasProblem title="Canvas deleted" text="This canvas was deleted." />;
-  }
+  // Leave canvas (non-owners): the server also closes this user's sockets with 4403.
+  const leave = async () => {
+    if (!user) return;
+    leaveGuard.start();
+    try {
+      await api.removeMember(canvasId, user.id);
+    } catch (error) {
+      const held = leaveGuard.failed();
+      if (held && held !== "unauthenticated") setFatal(held);
+      throw error;
+    }
+    leaveGuard.succeeded();
+    adapter.dispose();
+    router.replace("/dashboard");
+  };
+
+  const outcome = fatal ? fatalOutcome(fatal, role) : null;
+  // The owner deleted the canvas (from another tab): back to the dashboard, no panel.
+  useEffect(() => {
+    if (outcome?.kind === "dashboard") router.replace("/dashboard");
+  }, [outcome?.kind, router]);
+  if (outcome?.kind === "panel") return <CanvasProblem title={outcome.title} text={outcome.text} />;
+  if (outcome?.kind === "dashboard") return null;
 
   return (
     <EditorLoader
       adapter={adapter}
       header={
         <>
-          <CanvasHeader canvasId={canvasId} title={title} adapter={adapter} pageRole={role} />
+          <CanvasHeader
+            canvasId={canvasId}
+            title={title}
+            adapter={adapter}
+            pageRole={role}
+            onLeave={leave}
+          />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
         </>

@@ -15,6 +15,7 @@ export * from "./hit-test.js";
 export * from "./history.js";
 export * from "./jwt-claims.js";
 export * from "./linear-edit.js";
+export * from "./members.js";
 export * from "./merge.js";
 export * from "./paste.js";
 export * from "./presence.js";

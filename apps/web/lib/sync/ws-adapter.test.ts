@@ -428,6 +428,19 @@ describe("reconnecting", () => {
     }
   });
 
+  it("error REMOVED stops at once as 'forbidden' (no re-sync, no 4404 later)", async () => {
+    const { adapter, store, fatal, notices } = await loaded([rect("a")]);
+    commit(store, rect("unsent"));
+    const count = sockets.length;
+    last().receive({ type: "error", payload: { code: "REMOVED", message: "Removed" } });
+    last().serverClose(4403);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fatal).toEqual(["forbidden"]);
+    expect(sockets.length).toBe(count);
+    expect(notices).toEqual([]);
+    adapter.dispose();
+  });
+
   it("4401: one immediate retry with a new ticket, then sign in; one such retry per page load", async () => {
     const first = await loaded();
     last().serverClose(4401);

@@ -10,6 +10,7 @@ import { createDelayedStatus, STATUS_LABELS } from "../../lib/sync/status-label"
 import type { WsAdapter } from "../../lib/sync/ws-adapter";
 import styles from "./CanvasHeader.module.css";
 import { PresenceList } from "./PresenceList";
+import { MembersDialog } from "./MembersDialog";
 import { ShareDialog } from "./ShareDialog";
 
 interface CanvasHeaderProps {
@@ -18,14 +19,17 @@ interface CanvasHeaderProps {
   adapter: WsAdapter;
   /** The role from the page's GET: shown only until the server's role is in the store. */
   pageRole: Role;
+  /** Non-owners: leave the canvas (MembersDialog). Rejects on failure. */
+  onLeave(): Promise<void>;
 }
 
 /**
  * Back to the dashboard, the canvas title, the save status (role=status), presence, a
- * "View only" badge for viewers and, for the owner, Share (UX only: the server checks the
- * role again). The role follows room_state and role_changed live.
+ * "View only" badge for viewers and, for the owner, Share (links and members); for the
+ * others, Members (read-only, with Leave). UX only: the server checks the role again. The
+ * role follows room_state and role_changed live.
  */
-export function CanvasHeader({ canvasId, title, adapter, pageRole }: CanvasHeaderProps) {
+export function CanvasHeader({ canvasId, title, adapter, pageRole, onLeave }: CanvasHeaderProps) {
   const role = effectiveRole(
     pageRole,
     useEditorStore((state) => state.role),
@@ -63,7 +67,7 @@ export function CanvasHeader({ canvasId, title, adapter, pageRole }: CanvasHeade
         </span>
         {role === "VIEWER" && <span className={styles.viewOnly}>View only</span>}
         <PresenceList />
-        {canShare && (
+        {
           <button
             ref={shareRef}
             type="button"
@@ -73,11 +77,16 @@ export function CanvasHeader({ canvasId, title, adapter, pageRole }: CanvasHeade
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setSharing(true)}
           >
-            Share
+            {canShare ? "Share" : "Members"}
           </button>
-        )}
+        }
       </header>
-      {sharing && canShare && <ShareDialog canvasId={canvasId} onClose={closeShare} />}
+      {sharing &&
+        (canShare ? (
+          <ShareDialog canvasId={canvasId} onClose={closeShare} />
+        ) : (
+          <MembersDialog canvasId={canvasId} onLeave={onLeave} onClose={closeShare} />
+        ))}
     </>
   );
 }

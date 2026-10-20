@@ -18,6 +18,7 @@ import {
 import { useSession } from "../auth/SessionProvider";
 import { Modal } from "../editor/Modal";
 import modalStyles from "../editor/Modal.module.css";
+import { MembersList } from "./MembersList";
 import styles from "./ShareDialog.module.css";
 
 type Links = Record<ShareLinkRole, ShareLinkResponse | null>;
@@ -36,9 +37,10 @@ const toLinks = (list: ShareLinkResponse[]): Links => ({
  * Share links for the OWNER (task 4.3): one switch per role. On creates the link, Off
  * revokes it, Reset replaces the token in one server transaction. The server checks the
  * role; a non-owner sees a friendly message. Tokens live only in this component's state.
+ * Below the links: the members, with a role select and Remove for each (task 4.5).
  */
 export function ShareDialog({ canvasId, onClose }: { canvasId: string; onClose(): void }) {
-  const { rejectSession } = useSession();
+  const { rejectSession, user } = useSession();
   const [links, setLinks] = useState<Links | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -100,6 +102,14 @@ export function ShareDialog({ canvasId, onClose }: { canvasId: string; onClose()
             ))}
             <p className={styles.note}>{SHARE_NOTE}</p>
           </>
+        )}
+        {user && (
+          <MembersList
+            canvasId={canvasId}
+            currentUserId={user.id}
+            manage
+            onUnauthenticated={rejectSession}
+          />
         )}
       </Modal>
     </div>

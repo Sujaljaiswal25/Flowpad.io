@@ -2,6 +2,7 @@ import { getPrisma } from "@repo/db";
 import { createApp } from "./app.js";
 import { config } from "./config.js";
 import { createLogger } from "./lib/logger.js";
+import { createWsNotifier } from "./lib/ws-notifier.js";
 
 const logger = createLogger();
 
@@ -13,6 +14,11 @@ const app = createApp({
   prisma,
   jwtSecret: config.JWT_SECRET,
   secureCookies: config.NODE_ENV === "production",
+  wsNotifier: createWsNotifier({
+    baseUrl: config.WS_INTERNAL_URL,
+    secret: config.INTERNAL_SECRET,
+    logger,
+  }),
 });
 
 const server = app.listen(config.HTTP_PORT, () => {

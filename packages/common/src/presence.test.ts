@@ -145,6 +145,10 @@ describe("sanitizeDisplayName", () => {
     }
   });
 
+  it("removes the bidi marks LRM, RLM and ALM", () => {
+    expect(sanitizeDisplayName("‏Asha‎؜")).toBe("Asha");
+  });
+
   it("removes control characters (C0, DEL, C1) and trims", () => {
     expect(sanitizeDisplayName("A\u0000s\u0007h\u001ba\u007f\u0085\u009f")).toBe("Asha");
     expect(sanitizeDisplayName("Ben\n\tRao")).toBe("BenRao");

@@ -3,6 +3,7 @@ import type { PrismaClient } from "@repo/db";
 import { Router, type RequestHandler } from "express";
 import { createApp, type AppOptions } from "../app.js";
 import { createLogger } from "../lib/logger.js";
+import { noopWsNotifier } from "../lib/ws-notifier.js";
 
 // Test helpers: build the app with no env, no database and no listening socket.
 
@@ -36,6 +37,7 @@ export function buildTestApp(options: Partial<AppOptions> & { routes?: Router } 
     prisma: noDatabase,
     jwtSecret: TEST_JWT_SECRET,
     secureCookies: false,
+    wsNotifier: noopWsNotifier,
     testRoutes: routes,
     ...rest,
   });

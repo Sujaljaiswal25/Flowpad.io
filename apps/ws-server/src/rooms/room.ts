@@ -74,6 +74,12 @@ export function createRoom({
   const log = logger.child({ canvasId });
 
   const hasUser = (userId: string) => [...clients.keys()].some((c) => c.userId === userId);
+  /**
+   * Users removed from the canvas while in this room. A role change for them arriving later
+   * (stale, or racing the close) is ignored until they join again, which re-checks the
+   * database membership.
+   */
+  const removedUsers = new Set<string>();
 
   /**
    * To every connection of another user: not the sender, nor the sender's own other tabs
@@ -138,6 +144,7 @@ export function createRoom({
      */
     addClient(client: RoomClient) {
       const isNewUser = !hasUser(client.userId);
+      removedUsers.delete(client.userId); // A member again: the join checked the database.
       clients.set(client, { applied: 0 });
       client.send({
         type: "room_state",
@@ -189,7 +196,7 @@ export function createRoom({
      * user not in the room are no-ops. Returns how many connections changed.
      */
     changeRole(userId: string, role: Role): number {
-      if (role === "OWNER") return 0;
+      if (role === "OWNER" || removedUsers.has(userId)) return 0;
       const message: ServerMessage = { type: "role_changed", payload: { role } };
       if (!serverMessageSchema.safeParse(message).success) return 0;
       let changed = 0;
@@ -205,6 +212,32 @@ export function createRoom({
       }
       if (changed > 0) log.info({ userId, role, connections: changed }, "Role changed");
       return changed;
+    },
+
+    /**
+     * The user was removed from the canvas (or left): each of their connections gets
+     * error REMOVED, then is closed with 4403. Their sockets' close events leave the room,
+     * so the others see user_left. Never for an OWNER (the HTTP rules never remove one).
+     * Returns how many connections were closed.
+     */
+    removeUser(userId: string): number {
+      removedUsers.add(userId);
+      let closed = 0;
+      for (const client of [...clients.keys()]) {
+        if (client.userId !== userId || client.role === "OWNER") continue;
+        try {
+          client.send({
+            type: "error",
+            payload: { code: "REMOVED", message: "You no longer have access to this canvas." },
+          });
+          client.close(WS_CLOSE.FORBIDDEN, "Removed from the canvas.");
+          closed++;
+        } catch (error) {
+          log.warn({ err: errorForLog(error) }, "Closing a removed member failed");
+        }
+      }
+      if (closed > 0) log.info({ userId, connections: closed }, "Member removed");
+      return closed;
     },
 
     users: roomUsers,
