@@ -67,10 +67,12 @@ jobs:
   # sockets with chaos, in memory (no database). 10 seeds here; run all 200 locally.
   convergence:
     runs-on: ubuntu-latest
-    env:
-      TRACE_DIR: ${{ runner.temp }}/convergence
     steps:
       - uses: actions/checkout@v7
+
+      # runner.temp is not available in job-level env, so export TRACE_DIR for later steps.
+      - name: Set trace dir
+        run: echo "TRACE_DIR=${{ runner.temp }}/convergence" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v6
 
@@ -96,5 +98,5 @@ jobs:
         if: failure()
         with:
           name: convergence-traces
-          path: ${{ runner.temp }}/convergence
+          path: ${{ env.TRACE_DIR }}
           if-no-files-found: ignore
