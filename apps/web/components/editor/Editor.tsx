@@ -12,6 +12,7 @@ import { createSyncSink } from "../../lib/sync/sync-sink";
 import { Canvas } from "./Canvas";
 import { DevTools } from "./DevTools";
 import { MainMenu } from "./MainMenu";
+import { ConflictNotice } from "./ConflictNotice";
 import { ReadOnlyHint } from "./ReadOnlyHint";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
@@ -48,6 +49,7 @@ export function Editor({ adapter: adapterProp, header }: EditorProps) {
       cancelled = true;
       // An open text edit is saved before the adapter's final flush.
       store.getState().endTextEdit();
+      store.getState().dispose();
       adapter.dispose();
     };
   }, [adapter, store]);
@@ -79,6 +81,7 @@ function EditorBody() {
       <MainMenu size={size} />
       <Toolbar />
       {canEdit ? <StylePanel /> : <ReadOnlyHint />}
+      <ConflictNotice />
       <ZoomControls size={size} />
       {IS_DEV && canEdit && <DevTools />}
     </>

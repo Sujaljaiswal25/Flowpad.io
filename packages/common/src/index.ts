@@ -1,6 +1,7 @@
 export * from "./api-schemas.js";
 export * from "./binding.js";
 export * from "./bounds.js";
+export * from "./conflict.js";
 export * from "./diagram-spec.js";
 export * from "./draw.js";
 export * from "./element-factory.js";

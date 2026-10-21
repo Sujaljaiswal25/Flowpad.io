@@ -1,4 +1,6 @@
 import type { CanvasElement } from "./element.js";
+import { changedBySomeoneElse } from "./conflict.js";
+import type { LocalVersion } from "./conflict.js";
 import { bumpElement } from "./element-factory.js";
 
 // Undo and redo (LLD 8.9). Pure: entries hold element states before and after an action.
@@ -18,6 +20,9 @@ export interface History {
 }
 
 export const MAX_HISTORY = 100;
+
+/** id -> the copy this user's last local commit produced (kept by the editor store). */
+export type LocalVersions = ReadonlyMap<string, LocalVersion>;
 
 const SYNC_FIELDS = new Set(["version", "versionNonce", "updatedAt"]);
 
@@ -89,20 +94,37 @@ export function pushEntry(history: History, entry: HistoryEntry, max = MAX_HISTO
   return { undoStack: [...history.undoStack, pruned].slice(-max), redoStack: [] };
 }
 
+interface SideResult {
+  /** The elements to commit, as new versions of the current ones. */
+  elements: CanvasElement[];
+  /** Ids someone else changed since this user's last local commit of them (not applied). */
+  skipped: string[];
+  /** The entry cut down to what was applied (null: nothing was). */
+  rest: HistoryEntry | null;
+}
+
 /** The elements to commit to reach one side of an entry, as new versions of `current`. */
 function applySide(
   entry: HistoryEntry,
   side: "before" | "after",
   current: ReadonlyMap<string, CanvasElement>,
-): CanvasElement[] {
+  lastLocal: LocalVersions,
+): SideResult {
   const target = byId(entry[side]);
   const other = byId(side === "before" ? entry.after : entry.before);
   const ids = [...new Set([...entry.after, ...entry.before].map((el) => el.id))];
-  const result: CanvasElement[] = [];
+  const elements: CanvasElement[] = [];
+  const skipped: string[] = [];
   for (const id of ids) {
     const now = current.get(id);
-    // Deleted since this entry left it alive: a collaborator deleted it (local deletes are
-    // their own, later entries). Undo and redo never bring back someone else's deletion.
+    // Someone else changed it since my last local commit (edit, delete or a reconnect
+    // merge): undo and redo never overwrite or bring back other people's work.
+    if (changedBySomeoneElse(now, lastLocal.get(id))) {
+      skipped.push(id);
+      continue;
+    }
+    // Deleted since this entry left it alive, by a commit of mine without history: never
+    // brought back either.
     const left = other.get(id);
     if (now?.isDeleted && left && !left.isDeleted) continue;
     let state = target.get(id);
@@ -113,41 +135,70 @@ function applySide(
       state = { ...base, isDeleted: true };
     }
     const base = now ?? state;
-    result.push(bumpElement({ ...state, version: base.version, versionNonce: base.versionNonce }));
+    elements.push(
+      bumpElement({ ...state, version: base.version, versionNonce: base.versionNonce }),
+    );
   }
-  return result;
+  const applied = new Set(elements.map((el) => el.id));
+  const rest =
+    applied.size === 0
+      ? null
+      : {
+          before: entry.before.filter((el) => applied.has(el.id)),
+          after: entry.after.filter((el) => applied.has(el.id)),
+        };
+  return { elements, skipped, rest };
 }
 
-/** Undoes the latest entry: its before-state as new versions. Null if there is none. */
+export interface HistoryStep {
+  history: History;
+  /** What to commit (empty when every element was skipped). */
+  elements: CanvasElement[];
+  /** Ids skipped because someone else changed them since (show a notice when non-empty). */
+  skipped: string[];
+  entry: HistoryEntry;
+}
+
+/**
+ * Undoes the latest entry: its before-state as new versions. Elements someone else changed
+ * since (their current version or nonce differs from `lastLocal`) are skipped; only the rest
+ * moves to the redo stack, and an entry with nothing left is dropped. Null if there is none.
+ */
 export function undo(
   history: History,
   current: ReadonlyMap<string, CanvasElement>,
-): { history: History; elements: CanvasElement[]; entry: HistoryEntry } | null {
+  lastLocal: LocalVersions,
+): HistoryStep | null {
   const entry = history.undoStack[history.undoStack.length - 1];
   if (!entry) return null;
+  const { elements, skipped, rest } = applySide(entry, "before", current, lastLocal);
   return {
     history: {
       undoStack: history.undoStack.slice(0, -1),
-      redoStack: [...history.redoStack, entry],
+      redoStack: rest ? [...history.redoStack, rest] : history.redoStack,
     },
-    elements: applySide(entry, "before", current),
+    elements,
+    skipped,
     entry,
   };
 }
 
-/** Redoes the latest undone entry: its after-state as new versions. Null if there is none. */
+/** Redoes the latest undone entry: its after-state as new versions, skipping like undo. */
 export function redo(
   history: History,
   current: ReadonlyMap<string, CanvasElement>,
-): { history: History; elements: CanvasElement[]; entry: HistoryEntry } | null {
+  lastLocal: LocalVersions,
+): HistoryStep | null {
   const entry = history.redoStack[history.redoStack.length - 1];
   if (!entry) return null;
+  const { elements, skipped, rest } = applySide(entry, "after", current, lastLocal);
   return {
     history: {
-      undoStack: [...history.undoStack, entry],
+      undoStack: rest ? [...history.undoStack, rest] : history.undoStack,
       redoStack: history.redoStack.slice(0, -1),
     },
-    elements: applySide(entry, "after", current),
+    elements,
+    skipped,
     entry,
   };
 }

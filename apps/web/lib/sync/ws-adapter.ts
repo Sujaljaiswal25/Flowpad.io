@@ -111,6 +111,11 @@ export interface WsAdapterOptions {
   getTicket(): Promise<string>;
   createSocket?(url: string): SocketLike;
   random?(): number;
+  /**
+   * Delay before reconnect attempt `attempt` (0-based). Defaults to `reconnectDelay` (1 to
+   * 15 s); the convergence harness passes a much shorter one.
+   */
+  reconnectDelay?(attempt: number): number;
   /** The clock for remote cursors' lastSeen (tests pass a fake). */
   now?(): number;
   frameScheduler?: FrameScheduler;
@@ -373,7 +378,10 @@ export class WsAdapter implements SyncAdapter {
 
   private scheduleReconnect(minDelayMs = 0): void {
     this.hadFailure = true;
-    const delay = Math.max(minDelayMs, reconnectDelay(this.attempt, this.random));
+    const backoff = this.options.reconnectDelay
+      ? this.options.reconnectDelay(this.attempt)
+      : reconnectDelay(this.attempt, this.random);
+    const delay = Math.max(minDelayMs, backoff);
     this.attempt++;
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => void this.connect(), delay);

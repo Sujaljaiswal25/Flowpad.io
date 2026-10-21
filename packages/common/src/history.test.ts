@@ -12,6 +12,7 @@ import {
   undo,
 } from "./history.js";
 import type { HistoryEntry } from "./history.js";
+import { localVersionOf } from "./conflict.js";
 
 const rect = (extra: Partial<CanvasElement> = {}) =>
   createElement({
@@ -24,6 +25,9 @@ const rect = (extra: Partial<CanvasElement> = {}) =>
     ...extra,
   } as never) as CanvasElement;
 const mapOf = (...els: CanvasElement[]) => new Map(els.map((el) => [el.id, el]));
+/** lastLocal when this user made every copy in `scene` (nobody else changed anything). */
+const localOf = (scene: ReadonlyMap<string, CanvasElement>) =>
+  new Map([...scene].map(([id, el]) => [id, localVersionOf(el)]));
 /** Content without sync metadata, for comparing states. */
 const content = (el: CanvasElement | undefined) => {
   if (!el) return undefined;
@@ -130,7 +134,7 @@ describe("undo and redo", () => {
     const before = rect({ x: 0 });
     const after = bumpElement({ ...before, x: 50 });
     const h = pushEntry(emptyHistory(), { before: [before], after: [after] });
-    const result = undo(h, mapOf(after));
+    const result = undo(h, mapOf(after), localOf(mapOf(after)));
     const [el] = result?.elements ?? [];
     expect(content(el)).toEqual(content(before));
     expect(el?.version).toBe(after.version + 1);
@@ -143,9 +147,9 @@ describe("undo and redo", () => {
     const before = rect({ x: 0 });
     const after = bumpElement({ ...before, x: 50 });
     const h = pushEntry(emptyHistory(), { before: [before], after: [after] });
-    const undone = undo(h, mapOf(after));
+    const undone = undo(h, mapOf(after), localOf(mapOf(after)));
     const undoneEl = undone?.elements[0] as CanvasElement;
-    const redone = redo(undone?.history ?? h, mapOf(undoneEl));
+    const redone = redo(undone?.history ?? h, mapOf(undoneEl), localOf(mapOf(undoneEl)));
     const [el] = redone?.elements ?? [];
     expect(content(el)).toEqual(content(after));
     expect(el?.version).toBe(undoneEl.version + 1);
@@ -156,10 +160,10 @@ describe("undo and redo", () => {
   it("undo of a creation marks the element deleted; redo brings it back", () => {
     const created = rect({ id: "new" });
     const h = pushEntry(emptyHistory(), { before: [], after: [created] });
-    const undone = undo(h, mapOf(created));
+    const undone = undo(h, mapOf(created), localOf(mapOf(created)));
     const [deleted] = undone?.elements ?? [];
     expect(deleted).toMatchObject({ id: "new", isDeleted: true, version: created.version + 1 });
-    const redone = redo(undone!.history, mapOf(deleted!));
+    const redone = redo(undone!.history, mapOf(deleted!), localOf(mapOf(deleted!)));
     expect(redone?.elements[0]).toMatchObject({
       id: "new",
       isDeleted: false,
@@ -171,16 +175,16 @@ describe("undo and redo", () => {
     const live = rect();
     const tombstone = bumpElement({ ...live, isDeleted: true });
     const h = pushEntry(emptyHistory(), { before: [live], after: [tombstone] });
-    const [restored] = undo(h, mapOf(tombstone))?.elements ?? [];
+    const [restored] = undo(h, mapOf(tombstone), localOf(mapOf(tombstone)))?.elements ?? [];
     expect(restored).toMatchObject({ isDeleted: false, version: tombstone.version + 1 });
   });
 
-  it("never rewinds: a newer version from someone else gets an even newer version", () => {
+  it("never rewinds: a newer version of my own gets an even newer version", () => {
     const before = rect({ x: 0 });
     const after = bumpElement({ ...before, x: 50 });
     const h = pushEntry(emptyHistory(), { before: [before], after: [after] });
-    const theirs = { ...after, x: 99, version: 10 };
-    const [el] = undo(h, mapOf(theirs))?.elements ?? [];
+    const mineLater = { ...after, x: 99, version: 10 }; // e.g. committed without history
+    const [el] = undo(h, mapOf(mineLater), localOf(mapOf(mineLater)))?.elements ?? [];
     expect(el?.version).toBe(11);
     expect(el?.x).toBe(0);
   });
@@ -191,7 +195,7 @@ describe("undo and redo", () => {
     const c = rect({ id: "c" }); // created
     const after = [bumpElement({ ...a, x: 10 }), bumpElement({ ...b, x: 110 }), c];
     const h = pushEntry(emptyHistory(), { before: [a, b], after });
-    const result = undo(h, mapOf(...after));
+    const result = undo(h, mapOf(...after), localOf(mapOf(...after)));
     const byId = Object.fromEntries((result?.elements ?? []).map((el) => [el.id, el]));
     expect(byId.a?.x).toBe(0);
     expect(byId.b?.x).toBe(100);
@@ -199,8 +203,8 @@ describe("undo and redo", () => {
   });
 
   it("returns null when there is nothing to undo or redo", () => {
-    expect(undo(emptyHistory(), new Map())).toBeNull();
-    expect(redo(emptyHistory(), new Map())).toBeNull();
+    expect(undo(emptyHistory(), new Map(), localOf(new Map()))).toBeNull();
+    expect(redo(emptyHistory(), new Map(), localOf(new Map()))).toBeNull();
   });
 
   it("50 undo/redo round trips end with the same content and ever-growing versions", () => {
@@ -210,11 +214,11 @@ describe("undo and redo", () => {
     let current = after;
     let lastVersion = current.version;
     for (let i = 0; i < 50; i++) {
-      const u = undo(history, mapOf(current))!;
+      const u = undo(history, mapOf(current), localOf(mapOf(current)))!;
       current = u.elements[0]!;
       expect(current.version).toBeGreaterThan(lastVersion);
       lastVersion = current.version;
-      const r = redo(u.history, mapOf(current))!;
+      const r = redo(u.history, mapOf(current), localOf(mapOf(current)))!;
       current = r.elements[0]!;
       expect(current.version).toBeGreaterThan(lastVersion);
       lastVersion = current.version;
@@ -229,7 +233,7 @@ describe("undo and redo", () => {
     const h = pushEntry(emptyHistory(), { before: [before], after: [after] });
     const current = mapOf(after);
     const snapshot = JSON.stringify({ h, current: [...current] });
-    undo(h, current);
+    undo(h, current, localOf(current));
     expect(JSON.stringify({ h, current: [...current] })).toBe(snapshot);
   });
 });
@@ -294,7 +298,7 @@ describe("undo and redo after a collaborator's delete", () => {
     const after = bumpElement({ ...before, x: 50 });
     const history = pushEntry(emptyHistory(), { before: [before], after: [after] });
     const deleted = remoteDelete(after);
-    const result = undo(history, mapOf(deleted));
+    const result = undo(history, mapOf(deleted), localOf(mapOf(after)));
     expect(result).not.toBeNull();
     expect(result?.elements).toEqual([]);
   });
@@ -303,9 +307,9 @@ describe("undo and redo after a collaborator's delete", () => {
     const before = rect();
     const after = bumpElement({ ...before, x: 50 });
     const history = pushEntry(emptyHistory(), { before: [before], after: [after] });
-    const undone = undo(history, mapOf(after))!;
+    const undone = undo(history, mapOf(after), localOf(mapOf(after)))!;
     const restored = undone.elements[0]!;
-    const result = redo(undone.history, mapOf(remoteDelete(restored)));
+    const result = redo(undone.history, mapOf(remoteDelete(restored)), localOf(mapOf(restored)));
     expect(result?.elements).toEqual([]);
   });
 
@@ -313,13 +317,137 @@ describe("undo and redo after a collaborator's delete", () => {
     const live = rect();
     const tomb = bumpElement({ ...live, isDeleted: true });
     const deletion = pushEntry(emptyHistory(), { before: [live], after: [tomb] });
-    expect(undo(deletion, mapOf(tomb))?.elements[0]?.isDeleted).toBe(false);
+    expect(undo(deletion, mapOf(tomb), localOf(mapOf(tomb)))?.elements[0]?.isDeleted).toBe(false);
 
     const created = rect({ id: "new" });
     const creation = pushEntry(emptyHistory(), { before: [], after: [created] });
-    const undone = undo(creation, mapOf(created))!;
+    const undone = undo(creation, mapOf(created), localOf(mapOf(created)))!;
     expect(undone.elements[0]?.isDeleted).toBe(true);
-    const redone = redo(undone.history, mapOf(undone.elements[0]!));
+    const redone = redo(
+      undone.history,
+      mapOf(undone.elements[0]!),
+      localOf(mapOf(undone.elements[0]!)),
+    );
     expect(redone?.elements[0]?.isDeleted).toBe(false);
+  });
+});
+
+describe("undo and redo skip elements someone else changed since (lastLocal, LLD 8.9)", () => {
+  /** Applies an undo/redo result to the scene and to lastLocal, as the store's commit does. */
+  const apply = (
+    scene: Map<string, CanvasElement>,
+    local: Map<string, ReturnType<typeof localVersionOf>>,
+    elements: readonly CanvasElement[],
+  ) => {
+    for (const el of elements) {
+      scene.set(el.id, el);
+      local.set(el.id, localVersionOf(el));
+    }
+  };
+
+  it("skips an element edited by someone else and undoes the rest of the entry", () => {
+    const a = rect({ id: "a", x: 0 });
+    const b = rect({ id: "b", x: 100 });
+    const a2 = bumpElement({ ...a, x: 10 });
+    const b2 = bumpElement({ ...b, x: 110 });
+    const h = pushEntry(emptyHistory(), { before: [a, b], after: [a2, b2] });
+    const theirs = bumpElement({ ...b2, strokeColor: "#e03131" });
+    const result = undo(h, mapOf(a2, theirs), localOf(mapOf(a2, b2)))!;
+    expect(result.elements.map((el) => [el.id, el.x])).toEqual([["a", 0]]);
+    expect(result.skipped).toEqual(["b"]);
+    // Only what was undone can be redone.
+    expect(result.history.redoStack.at(-1)?.after.map((el) => el.id)).toEqual(["a"]);
+  });
+
+  it("drops the entry when every element was changed by someone else", () => {
+    const z = rect({ id: "z" });
+    const z2 = bumpElement({ ...z, x: 5 });
+    const a = rect({ x: 0 });
+    const a2 = bumpElement({ ...a, x: 10 });
+    const older = pushEntry(emptyHistory(), { before: [z], after: [z2] });
+    const h = pushEntry(older, { before: [a], after: [a2] });
+    const theirs = bumpElement({ ...a2, x: 77 });
+    const result = undo(h, mapOf(theirs, z2), localOf(mapOf(a2, z2)))!;
+    expect(result.elements).toEqual([]);
+    expect(result.skipped).toEqual(["a"]);
+    expect(result.history.undoStack).toEqual(older.undoStack);
+    expect(result.history.redoStack).toHaveLength(0);
+  });
+
+  it("redo skips the same way", () => {
+    const a = rect({ x: 0 });
+    const a2 = bumpElement({ ...a, x: 10 });
+    const h = pushEntry(emptyHistory(), { before: [a], after: [a2] });
+    const undone = undo(h, mapOf(a2), localOf(mapOf(a2)))!;
+    const restored = undone.elements[0]!;
+    const theirs = bumpElement({ ...restored, x: 55 });
+    const result = redo(undone.history, mapOf(theirs), localOf(mapOf(restored)))!;
+    expect(result.elements).toEqual([]);
+    expect(result.skipped).toEqual(["a"]);
+    expect(result.history.undoStack).toHaveLength(0);
+    expect(result.history.redoStack).toHaveLength(0);
+  });
+
+  it("still undoes my deletion when a concurrent tombstone won the tie-break (both tombstones)", () => {
+    const live = rect();
+    const mineTomb = bumpElement({ ...live, isDeleted: true });
+    const h = pushEntry(emptyHistory(), { before: [live], after: [mineTomb] });
+    const twin = { ...mineTomb, versionNonce: mineTomb.versionNonce - 1 };
+    const result = undo(h, mapOf(twin), localOf(mapOf(mineTomb)))!;
+    expect(result.skipped).toEqual([]);
+    expect(result.elements[0]).toMatchObject({ isDeleted: false, version: twin.version + 1 });
+  });
+
+  it("A, B, undo B, undo A, redo A, redo B by one user: every step applies", () => {
+    const scene = new Map<string, CanvasElement>();
+    const local = new Map<string, ReturnType<typeof localVersionOf>>();
+    const x = rect({ id: "x", x: 0 });
+    apply(scene, local, [x]);
+    // A: move x to 10. B: color x red.
+    const afterA = bumpElement({ ...x, x: 10 });
+    apply(scene, local, [afterA]);
+    let h = pushEntry(emptyHistory(), { before: [x], after: [afterA] });
+    const afterB = bumpElement({ ...afterA, strokeColor: "#e03131" });
+    apply(scene, local, [afterB]);
+    h = pushEntry(h, { before: [afterA], after: [afterB] });
+
+    const steps: [typeof undo, Partial<CanvasElement>][] = [
+      [undo, { x: 10, strokeColor: x.strokeColor }],
+      [undo, { x: 0, strokeColor: x.strokeColor }],
+      [redo, { x: 10, strokeColor: x.strokeColor }],
+      [redo, { x: 10, strokeColor: "#e03131" }],
+    ];
+    for (const [step, expected] of steps) {
+      const result = step(h, scene, local)!;
+      expect(result.skipped).toEqual([]);
+      expect(result.elements).toHaveLength(1);
+      apply(scene, local, result.elements);
+      h = result.history;
+      expect(scene.get("x")).toMatchObject(expected);
+    }
+  });
+
+  it("a remote edit between two undos: the second undo skips that element", () => {
+    const scene = new Map<string, CanvasElement>();
+    const local = new Map<string, ReturnType<typeof localVersionOf>>();
+    const x = rect({ id: "x", x: 0 });
+    const y = rect({ id: "y", x: 0 });
+    apply(scene, local, [x, y]);
+    const x2 = bumpElement({ ...x, x: 10 });
+    apply(scene, local, [x2]);
+    let h = pushEntry(emptyHistory(), { before: [x], after: [x2] });
+    const y2 = bumpElement({ ...y, x: 20 });
+    apply(scene, local, [y2]);
+    h = pushEntry(h, { before: [y], after: [y2] });
+
+    const first = undo(h, scene, local)!; // undo y: nobody touched it
+    expect(first.skipped).toEqual([]);
+    apply(scene, local, first.elements);
+    // Someone else moves x (a remote apply: the scene changes, lastLocal does not).
+    scene.set("x", bumpElement({ ...x2, x: 99 }));
+    const second = undo(first.history, scene, local)!;
+    expect(second.elements).toEqual([]);
+    expect(second.skipped).toEqual(["x"]);
+    expect(second.history.undoStack).toHaveLength(0);
   });
 });

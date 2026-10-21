@@ -99,6 +99,7 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   hydrate: "readOnly",
   replaceElements: "readOnly",
   setRole: "readOnly",
+  dispose: "readOnly",
   setCollaborators: "readOnly",
   updateRemoteCursors: "readOnly",
   clearRemoteCursors: "readOnly",

@@ -62,3 +62,39 @@ jobs:
       # @node-rs/argon2 installs its prebuilt linux-x64-gnu binary; nothing is compiled.
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
+
+  # Real-time sync convergence (LLD 12, task 4.8): real ws-server and editor stores over real
+  # sockets with chaos, in memory (no database). 10 seeds here; run all 200 locally.
+  convergence:
+    runs-on: ubuntu-latest
+    env:
+      TRACE_DIR: ${{ runner.temp }}/convergence
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @repo/common build
+      - run: pnpm test:convergence --seeds 10 --trace-dir "$TRACE_DIR"
+
+      - name: Failing seeds (replay locally with pnpm test:convergence --seed N)
+        if: failure()
+        run: |
+          if [ -f "$TRACE_DIR/summary.json" ]; then
+            node -e 'const s = require(process.argv[1]); for (const f of s.failures) console.log(`::error::convergence seed ${f.seed}: ${f.labels.join(", ")} (reproduces ${f.reproduces ?? "?"})`)' "$TRACE_DIR/summary.json"
+          else
+            echo "::error::no convergence summary was written"
+          fi
+
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: convergence-traces
+          path: ${{ runner.temp }}/convergence
+          if-no-files-found: ignore

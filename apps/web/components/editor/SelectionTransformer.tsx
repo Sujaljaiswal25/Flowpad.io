@@ -39,6 +39,8 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
   const store = useEditorStoreApi();
   const transformerRef = useRef<Konva.Transformer>(null);
   const cancelling = useRef(false);
+  /** transformend fired from an effect cleanup, where flushSync is not allowed. */
+  const inCleanup = useRef(false);
   const previewFrame = useRef<number | null>(null);
 
   const stopPreview = () => {
@@ -67,6 +69,14 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
     transformer.forceUpdate();
     transformer.getLayer()?.batchDraw();
     return () => {
+      // A remote deletion took some nodes out of a running transform (rule 18): the store
+      // keeps the transform for the rest, so end it normally (endTransform skips the deleted
+      // ones) and the next run attaches and re-measures what is left.
+      if (transformer.isTransforming() && store.getState().transform) {
+        inCleanup.current = true;
+        transformer.stopTransform(); // fires transformend, which commits
+        inCleanup.current = false;
+      }
       // Unmounted mid-transform (a downgrade to viewer hides the handles): put the nodes
       // back to their element data; the store already dropped the transform.
       if (transformer.isTransforming()) {
@@ -145,8 +155,10 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
       // Konva nodes never keep scale: the size now lives in the element data.
       node.setAttrs({ scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 });
     }
-    // Same tick as the scale reset, so no frame shows the old size at scale 1.
-    flushSync(() => store.getState().endTransform(updated));
+    // Same tick as the scale reset, so no frame shows the old size at scale 1 (in a cleanup
+    // React is already committing, so the update simply joins that render).
+    if (inCleanup.current) store.getState().endTransform(updated);
+    else flushSync(() => store.getState().endTransform(updated));
     transformer.forceUpdate();
   };
 

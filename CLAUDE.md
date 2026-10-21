@@ -152,11 +152,13 @@ apps/
                           users once per user, user_joined / user_left, cursor relay); room-manager.ts: changeRole, removeUser, deleteCanvas,
                           startMembershipRecheck), internal/ (internal-server.ts: the internal listener,
                           secret.ts: secretsEqual), store/ (types.ts RoomStore, prisma-store.ts), test/
-                          (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev)
+                          (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev);
+                          convergence/ (pnpm test:convergence: real store + WsAdapter clients
+                          behind chaos proxies, invariants, traces; LLD 12)
 packages/
   common/src/             members.ts (member schemas, checkRoleChange, checkRemoval, internal
                           bodies), element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), bounds.ts
+                          nextZIndex), merge.ts (shouldAccept, mergeElements), conflict.ts (classifyRemote, keepHeld, bumpBase, changedBySomeoneElse), bounds.ts
                           (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
                           (pointInElement), history.ts (pushEntry, undo, redo, groups),
                           paste.ts (pasteElements), scene-file.ts (serializeScene,
@@ -199,6 +201,7 @@ pnpm typecheck
 pnpm lint
 pnpm test           # run before saying a task is done
 pnpm test:integration  # http-server against the test database (docker compose up -d postgres-test)
+pnpm test:convergence  # real-time sync convergence, 200 seeds (--seed N, --seeds, --clients, --no-chaos)
 pnpm format         # prettier --write on the whole repo
 pnpm format:check   # prettier --check (for CI)
 ```
@@ -259,7 +262,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
-- Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates must not be recomputed (`TODO(phase 4)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
+- Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates are never recomputed: they arrive with their arrows already moved by the sender (rule 18; a shape and its arrow moved by two people at once can leave the arrow detached until the next move, `TODO(hardening)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
 - Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
@@ -335,7 +338,7 @@ Auth and persistence rules (phase 3):
 Collaboration rules (phase 4):
 
 17. The server is the source of truth for roles. The client `canEdit` flag is UX plus defense in depth (`commit()` refuses to change anything for a VIEWER). Never rely on hidden buttons.
-18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back but the highest remote version is remembered, so the local release bumps above it. A remote deletion wins over a local gesture. Undo and redo skip elements changed by someone else since.
+18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back: the store keeps the latest held copy (the merge winner) per id, and every local commit of that id bumps above it, so the release wins deterministically. When the gesture lets go of an id without committing it (cancel, a no-op release, an arrow that only followed a moving shape), the held copy goes through the normal merge; a cancel whose throttled commits already beat it restores the held content as a new version. Held copies are cleared after the release, on `replaceElements`, on a downgrade to viewer and on `dispose`. A remote deletion wins over a local gesture: the tombstone applies at once, the gesture lets go of the element (never resurrected by its release), a text edit is discarded, one notice per gesture. Undo and redo skip every element whose current version/nonce differs from `lastLocal` (the copy this user's last local commit produced, updated by every `commit` including undo, redo and import, never by remote applies), except when both are tombstones; skipped elements get the notice "Some changes could not be undone because someone else changed them", and an entry with nothing left is dropped. Pure logic: `conflict.ts` in `common`.
 19. Secrets in URLs (share tokens, the WS ticket) are never logged and never sent in a Referer header. The join page removes the token from the URL after use.
 20. The internal listener on the WS server needs the shared secret, binds to loopback by default, and its failures never fail the HTTP request that triggered them.
 21. Presence colors come only from `colorForUser` (`common`); the client draws only palette colors. Presence lives in the store's `collaborators`, never in `elements`, and is not a live region (only the group label changes). Names are rendered as text only.

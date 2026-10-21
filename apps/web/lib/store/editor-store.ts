@@ -3,6 +3,10 @@ import {
   MAX_TEXT_LENGTH,
   applyStyle,
   arrowsBoundTo,
+  bumpBase,
+  classifyRemote,
+  keepHeld,
+  localVersionOf,
   endpointBinding,
   findBindingTarget,
   recomputeBoundArrows,
@@ -28,7 +32,7 @@ import {
   snapAngle,
   validStylePatch,
 } from "@repo/common";
-import type { History, HistoryEntry, StylePatch } from "@repo/common";
+import type { History, HistoryEntry, LocalVersion, StylePatch } from "@repo/common";
 import type { Bounds, CanvasElement, Point, Role, Viewport } from "@repo/common";
 import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
@@ -60,6 +64,21 @@ export function canEditRole(role: Role | null): boolean {
 
 /** The "View only" hint for a viewer's editing shortcut shows at most this often. */
 export const READ_ONLY_HINT_INTERVAL_MS = 3000;
+
+/** Conflict notices (task 4.6, CLAUDE.md rule 18, LLD 8.9). */
+export const DELETED_WHILE_EDITING_NOTICE = "Someone else deleted an element you were editing.";
+export const DELETED_WHILE_TYPING_NOTICE =
+  "Someone else deleted the element you were typing in. Your text was discarded.";
+export const UNDO_SKIPPED_NOTICE =
+  "Some changes could not be undone because someone else changed them";
+export const REDO_SKIPPED_NOTICE =
+  "Some changes could not be redone because someone else changed them";
+
+/** A short message for the user from the store; a new `id` shows it again. */
+export interface StoreNotice {
+  text: string;
+  id: number;
+}
 
 /** What setRole cancelled on a downgrade to VIEWER (for the notice). */
 export interface RoleChange {
@@ -211,6 +230,8 @@ export interface EditorState {
    * signal for work that follows the user's own edits (thumbnails).
    */
   localCommits: number;
+  /** The latest conflict notice (a remote delete ended a gesture, undo skipped something). */
+  notice: StoreNotice | null;
 }
 
 export interface CommitOptions {
@@ -231,7 +252,9 @@ export interface EditorActions {
   endHistoryGroup(): void;
   /**
    * Re-applies the latest entry's before-state as new versions and selects its visible
-   * elements. Ignored during a gesture or an open history group. Returns whether it acted.
+   * elements. Elements someone else changed since this user's last local commit of them are
+   * skipped, with a notice (LLD 8.9). Ignored during a gesture or an open history group.
+   * Returns whether it acted.
    */
   undo(): boolean;
   /** Same with the after-state of the latest undone entry. */
@@ -239,7 +262,9 @@ export interface EditorActions {
   /**
    * Remote or batch updates (fed once per animation frame by a FrameBatcher, LLD 8.8): stores
    * the copies `shouldAccept` prefers, as given (no bump, no history, not sent back), in one
-   * store update. Elements in activeIds are skipped. Called by the WsAdapter's FrameBatcher.
+   * store update. Called by the WsAdapter's FrameBatcher. Rule 18: copies of elements in
+   * activeIds are held back (the merge winner per id) until the gesture lets go of them; a
+   * winning remote tombstone applies at once and the gesture lets go of that element.
    */
   applyRemoteElements(elements: readonly CanvasElement[]): void;
   /** Replaces the scene with loaded elements. Does not bump or send them. */
@@ -254,6 +279,8 @@ export interface EditorActions {
    * history group without committing, and a draw tool goes back to select.
    */
   setRole(role: Role | null): RoleChange;
+  /** The editor unmounts: drops held-back remote copies and any throttled move commit. */
+  dispose(): void;
   /** A viewer tried to edit: shows the "View only" hint (at most every few seconds). */
   noteReadOnly(): void;
   setCollaborators(collaborators: Collaborators): void;
@@ -414,15 +441,27 @@ export interface EditorStoreOptions {
 export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStoreOptions = {}) {
   let moveThrottle: Throttle | null = null;
   let lastReadOnlyHint = Number.NEGATIVE_INFINITY;
+  /**
+   * Rule 18: the latest remote copy (merge winner) held back per active id. Local commits
+   * bump above it; when the gesture lets go of the id without committing it, it goes through
+   * the normal merge. Not state: holding a copy back never re-renders.
+   */
+  const held = new Map<string, CanvasElement>();
+  /** id -> the copy this user's last local commit produced (undo and redo, LLD 8.9). */
+  const lastLocal = new Map<string, LocalVersion>();
+  /** The current gesture already showed its "deleted by someone else" notice. */
+  let gestureNoticed = false;
+  let noticeId = 0;
   const measure = storeOptions.measureText ?? konvaMeasureText;
   const now = storeOptions.now ?? Date.now;
 
   return createStore<EditorStore>()((set, get) => {
     /** Commits start + total distance for every moved element, if anything changed. */
-    const commitMove = () => {
+    const commitMove = (force = false) => {
       const move = get().move;
       if (!move) return;
-      if (move.delta.dx === move.committed.dx && move.delta.dy === move.committed.dy) return;
+      const same = move.delta.dx === move.committed.dx && move.delta.dy === move.committed.dy;
+      if (same && !force) return;
       const { elements } = get();
       const changed: CanvasElement[] = [];
       for (const id of move.ids) {
@@ -440,6 +479,172 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
     const stopThrottle = () => {
       moveThrottle?.cancel();
       moveThrottle = null;
+    };
+
+    const notice = (text: string): StoreNotice => ({ text, id: ++noticeId });
+
+    /** Stores remote copies the merge rule prefers, as given; deleted ones leave the selection. */
+    const storeRemote = (copies: readonly CanvasElement[]): Partial<EditorState> | null => {
+      const { elements, selectedIds } = get();
+      let next: Map<string, CanvasElement> | null = null;
+      let deselect = false;
+      for (const element of copies) {
+        if (!shouldAccept((next ?? elements).get(element.id), element)) continue;
+        next ??= new Map(elements);
+        next.set(element.id, element);
+        if (element.isDeleted && selectedIds.has(element.id)) deselect = true;
+      }
+      if (!next) return null;
+      // A remote deletion leaves the selection (for viewers too: they only select).
+      const update: Partial<EditorState> = { elements: next };
+      const scene = next;
+      if (deselect) {
+        update.selectedIds = new Set([...selectedIds].filter((id) => !scene.get(id)?.isDeleted));
+      }
+      // ...and an eraser drag (not in activeIds) drops them too.
+      const { erase } = get();
+      if (erase && [...erase.ids].some((id) => scene.get(id)?.isDeleted)) {
+        update.erase = {
+          ...erase,
+          ids: new Set([...erase.ids].filter((id) => !scene.get(id)?.isDeleted)),
+        };
+      }
+      return update;
+    };
+
+    /**
+     * Held copies of ids no longer in activeIds go through the normal merge (a release that
+     * did not commit them, a cancel, an arrow that stopped following). Called after every
+     * change that shrinks activeIds; the release commit, if any, comes first.
+     */
+    const releaseHeld = () => {
+      const { activeIds } = get();
+      if (activeIds.size === 0) gestureNoticed = false;
+      const copies: CanvasElement[] = [];
+      for (const [id, copy] of held) {
+        if (activeIds.has(id)) continue;
+        held.delete(id);
+        copies.push(copy);
+      }
+      const update = copies.length > 0 ? storeRemote(copies) : null;
+      if (update) set(update);
+    };
+
+    /** The open history group without these ids (no undo step for them). */
+    const dropFromGroup = (
+      group: EditorState["historyGroup"],
+      ids: ReadonlySet<string>,
+    ): EditorState["historyGroup"] => {
+      if (!group?.entry || ids.size === 0) return group;
+      const keep = (el: CanvasElement) => !ids.has(el.id);
+      return {
+        entry: { before: group.entry.before.filter(keep), after: group.entry.after.filter(keep) },
+      };
+    };
+
+    /**
+     * Rule 18, a remote deletion wins over a local gesture: the gesture lets go of these
+     * (remotely deleted) ids. Its release never commits them and its undo step leaves them
+     * out; a gesture with nothing left ends. One notice per gesture. `scene` has the
+     * tombstones applied. Returns the state update (applied by the caller in one set).
+     */
+    const letGo = (
+      ids: ReadonlySet<string>,
+      scene: ReadonlyMap<string, CanvasElement>,
+    ): Partial<EditorState> => {
+      const { move, transform, pointEdit, textEdit, erase } = get();
+      const keep = (id: string) => !ids.has(id);
+      const keepEl = (el: CanvasElement) => !ids.has(el.id);
+      for (const id of ids) held.delete(id);
+      const update: Partial<EditorState> = {};
+      let activeIds = new Set([...get().activeIds].filter(keep));
+      let group = dropFromGroup(get().historyGroup, ids);
+      let affected = false;
+      let discardedText = false;
+      if (move && move.ids.some((id) => ids.has(id))) {
+        affected = true;
+        const remaining = move.ids.filter(keep);
+        if (remaining.length === 0) {
+          stopThrottle();
+          update.move = null;
+          activeIds = new Set();
+          // The move opened the group: close it with what is left.
+          update.history = group?.entry ? pushEntry(get().history, group.entry) : get().history;
+          group = null;
+        } else {
+          // Arrows bound only to the deleted shapes stop following (and leave activeIds).
+          const boundArrowIds = arrowsBoundTo(scene.values(), new Set(remaining));
+          update.move = {
+            ...move,
+            ids: remaining,
+            start: new Map([...move.start].filter(([id]) => keep(id))),
+            originals: move.originals.filter(keepEl),
+            boundArrowIds,
+            ...(move.duplicatedIds ? { duplicatedIds: move.duplicatedIds.filter(keep) } : {}),
+          };
+          activeIds = new Set([...remaining, ...boundArrowIds]);
+        }
+      } else if (move) {
+        update.move = { ...move, boundArrowIds: move.boundArrowIds.filter(keep) };
+      }
+      if (transform && transform.ids.some((id) => ids.has(id))) {
+        affected = true;
+        const remaining = transform.ids.filter(keep);
+        if (remaining.length === 0) {
+          update.transform = null;
+          activeIds = new Set();
+        } else {
+          const boundArrowIds = arrowsBoundTo(scene.values(), new Set(remaining));
+          update.transform = {
+            ...transform,
+            ids: remaining,
+            originals: transform.originals.filter(keepEl),
+            boundArrowIds,
+            preview: transform.preview?.filter(keepEl) ?? null,
+          };
+          activeIds = new Set([...remaining, ...boundArrowIds]);
+        }
+      } else if (transform) {
+        update.transform = { ...transform, boundArrowIds: transform.boundArrowIds.filter(keep) };
+      }
+      if (pointEdit && ids.has(pointEdit.id)) {
+        affected = true;
+        update.pointEdit = null;
+        activeIds = new Set();
+      }
+      if (textEdit && ids.has(textEdit.id)) {
+        affected = true;
+        discardedText = true;
+        update.textEdit = null;
+        activeIds = new Set();
+      }
+      // The eraser only drops them (no notice: the element is gone either way).
+      if (erase && [...erase.ids].some((id) => ids.has(id))) {
+        update.erase = { ...erase, ids: new Set([...erase.ids].filter(keep)) };
+      }
+      update.activeIds = activeIds;
+      update.historyGroup = group;
+      if (affected && (!gestureNoticed || discardedText)) {
+        gestureNoticed = true;
+        update.notice = notice(
+          discardedText ? DELETED_WHILE_TYPING_NOTICE : DELETED_WHILE_EDITING_NOTICE,
+        );
+      }
+      return update;
+    };
+
+    /** Commits a closed text edit (endTextEdit). */
+    const saveTextEdit = (edit: TextEditState) => {
+      // The stored element, so style changes made while typing are kept.
+      const base = edit.isNew ? edit.element : get().elements.get(edit.id);
+      const result = base && canHoldText(base) ? applyTextEdit(base, edit.text, measure) : null;
+      if (edit.isNew && (!result || result.isDeleted)) {
+        set({ selectedIds: new Set() }); // Empty new text is discarded.
+        return;
+      }
+      if (result) get().commit([result], { history: true });
+      const saved = result ?? base;
+      set({ selectedIds: new Set(saved && !saved.isDeleted ? [edit.id] : []) });
     };
 
     const busy = () => {
@@ -462,10 +667,14 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
 
     /** Commits an undo/redo result (no new entry) and selects its visible elements. */
     const applyHistoryStep = (
-      result: { history: History; elements: CanvasElement[] } | null,
+      result: { history: History; elements: CanvasElement[]; skipped: string[] } | null,
+      skippedNotice: string,
     ): boolean => {
       if (!result) return false;
       set({ history: result.history });
+      if (result.skipped.length > 0) set({ notice: notice(skippedNotice) });
+      // Everything skipped: the entry is dropped and the selection stays.
+      if (result.elements.length === 0) return true;
       get().commit(result.elements);
       const visible = result.elements.filter((el) => !el.isDeleted).map((el) => el.id);
       set({ selectedIds: new Set(visible) });
@@ -497,20 +706,21 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       remoteCursors: new Map(),
       loaded: false,
       localCommits: 0,
+      notice: null,
 
       commit: (changed, options) => {
         if (changed.length === 0 || readOnly()) return;
         if (storeOptions.waitForLoad && !get().loaded) return;
         const stored = get().elements;
         const elements = new Map(stored);
-        const bumpFrom = (element: CanvasElement, previous: CanvasElement | undefined) =>
-          previous
-            ? bumpElement({
-                ...element,
-                version: previous.version,
-                versionNonce: previous.versionNonce,
-              })
+        // Rule 18: above the stored copy AND anything held back for it, so the local change
+        // wins deterministically instead of by the version tie-break.
+        const bumpFrom = (element: CanvasElement, previous: CanvasElement | undefined) => {
+          const base = bumpBase(previous, held.get(element.id));
+          return base
+            ? bumpElement({ ...element, version: base.version, versionNonce: base.versionNonce })
             : element;
+        };
         const committed = changed.map((element) => {
           const next = bumpFrom(element, elements.get(element.id));
           elements.set(next.id, next);
@@ -519,7 +729,9 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         // Arrows bound to changed shapes follow them in the SAME commit (LLD 8.6): their
         // versions bump, so they sync with the shapes. Local commits only: remote updates
         // (applyRemoteElements) never run this, they arrive with their arrows already moved
-        // by the sender (recomputing would bump versions in a loop).
+        // by the sender (recomputing would bump versions in a loop). TODO(hardening): two people
+        // moving a shape and its arrow at the same moment can leave the arrow detached until the
+        // next move (each sender recomputes its own copy; the merge keeps one per element).
         const changedIds = new Set(committed.map((el) => el.id));
         for (const arrow of recomputeBoundArrows(elements, changedIds)) {
           // Bumped once relative to the stored version, also when the arrow itself changed.
@@ -547,6 +759,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
             update.history = pushEntry(get().history, entry);
           }
         }
+        for (const element of committed) lastLocal.set(element.id, localVersionOf(element));
         set(update);
         adapter.sendElements(committed);
       },
@@ -563,32 +776,58 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         });
       },
       undo: () =>
-        busy() || readOnly() ? false : applyHistoryStep(undoHistory(get().history, get().elements)),
+        busy() || readOnly()
+          ? false
+          : applyHistoryStep(
+              undoHistory(get().history, get().elements, lastLocal),
+              UNDO_SKIPPED_NOTICE,
+            ),
       redo: () =>
-        busy() || readOnly() ? false : applyHistoryStep(redoHistory(get().history, get().elements)),
+        busy() || readOnly()
+          ? false
+          : applyHistoryStep(
+              redoHistory(get().history, get().elements, lastLocal),
+              REDO_SKIPPED_NOTICE,
+            ),
 
       applyRemoteElements: (incoming) => {
-        const { elements, activeIds, selectedIds } = get();
-        let next: Map<string, CanvasElement> | null = null;
-        let deselect = false;
+        const { elements, activeIds } = get();
+        // First the winning tombstones of elements in a gesture: the deletion wins, so the
+        // gesture lets go of them before the rest is sorted (an arrow bound only to a deleted
+        // moving shape stops following it within the same batch).
+        const deleted = new Set<string>();
         for (const element of incoming) {
-          if (activeIds.has(element.id) || !shouldAccept(elements.get(element.id), element))
-            continue;
-          next ??= new Map(elements);
-          next.set(element.id, element);
-          if (element.isDeleted && selectedIds.has(element.id)) deselect = true;
+          const action = classifyRemote(
+            elements.get(element.id),
+            element,
+            activeIds.has(element.id),
+          );
+          if (action === "deleteWins") deleted.add(element.id);
         }
-        if (!next) return;
-        // A remote deletion leaves the selection (for viewers too: they only select).
-        const update: Partial<EditorState> = { elements: next };
-        if (deselect) {
-          update.selectedIds = new Set([...selectedIds].filter((id) => !next.get(id)?.isDeleted));
+        let gesture: Partial<EditorState> = {};
+        let active: ReadonlySet<string> = activeIds;
+        if (deleted.size > 0) {
+          const scene = new Map(elements);
+          for (const element of incoming)
+            if (deleted.has(element.id)) scene.set(element.id, element);
+          gesture = letGo(deleted, scene);
+          active = gesture.activeIds ?? activeIds;
         }
-        set(update);
+        const apply: CanvasElement[] = [];
+        for (const element of incoming) {
+          const action = classifyRemote(elements.get(element.id), element, active.has(element.id));
+          if (action === "hold") held.set(element.id, keepHeld(held.get(element.id), element));
+          else if (action !== "ignore") apply.push(element);
+        }
+        const update = storeRemote(apply);
+        if (update || deleted.size > 0) set({ ...gesture, ...update });
+        // Arrows that stopped following a deleted shape: their earlier held copies apply now.
+        if (deleted.size > 0) releaseHeld();
       },
       hydrate: (loaded) =>
         set({ elements: new Map(loaded.map((el) => [el.id, el])), loaded: true }),
       replaceElements: (server) => {
+        held.clear(); // The server copy replaces everything, held-back copies included.
         const elements = new Map(server.map((el) => [el.id, el]));
         const selectedIds = new Set(
           [...get().selectedIds].filter((id) => elements.get(id)?.isDeleted === false),
@@ -604,6 +843,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         // Downgrade to VIEWER: drop whatever is in progress without committing (the
         // adapter then takes the server copy, so anything half-sent is reset too).
         stopThrottle();
+        held.clear();
         const { tool, textEdit } = get();
         set({
           role,
@@ -621,6 +861,10 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           ...(isViewerTool(tool) ? {} : { tool: DEFAULT_TOOL }),
         });
         return { discardedText: textEdit !== null };
+      },
+      dispose: () => {
+        stopThrottle();
+        held.clear();
       },
       noteReadOnly: () => {
         const at = now();
@@ -811,11 +1055,20 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         moveThrottle?.call();
       },
       endMove: () => {
-        if (!get().move) return;
+        const move = get().move;
+        if (!move) return;
         stopThrottle();
-        commitMove();
+        // The release wins over what the gesture held back (rule 18), also when the last
+        // throttled commit already has this delta: commit again, above the held version.
+        const { elements } = get();
+        const heldWins = [...move.ids, ...move.boundArrowIds].some((id) => {
+          const copy = held.get(id);
+          return !!copy && shouldAccept(elements.get(id), copy);
+        });
+        commitMove(move.committedAny && heldWins);
         set({ move: null, activeIds: new Set() });
         get().endHistoryGroup();
+        releaseHeld();
       },
       cancelMove: () => {
         const move = get().move;
@@ -836,21 +1089,43 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
             selectedIds: new Set(move.selectionBefore ?? []),
           });
           get().endHistoryGroup();
+          releaseHeld();
           return;
         }
+        // Held copies of the moved elements: the cancelled move gives way to them (rule 18).
+        const heldCopies = new Map<string, CanvasElement>();
+        for (const id of move.ids) {
+          const copy = held.get(id);
+          if (copy) heldCopies.set(id, copy);
+          held.delete(id);
+        }
+        set({ move: null, activeIds: new Set() });
+        // Those that still win the merge apply as given (nothing of mine beat them)...
+        const stored = get().elements;
+        const winners = new Set(
+          [...heldCopies.values()].filter((copy) => shouldAccept(stored.get(copy.id), copy)),
+        );
+        const applied = storeRemote([...winners]);
+        if (applied) set(applied);
         if (move.committedAny) {
           const { elements } = get();
           const reverted: CanvasElement[] = [];
           for (const id of move.ids) {
             const element = elements.get(id);
             const start = move.start.get(id);
-            if (element && start) reverted.push({ ...element, x: start.x, y: start.y });
+            const copy = heldCopies.get(id);
+            if (!element || element.isDeleted || !start || (copy && winners.has(copy))) continue;
+            // ...the others were beaten by my throttled commits: their content comes back
+            // as a new version, instead of my start position.
+            reverted.push(copy ? { ...copy } : { ...element, x: start.x, y: start.y });
           }
           get().commit(reverted, { history: true });
         }
-        set({ move: null, activeIds: new Set() });
-        // Back where it started: the merged entry changes nothing and is dropped.
+        // No undo step for what the held copies decided (undo would overwrite them); the rest
+        // is back where it started, so the merged entry changes nothing and is dropped.
+        set({ historyGroup: dropFromGroup(get().historyGroup, new Set(heldCopies.keys())) });
         get().endHistoryGroup();
+        releaseHeld();
       },
       deleteSelected: () => {
         const { move, transform, pointEdit, textEdit, selectedIds, elements } = get();
@@ -884,11 +1159,19 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       endTransform: (updated) => {
         const transform = get().transform;
         if (!transform) return;
-        const changed = unbindMovedArrows(updated, new Set(transform.ids));
+        // The nodes may still include elements a remote deletion took out of the transform.
+        const ids = new Set(transform.ids);
+        const { elements } = get();
+        const live = updated.filter((el) => ids.has(el.id) && !elements.get(el.id)?.isDeleted);
+        const changed = unbindMovedArrows(live, ids);
         if (changed.length > 0) get().commit(changed, { history: true });
         set({ transform: null, activeIds: new Set() });
+        releaseHeld();
       },
-      cancelTransform: () => set({ transform: null, activeIds: new Set() }),
+      cancelTransform: () => {
+        set({ transform: null, activeIds: new Set() });
+        releaseHeld();
+      },
 
       beginPointEdit: (id, index) => {
         const element = get().elements.get(id);
@@ -938,8 +1221,12 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         if (!edit) return;
         set({ pointEdit: null, activeIds: new Set() });
         if (edit.preview !== edit.original) get().commit([edit.preview], { history: true });
+        releaseHeld();
       },
-      cancelPointEdit: () => set({ pointEdit: null, activeIds: new Set() }),
+      cancelPointEdit: () => {
+        set({ pointEdit: null, activeIds: new Set() });
+        releaseHeld();
+      },
 
       editText: (id) => {
         const element = get().elements.get(id);
@@ -975,22 +1262,16 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           activeIds: new Set(),
           ...(tool === "text" && !toolLocked ? { tool: DEFAULT_TOOL } : {}),
         });
-        if (readOnly()) return;
-        // The stored element, so style changes made while typing are kept.
-        const base = edit.isNew ? edit.element : get().elements.get(edit.id);
-        const result = base && canHoldText(base) ? applyTextEdit(base, edit.text, measure) : null;
-        if (edit.isNew && (!result || result.isDeleted)) {
-          set({ selectedIds: new Set() }); // Empty new text is discarded.
-          return;
-        }
-        if (result) get().commit([result], { history: true });
-        const saved = result ?? base;
-        set({ selectedIds: new Set(saved && !saved.isDeleted ? [edit.id] : []) });
+        if (!readOnly()) saveTextEdit(edit);
+        releaseHeld(); // After the save: it bumps above a held copy, or the copy applies.
       },
       setViewport: (viewport) => set({ viewport }),
       setSelectedIds: (selectedIds) => set({ selectedIds }),
       setDraft: (draft) => set({ draft }),
-      setActiveIds: (activeIds) => set({ activeIds }),
+      setActiveIds: (activeIds) => {
+        set({ activeIds });
+        releaseHeld();
+      },
       setCurrentStyle: (style) => set({ currentStyle: { ...get().currentStyle, ...style } }),
       applyStylePatch: (patch) => {
         const { move, transform, pointEdit, selectedIds, elements, currentStyle } = get();
