@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  AI_MESSAGES,
+  AI_PROMPT_MAX,
+  aiPromptSchema,
   apiErrorSchema,
   CANVAS_MESSAGES,
   CANVAS_TITLE_MAX,
@@ -80,6 +83,43 @@ describe("ERROR_CODES", () => {
     expect(ERROR_STATUS.PAYLOAD_TOO_LARGE).toBe(413);
     expect(ERROR_STATUS.RATE_LIMITED).toBe(429);
     expect(ERROR_STATUS.INTERNAL).toBe(500);
+    expect(ERROR_STATUS.AI_FAILED).toBe(502);
+    expect(ERROR_STATUS.AI_BUSY).toBe(503);
+    expect(ERROR_STATUS.AI_UNAVAILABLE).toBe(503);
+  });
+});
+
+describe("aiPromptSchema", () => {
+  it("trims the prompt", () => {
+    expect(aiPromptSchema.parse("  login flow \n")).toBe("login flow");
+  });
+
+  it("accepts 1 and 500 characters and rejects 501", () => {
+    expect(aiPromptSchema.safeParse("x").success).toBe(true);
+    expect(aiPromptSchema.safeParse("x".repeat(AI_PROMPT_MAX)).success).toBe(true);
+    expect(aiPromptSchema.safeParse("x".repeat(AI_PROMPT_MAX + 1)).success).toBe(false);
+    expect(AI_PROMPT_MAX).toBe(500);
+  });
+
+  it("rejects an empty or blank prompt and a non-string", () => {
+    for (const value of ["", "   \n\t", undefined, 42]) {
+      expect(aiPromptSchema.safeParse(value).success).toBe(false);
+    }
+  });
+
+  it("counts the length after trimming", () => {
+    expect(aiPromptSchema.safeParse(` ${"x".repeat(AI_PROMPT_MAX)} `).success).toBe(true);
+  });
+
+  it("never quotes the prompt in its messages", () => {
+    const prompt = "secret plan ".repeat(50);
+    const result = aiPromptSchema.safeParse(prompt);
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).not.toContain("secret plan");
+    expect(result.error?.issues[0]?.message).toBe(AI_MESSAGES.promptTooLong);
+    expect(aiPromptSchema.safeParse(" ").error?.issues[0]?.message).toBe(
+      AI_MESSAGES.promptRequired,
+    );
   });
 });
 

@@ -384,7 +384,9 @@ All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`
 | `DAILY_LIMIT_REACHED` | 429    | 15 AI prompts used today. Message: "You have reached your daily limit." |
 | `RATE_LIMITED`        | 429    | IP rate limit hit                                                       |
 | `INTERNAL`            | 500    | Unexpected error. Generic message; the details are only logged          |
-| `AI_FAILED`           | 502    | Gemini failed or returned invalid output twice                          |
+| `AI_FAILED`           | 502    | Gemini failed, timed out or returned invalid output twice               |
+| `AI_BUSY`             | 503    | Gemini rate limit (429). Message: "AI is busy, try again later"         |
+| `AI_UNAVAILABLE`      | 503    | AI not configured (no `GEMINI_API_KEY`), bad key or bad model name      |
 
 The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.ts`).
 
@@ -392,8 +394,8 @@ The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.
 
 1. `requireAuth`, `requireRole(EDITOR)`, validate the prompt.
 2. **Reserve a slot.** In one transaction, upsert today's `UsageCounter` row with `aiPromptCount + 1`. If the new count is above `AI_DAILY_LIMIT`, undo it and return `429 DAILY_LIMIT_REACHED`.
-3. Call Gemini (`GEMINI_MODEL`) with a system instruction ("return only a diagram spec") and structured JSON output using the `DiagramSpec` schema. Timeout 20 seconds.
-4. Validate with zod. If invalid, retry once with the validation error appended. If still invalid or the call fails, give the slot back and return `502 AI_FAILED`.
+3. Call Gemini (`GEMINI_MODEL`) with a system instruction ("return only a diagram spec") and structured JSON output using the `DiagramSpec` schema. Timeout 20 seconds, shared by the first call and the retry.
+4. Validate with zod. If invalid, retry once with the validation error appended. If still invalid or the call fails, give the slot back and return `502 AI_FAILED`. A Gemini 429 returns `503 AI_BUSY`. A missing key, bad key or bad model name returns `503 AI_UNAVAILABLE` (the server log says which, without the prompt).
 5. **Auto-layout** with dagre. Node size is estimated as `chars x fontSize x 0.6` plus padding, at least 120 x 60. Direction comes from the spec (`TB` default, `LR` for pipelines). `nodesep` 50, `ranksep` 70.
 6. **Convert to elements.** Each node becomes a shape with `text`. Each edge becomes an arrow with `startBinding` and `endBinding` and points taken from dagre's edge points (made relative to the arrow's x,y). Elements get new ids, `zIndex`, and `version: 1`.
 7. Return `{elements, usage: {used, limit}}`. The client inserts them at the viewport center as one history entry and syncs them like any other edit.
@@ -858,14 +860,14 @@ All export runs on the client, so no export endpoints exist.
 | `WS_INTERNAL_URL`                           | http     | Where the HTTP server calls the WS internal endpoint  |
 | `WS_INTERNAL_PORT`                          | ws       | Port for the internal listener                        |
 | `WS_INTERNAL_HOST`                          | ws       | Bind address of the internal listener (`127.0.0.1`)   |
-| `GEMINI_API_KEY`                            | http     | Free-tier Gemini key                                  |
-| `GEMINI_MODEL`                              | http     | `gemini-3.8-flash`                                    |
+| `GEMINI_API_KEY`                            | http     | Free-tier Gemini key (optional: without it AI is off) |
+| `GEMINI_MODEL`                              | http     | Default `gemini-3.8-flash`                            |
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
 | `TEST_DATABASE_URL`                         | tests    | Integration test database (optional, see below)       |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
 
 - **One `.env` at the repo root**, documented by `.env.example`. The servers load it with Node's `--env-file-if-exists`, the web app with `@next/env` in `next.config.js`, and the Prisma CLI with dotenv in `prisma7.config.ts`. In production, variables come from the host.
-- **Validation at start.** Each server's `src/config.ts` is the only file that reads `process.env`. It validates its own variables (the "Used by" column) with `parseEnv` and the `envFields` validators from `common`. On failure it prints every problem (never the values) and exits with code 1. All variables are required except the two public ports and `WS_INTERNAL_HOST`.
+- **Validation at start.** Each server's `src/config.ts` is the only file that reads `process.env`. It validates its own variables (the "Used by" column) with `parseEnv` and the `envFields` validators from `common`. On failure it prints every problem (never the values) and exits with code 1. All variables are required except the two public ports, `WS_INTERNAL_HOST`, `GEMINI_MODEL` and `GEMINI_API_KEY`. Without `GEMINI_API_KEY` the server starts and AI routes return `503 AI_UNAVAILABLE`.
 - Rules: ports 1-65535, `DATABASE_URL` a `postgres(ql)://` URL, `JWT_SECRET` and `INTERNAL_SECRET` at least 32 characters, `WEB_ORIGIN` and `WS_INTERNAL_URL` http(s) URLs, `AI_DAILY_LIMIT` a positive integer.
 - The servers also accept `NODE_ENV` (`development`, `test` or `production`, default `development`). It is set by tooling, so it is not in `.env.example`.
 - **Web uses only `NEXT_PUBLIC_*`**, read in `apps/web/lib/config.ts` as `process.env.NEXT_PUBLIC_X` so Next.js can inline them. ESLint blocks any other variable in the web app.

@@ -1,6 +1,7 @@
 import { Writable } from "node:stream";
 import type { PrismaClient } from "@repo/db";
 import { Router, type RequestHandler } from "express";
+import type { Level } from "pino";
 import { createApp, type AppOptions } from "../app.js";
 import { createLogger } from "../lib/logger.js";
 import { noopWsNotifier } from "../lib/ws-notifier.js";
@@ -18,7 +19,7 @@ const noDatabase = new Proxy({} as PrismaClient, {
 });
 
 /** A logger that writes JSON lines into `lines` instead of stdout. */
-export function captureLogger() {
+export function captureLogger(level: Level = "info") {
   const lines: string[] = [];
   const stream = new Writable({
     write(chunk: Buffer, _encoding, callback) {
@@ -26,7 +27,7 @@ export function captureLogger() {
       callback();
     },
   });
-  return { logger: createLogger({ level: "info", destination: stream }), lines };
+  return { logger: createLogger({ level, destination: stream }), lines };
 }
 
 export function buildTestApp(options: Partial<AppOptions> & { routes?: Router } = {}) {

@@ -43,6 +43,10 @@ describe("diagramSpecSchema", () => {
     );
   });
 
+  it("rejects a spec with no nodes", () => {
+    expect(diagramSpecSchema.safeParse({ ...validSpec, nodes: [], edges: [] }).success).toBe(false);
+  });
+
   it("rejects more than 40 nodes", () => {
     expect(diagramSpecSchema.safeParse({ ...validSpec, nodes: nodes(41), edges: [] }).success).toBe(
       false,

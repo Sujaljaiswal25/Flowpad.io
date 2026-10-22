@@ -23,7 +23,7 @@ export const diagramEdgeSchema = z.object({
 export const diagramSpecSchema = z
   .object({
     direction: z.enum(["TB", "LR"]),
-    nodes: z.array(diagramNodeSchema).max(DIAGRAM_MAX_NODES),
+    nodes: z.array(diagramNodeSchema).min(1).max(DIAGRAM_MAX_NODES),
     edges: z.array(diagramEdgeSchema).max(DIAGRAM_MAX_EDGES),
   })
   .superRefine((spec, ctx) => {

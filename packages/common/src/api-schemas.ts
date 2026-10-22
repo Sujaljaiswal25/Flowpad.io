@@ -15,6 +15,8 @@ export const ERROR_STATUS = {
   RATE_LIMITED: 429,
   INTERNAL: 500,
   AI_FAILED: 502,
+  AI_BUSY: 503,
+  AI_UNAVAILABLE: 503,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_STATUS;
@@ -285,3 +287,22 @@ export type ShareLinkListResponse = z.infer<typeof shareLinkListResponseSchema>;
 export const joinShareResponseSchema = z.object({ canvasId: z.string(), role: roleSchema });
 
 export type JoinShareResponse = z.infer<typeof joinShareResponseSchema>;
+
+// ---- AI (LLD 5.3, 5.5) ----
+
+export const AI_PROMPT_MAX = 500;
+
+/** AI messages. They never quote the prompt (CLAUDE.md rule 23). */
+export const AI_MESSAGES = {
+  promptRequired: "Describe the diagram.",
+  promptTooLong: `Use at most ${AI_PROMPT_MAX} characters.`,
+  busy: "AI is busy, try again later.",
+  unavailable: "AI is not available right now.",
+  failed: "Could not create a diagram. Try again.",
+} as const;
+
+export const aiPromptSchema = z
+  .string({ error: AI_MESSAGES.promptRequired })
+  .trim()
+  .min(1, AI_MESSAGES.promptRequired)
+  .max(AI_PROMPT_MAX, AI_MESSAGES.promptTooLong);

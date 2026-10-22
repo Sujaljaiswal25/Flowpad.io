@@ -10,8 +10,9 @@ const envSchema = z.object({
   WEB_ORIGIN: envFields.httpUrl(),
   INTERNAL_SECRET: envFields.secret(),
   WS_INTERNAL_URL: envFields.httpUrl(),
-  GEMINI_API_KEY: envFields.nonEmpty(),
-  GEMINI_MODEL: envFields.nonEmpty(),
+  // Optional: without a key the server still starts and AI routes answer 503 AI_UNAVAILABLE.
+  GEMINI_API_KEY: envFields.nonEmpty().optional(),
+  GEMINI_MODEL: envFields.nonEmpty().default("gemini-3.8-flash"),
   AI_DAILY_LIMIT: envFields.positiveInt(),
 });
 
