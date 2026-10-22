@@ -303,12 +303,12 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 ## Current phase
 
-Phase 4: Collaboration (see `docs/PLAN.md` and `docs/phase-4-prompts.md`). Update this section as tasks finish.
+Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), 4.1 presence, 4.2 live cursors, 4.3 share links and join flow.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8).
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 4.4 roles (viewer read-only), 4.5 members and internal notify, then 4.8 convergence test, 4.6 conflict polish, 4.7 reconnect hardening.
-- Not in this phase: follow mode and comments (after v1), AI text-to-diagram (phase 5).
+- Now: 5.1 Gemini client, 5.2 dagre layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.5 prompt panel, 5.6 insert as one undo step, 5.7 prompt test set.
+- Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
 Patterns every change must follow:
 
@@ -343,3 +343,7 @@ Collaboration rules (phase 4):
 20. The internal listener on the WS server needs the shared secret, binds to loopback by default, and its failures never fail the HTTP request that triggered them.
 21. Presence colors come only from `colorForUser` (`common`); the client draws only palette colors. Presence lives in the store's `collaborators`, never in `elements`, and is not a live region (only the group label changes). Names are rendered as text only.
 22. Cursors never touch `commit()`, history, the element queue or `elements`: they go out through the store's `sendCursor` and come in through `remoteCursors` (per-frame batcher), drawn only in the overlay layer. Names are drawn through `sanitizeDisplayName`. Any interval or timer that runs for cursors stops when there are none and on unmount.
+
+AI rules (phase 5):
+
+23. AI prompts are never stored and never logged; only the prompt text is sent to Gemini.
