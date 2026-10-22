@@ -43,3 +43,13 @@ export function authUser(req: Request): AuthUser {
   if (!req.user) throw unauthenticated();
   return req.user;
 }
+
+/** Sets `req.user` when the session cookie is valid; never refuses (signout's rate key). */
+export function createOptionalAuth(jwt: Jwt): RequestHandler {
+  return async (req, _res, next) => {
+    const token: unknown = req.cookies?.[SESSION_COOKIE];
+    const session = typeof token === "string" ? await jwt.verifySession(token) : null;
+    if (session) req.user = { id: session.userId };
+    next();
+  };
+}

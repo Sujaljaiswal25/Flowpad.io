@@ -12,7 +12,12 @@ import { FILL_COLORS, STROKE_COLORS } from "../../web/lib/canvas/style-options";
 import { canHoldText } from "../../web/lib/canvas/text-edit";
 import type { SyncSink, SyncStatus } from "../../web/lib/sync/sync-adapter";
 import { createSyncSink } from "../../web/lib/sync/sync-sink";
-import { WsAdapter, type SocketLike, type WsFatal } from "../../web/lib/sync/ws-adapter";
+import {
+  WsAdapter,
+  type SocketLike,
+  type WsAdapterOptions,
+  type WsFatal,
+} from "../../web/lib/sync/ws-adapter";
 import { fakeMeasure } from "../../web/lib/test/fake-measure";
 import type { Rng } from "./prng.js";
 import type { Trace } from "./trace.js";
@@ -54,8 +59,7 @@ export interface VersionDrop {
   inReset: boolean;
 }
 
-/** Whether a 401 / 4401 would be possible: the fake verifier accepts every known user. */
-type Options = {
+export type SimClientOptions = {
   index: number;
   userId: string;
   canvasId: string;
@@ -64,6 +68,21 @@ type Options = {
   trace: Trace;
   dbRole(): Role | null;
   onStatus(client: SimClient, status: SyncStatus): void;
+  /** POST /auth/ws-ticket as the scenario models it (one-time tickets, injected faults). */
+  getTicket(): Promise<string>;
+  /** The production backoff (1 to 15 s) instead of the harness's short one (storm). */
+  realBackoff?: boolean;
+  /** Adapter timeouts; omitted ones are the production values. */
+  adapterTimings?: WsAdapterOptions["timings"];
+  /** The wait between actions (ms). */
+  pauseRange?: [number, number];
+};
+
+/** The harness's adapter timeouts, scaled like its short backoff (production: 10 / 15 / 60 s). */
+export const HARNESS_ADAPTER_TIMINGS: NonNullable<WsAdapterOptions["timings"]> = {
+  ticketTimeoutMs: 2000,
+  joinTimeoutMs: 4000,
+  staleAfterHiddenMs: 1500,
 };
 
 class TracedAdapter extends WsAdapter {
@@ -95,10 +114,21 @@ export class SimClient {
   actions = 0;
   gestureSteps = 0;
   removed = false;
+  /** start() was called (spare clients start later, or never). */
+  started = false;
+  /** Asleep or closed: the activity loop makes no edits. */
+  idle = false;
+  /** When each ticket was requested (ms since the run started). */
+  readonly ticketRequests: number[] = [];
+  /** The browser lifecycle the adapter listens to (online/offline, visibilitychange). */
+  private readonly win = new EventTarget();
+  private readonly doc = Object.assign(new EventTarget(), {
+    visibilityState: "visible" as DocumentVisibilityState,
+  });
 
   private readonly rng: Rng;
   private readonly trace: Trace;
-  private readonly options: Options;
+  private readonly options: SimClientOptions;
   private action = "idle";
   private inReset = false;
   private lastPrev: { elements: ReadonlyMap<string, CanvasElement>; active: ReadonlySet<string> } =
@@ -110,26 +140,40 @@ export class SimClient {
   private readonly heldVersions = new Map<string, number>();
   private readonly unsubscribe: () => void;
 
-  constructor(options: Options) {
+  constructor(options: SimClientOptions) {
     this.options = options;
     this.index = options.index;
     this.userId = options.userId;
     this.rng = options.rng;
     this.trace = options.trace;
-    const lifecycle = Object.assign(new EventTarget(), { visibilityState: "visible" as const });
     this.adapter = new TracedAdapter({
       canvasId: options.canvasId,
       wsUrl: options.proxyUrl,
-      getTicket: async () => options.userId,
-      createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
+      getTicket: () => {
+        this.ticketRequests.push(this.trace.now());
+        return options.getTicket();
+      },
+      // Like a browser: closing a socket that is still connecting fires error and close
+      // events; in `ws` an 'error' with no listener would throw.
+      createSocket: (url) => {
+        const socket = new WebSocket(url);
+        socket.on("error", () => undefined);
+        return socket as unknown as SocketLike;
+      },
       random: () => this.rng.next(),
-      reconnectDelay: (attempt) => Math.min(400, 40 * 2 ** attempt) + this.rng.int(20),
+      ...(options.realBackoff
+        ? {}
+        : {
+            reconnectDelay: (attempt: number) =>
+              Math.min(400, 40 * 2 ** attempt) + this.rng.int(20),
+          }),
+      timings: options.adapterTimings,
       frameScheduler: {
         schedule: (callback) => setTimeout(callback, 8) as unknown as number,
         cancel: (id) => clearTimeout(id),
       },
-      window: new EventTarget(),
-      document: lifecycle,
+      window: this.win,
+      document: this.doc,
     });
     this.store = createEditorStore(this.adapter, { measureText: fakeMeasure, waitForLoad: true });
     this.adapter.onSend = (elements) => this.recordSend(elements);
@@ -171,6 +215,7 @@ export class SimClient {
   }
 
   async start(): Promise<void> {
+    this.started = true;
     const elements = await this.adapter.load();
     if (!this.store.getState().loaded) this.store.getState().hydrate(elements);
   }
@@ -180,8 +225,41 @@ export class SimClient {
     this.adapter.dispose();
   }
 
+  /** Closes the connection like a closed tab, keeping the store (reconnect() later). */
+  disconnect(): void {
+    this.adapter.dispose();
+  }
+
+  /** Opens again after disconnect(): the room_state merges like any reconnect. */
+  reconnect(): void {
+    void this.adapter.load();
+  }
+
   get role(): Role | null {
     return this.store.getState().role;
+  }
+
+  // ---- the browser lifecycle (task 4.7) ----
+
+  goOffline(): void {
+    this.trace.add("lifecycle", this.index, "offline");
+    this.win.dispatchEvent(new Event("offline"));
+  }
+
+  goOnline(): void {
+    this.trace.add("lifecycle", this.index, "online");
+    this.win.dispatchEvent(new Event("online"));
+  }
+
+  setVisible(visible: boolean): void {
+    this.trace.add("lifecycle", this.index, visible ? "visible" : "hidden");
+    this.doc.visibilityState = visible ? "visible" : "hidden";
+    this.doc.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  /** Local changes not sent yet (the bounded offline queue). */
+  pendingCount(): number {
+    return (this.adapter as unknown as { pending: Map<string, unknown> }).pending.size;
   }
 
   private instrumentedSink(sink: SyncSink): SyncSink {
@@ -442,7 +520,8 @@ export class SimClient {
 
   /** The wait before the next action (this client's own stream). */
   pause(): number {
-    return this.rng.range(10, 60);
+    const [min, max] = this.options.pauseRange ?? [10, 60];
+    return this.rng.range(min, max);
   }
 
   /** Ends any gesture still open (the run is settling). */

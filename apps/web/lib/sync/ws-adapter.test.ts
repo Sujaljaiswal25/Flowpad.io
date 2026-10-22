@@ -8,9 +8,14 @@ import {
   chunkElements,
   CURSOR_SEND_INTERVAL_MS,
   MAX_OFFLINE_PENDING,
+  MIN_FORCED_RECONNECT_GAP_MS,
+  rateLimitDelay,
   reconnectDelay,
   resetWsPageState,
+  STALE_AFTER_HIDDEN_MS,
   TICKET_RATE_LIMIT_DELAY_MS,
+  TICKET_TIMEOUT_MS,
+  JOIN_TIMEOUT_MS,
   WsAdapter,
   type SocketLike,
 } from "./ws-adapter";
@@ -404,9 +409,13 @@ describe("reconnecting", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sockets.length).toBe(count + 1);
     last().serverClose(1006);
+    // At most one forced reconnect per MIN_FORCED_RECONNECT_GAP_MS (a flapping network).
+    await vi.advanceTimersByTimeAsync(MIN_FORCED_RECONNECT_GAP_MS - 1);
     doc.visibilityState = "visible";
     doc.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);
+    expect(sockets.length).toBe(count + 1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(sockets.length).toBe(count + 2);
   });
 
@@ -482,13 +491,226 @@ describe("ticket request failures", () => {
 
   it("429: waits longer, and is not a session problem", async () => {
     getTicket.mockRejectedValueOnce(new ApiError("RATE_LIMITED", 429, "Slow down"));
-    const { adapter, fatal } = setup();
+    // random 0: no jitter on top of the 30 s (no Retry-After here).
+    const { adapter, fatal } = setup({ random: () => 0 });
     void adapter.load();
     await vi.advanceTimersByTimeAsync(TICKET_RATE_LIMIT_DELAY_MS - 1);
     expect(getTicket).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(getTicket).toHaveBeenCalledTimes(2);
     expect(fatal).toEqual([]);
+  });
+});
+
+describe("reconnect hardening (task 4.7)", () => {
+  const pendingSize = (adapter: WsAdapter) =>
+    (adapter as unknown as { pending: Map<string, unknown> }).pending.size;
+  const openSockets = () => sockets.filter((s) => s.closedWith === undefined && s.readyState <= 1);
+
+  it("rateLimitDelay: the server's Retry-After (else 30 s) plus up to 20% jitter, never less", () => {
+    expect(rateLimitDelay(undefined, () => 0)).toBe(TICKET_RATE_LIMIT_DELAY_MS);
+    expect(rateLimitDelay(undefined, () => 1)).toBe(TICKET_RATE_LIMIT_DELAY_MS * 1.2);
+    expect(rateLimitDelay(7000, () => 0.5)).toBe(7700);
+    expect(rateLimitDelay(0, () => 0.5)).toBe(1100); // at least 1 s, plus jitter
+  });
+
+  it("429: waits the server's Retry-After plus jitter", async () => {
+    getTicket.mockRejectedValueOnce(
+      Object.assign(new ApiError("RATE_LIMITED", 429, "Slow down"), { retryAfterMs: 5000 }),
+    );
+    const { adapter } = setup({ random: () => 0.5 });
+    void adapter.load();
+    await vi.advanceTimersByTimeAsync(5499);
+    expect(getTicket).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("online and visible never skip a 429 wait", async () => {
+    getTicket.mockRejectedValueOnce(
+      Object.assign(new ApiError("RATE_LIMITED", 429, "Slow down"), { retryAfterMs: 5000 }),
+    );
+    const { adapter } = setup({ random: () => 0 });
+    void adapter.load();
+    await vi.advanceTimersByTimeAsync(100);
+    win.dispatchEvent(new Event("online"));
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(4800);
+    expect(getTicket).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("online while the socket still looks open (sleep/wake) reconnects at once", async () => {
+    const { adapter } = await loaded();
+    const before = last();
+    win.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(2);
+    expect(before.closedWith).toBe(1000);
+    await joinWith([]);
+    expect(adapter.status).toBe("saved");
+    // A second online right after: the socket is fresh, nothing happens.
+    win.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("offline drops the socket at once; edits are kept and resent after online", async () => {
+    const { adapter, store } = await loaded();
+    win.dispatchEvent(new Event("offline"));
+    expect(adapter.status).toBe("offline");
+    expect(last().closedWith).toBe(1000);
+    commit(store, rect("while-offline"));
+    win.dispatchEvent(new Event("online"));
+    await joinWith([]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(
+      last()
+        .updates()
+        .flat()
+        .map((e) => e.id),
+    ).toEqual(["while-offline"]);
+  });
+
+  it("a network flapping 20 times in 2 s: at most one forced reconnect per second, one live socket", async () => {
+    await loaded();
+    const start = sockets.length;
+    for (let i = 0; i < 20; i++) {
+      win.dispatchEvent(new Event(i % 2 === 0 ? "offline" : "online"));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(sockets.length - start).toBeLessThanOrEqual(3);
+    expect(openSockets().length).toBeLessThanOrEqual(1);
+  });
+
+  it("visible after being hidden for STALE_AFTER_HIDDEN_MS reconnects; a short hide does not", async () => {
+    await loaded();
+    const hide = () => {
+      doc.visibilityState = "hidden";
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    const show = () => {
+      doc.visibilityState = "visible";
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    hide();
+    await vi.advanceTimersByTimeAsync(STALE_AFTER_HIDDEN_MS - 1000);
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+    hide();
+    await vi.advanceTimersByTimeAsync(STALE_AFTER_HIDDEN_MS);
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[0]!.closedWith).toBe(1000);
+  });
+
+  it("a ticket request that never answers is abandoned after TICKET_TIMEOUT_MS, then retried", async () => {
+    getTicket.mockImplementationOnce(() => new Promise<string>(() => undefined));
+    const { adapter } = setup();
+    void adapter.load();
+    await vi.advanceTimersByTimeAsync(TICKET_TIMEOUT_MS - 1);
+    expect(adapter.status).toBe("connecting");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(adapter.status).toBe("offline");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("online while a ticket request hangs starts over at once (no wait for the timeout)", async () => {
+    await loaded();
+    getTicket.mockImplementationOnce(() => new Promise<string>(() => undefined));
+    win.dispatchEvent(new Event("offline"));
+    await vi.advanceTimersByTimeAsync(1000); // The retry asks for a ticket that never answers.
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    win.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getTicket).toHaveBeenCalledTimes(3);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("dispose while a ticket request hangs leaves no timer behind", async () => {
+    getTicket.mockImplementationOnce(() => new Promise<string>(() => undefined));
+    const { adapter } = setup();
+    void adapter.load();
+    await vi.advanceTimersByTimeAsync(0);
+    adapter.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("online while a socket is still connecting (black-holed handshake) starts over at once", async () => {
+    await loaded();
+    win.dispatchEvent(new Event("offline"));
+    await vi.advanceTimersByTimeAsync(1000); // A new socket that never opens.
+    expect(sockets).toHaveLength(2);
+    win.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(3);
+    expect(sockets[1]!.closedWith).toBe(1000);
+  });
+
+  it("a socket that never brings room_state is closed after JOIN_TIMEOUT_MS, then retried", async () => {
+    const { adapter } = setup();
+    void adapter.load();
+    await vi.advanceTimersByTimeAsync(JOIN_TIMEOUT_MS - 1);
+    expect(sockets[0]!.closedWith).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets[0]!.closedWith).toBe(1000);
+    expect(adapter.status).toBe("offline");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("4404 during a (re)join is 'unavailable'; 4404 while joined is 'not_found'; never retried", async () => {
+    const { fatal } = await loaded();
+    last().serverClose(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    last().open();
+    const count = sockets.length;
+    last().serverClose(4404); // The join was refused: deleted, or access removed.
+    win.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fatal).toEqual(["unavailable"]);
+    expect(sockets.length).toBe(count);
+    expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("10 minutes offline with continuous edits: bounded queue and attempts, then a correct merge", async () => {
+    const { adapter, store, notices } = await loaded([rect("a"), rect("b")]);
+    getTicket.mockRejectedValue(new ApiError("NETWORK_ERROR", 0, "offline"));
+    last().serverClose(1006);
+    const a = store.getState().elements.get("a")!;
+    for (let second = 0; second < 600; second++) {
+      commit(store, ...Array.from({ length: 10 }, (_, i) => rect(`off-${second}-${i}`)), {
+        ...store.getState().elements.get("a")!,
+        x: second,
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(pendingSize(adapter)).toBeLessThanOrEqual(MAX_OFFLINE_PENDING);
+    expect(notices.filter((n) => n.includes("waiting offline"))).toHaveLength(1);
+    // 1, 2, 4, 8, then every 15 s: about 43 ticket requests in 10 minutes, not thousands.
+    expect(getTicket.mock.calls.length).toBeLessThanOrEqual(45);
+    expect(adapter.status).toBe("offline");
+
+    getTicket.mockImplementation(async () => `ticket-${++tickets}`);
+    win.dispatchEvent(new Event("online"));
+    const serverB = { ...rect("b"), version: 50, x: 77 };
+    await joinWith([{ ...a, version: 2 }, serverB]);
+    await vi.advanceTimersByTimeAsync(50);
+    const sent = last().updates().flat();
+    // Every offline element is resent (also the ones beyond the queue cap), local newer "a" too.
+    expect(new Set(sent.map((e) => e.id)).size).toBe(6001);
+    expect(sent.find((e) => e.id === "a")!.x).toBe(599);
+    expect(store.getState().elements.get("b")).toEqual(serverB);
+    expect(
+      last()
+        .updates()
+        .every((chunk) => chunk.length <= 200),
+    ).toBe(true);
   });
 });
 
@@ -503,6 +725,35 @@ describe("refused changes", () => {
     expect([...store.getState().elements.keys()]).toEqual(["a"]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(last().updates()).toEqual([]);
+  });
+
+  it("FORBIDDEN: a notice, the server copy wins, and the refused change is never resent", async () => {
+    const server = rect("a");
+    const { store, notices, adapter } = await loaded([server]);
+    commit(store, { ...store.getState().elements.get("a")!, x: 300 }, rect("refused-new"));
+    await vi.advanceTimersByTimeAsync(50);
+    const refusedSocket = last();
+    expect(
+      refusedSocket
+        .updates()
+        .flat()
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["a", "refused-new"]);
+    refusedSocket.receive({ type: "error", payload: { code: "FORBIDDEN", message: "Viewers" } });
+    expect(notices).toEqual(["You can only view this canvas. Your change was not saved."]);
+    expect(refusedSocket.closedWith).toBe(1000); // Re-sync on a new connection at once.
+    await joinWith([server]);
+    expect([...store.getState().elements.values()]).toEqual([server]);
+    // Nothing is resent: not on join, not later, not after another reconnect.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(last().updates()).toEqual([]);
+    last().serverClose(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    await joinWith([server]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(last().updates()).toEqual([]);
+    expect(adapter.status).toBe("saved");
   });
 
   it("viewers: a commit changes nothing and sends nothing", async () => {

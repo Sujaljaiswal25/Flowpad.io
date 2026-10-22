@@ -213,6 +213,44 @@ describe("room manager: empty rooms", () => {
     expect(rooms.size()).toBe(0);
   });
 
+  it("an EDITOR or OWNER leaving a dirty room that stays open flushes at once, not after 2 s", async () => {
+    for (const role of ["EDITOR", "OWNER"] as const) {
+      store.save.mockClear();
+      const rooms = manager();
+      const alice = createFakeClient(`alice-${role}`, role);
+      const bob = createFakeClient("bob", "VIEWER");
+      const room = await joined(rooms, alice);
+      await rooms.join(bob, CANVAS);
+      room.applyUpdate(alice, [rect(`by-${role}`)]);
+      rooms.leave(alice);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.save).toHaveBeenCalledTimes(1);
+      expect(storedIds()).toContain(`by-${role}`);
+      await vi.advanceTimersByTimeAsync(10_000); // Nothing left for the debounce.
+      expect(store.save).toHaveBeenCalledTimes(1);
+      rooms.dispose();
+    }
+  });
+
+  it("a VIEWER leaving, or an editor leaving a clean room, waits for the normal debounce", async () => {
+    const rooms = manager();
+    const alice = createFakeClient("alice");
+    const bob = createFakeClient("bob");
+    const viewer = createFakeClient("vic", "VIEWER");
+    const room = await joined(rooms, alice);
+    await rooms.join(bob, CANVAS);
+    await rooms.join(viewer, CANVAS);
+    room.applyUpdate(alice, [rect("b")]);
+    rooms.leave(viewer);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(store.save).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.save).toHaveBeenCalledTimes(1);
+    rooms.leave(bob); // Clean now: no extra save.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.save).toHaveBeenCalledTimes(1);
+  });
+
   it("a join within 30 s cancels the drop and reuses the room without a reload", async () => {
     const rooms = manager();
     const alice = createFakeClient("alice");
@@ -239,5 +277,26 @@ describe("room manager: empty rooms", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(rooms.size()).toBe(0);
     expect(storedIds()).toEqual(["a", "b"]);
+  });
+
+  it("200 join/leave cycles leave nothing behind: no room, timer, load or client entry", async () => {
+    const rooms = manager();
+    const empty = { rooms: 0, loading: 0, dropTimers: 0, clients: 0, flushTimers: 0 };
+    for (let i = 0; i < 200; i++) {
+      const a = createFakeClient(`a${i}`);
+      const b = createFakeClient(`b${i}`);
+      const room = await joined(rooms, a);
+      await rooms.join(b, CANVAS);
+      room.applyUpdate(a, [rect(`e${i}`)]);
+      expect(rooms.stats()).toMatchObject({ rooms: 1, clients: 2, dropTimers: 0 });
+      rooms.leave(a);
+      rooms.leave(b);
+      expect(rooms.stats().dropTimers).toBe(1);
+      if (i % 2 === 0) await vi.advanceTimersByTimeAsync(30_000); // dropped, or rejoined
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(rooms.stats()).toEqual(empty);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(storedIds()).toHaveLength(201);
   });
 });

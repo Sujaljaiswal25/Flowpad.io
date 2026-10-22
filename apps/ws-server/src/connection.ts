@@ -16,15 +16,20 @@ import type { Room, RoomClient } from "./rooms/room.js";
 import { createSocketSender } from "./socket-sender.js";
 import type { RoomStore } from "./store/types.js";
 
+/** LLD 6.7: elements_update bucket (burst 50, 30/s), cursors (30/s, dropped silently). */
+const UPDATE_BUCKET = { capacity: 50, refillPerSecond: 30 };
+
 export type ConnectionTimings = {
   /** The client must send join_room within this (LLD 6.1). */
   joinTimeoutMs: number;
+  /** The elements_update bucket (the convergence harness makes it tiny). */
+  updateBucket: { capacity: number; refillPerSecond: number };
 };
 
-export const DEFAULT_CONNECTION_TIMINGS: ConnectionTimings = { joinTimeoutMs: 10_000 };
-
-/** LLD 6.7: elements_update bucket (burst 50, 30/s), cursors (30/s, dropped silently). */
-const UPDATE_BUCKET = { capacity: 50, refillPerSecond: 30 };
+export const DEFAULT_CONNECTION_TIMINGS: ConnectionTimings = {
+  joinTimeoutMs: 10_000,
+  updateBucket: UPDATE_BUCKET,
+};
 const CURSOR_BUCKET = { capacity: 30, refillPerSecond: 30 };
 const VIOLATIONS = { limit: 3, windowMs: 10_000 };
 
@@ -61,7 +66,7 @@ export function handleConnection({
 }: ConnectionDeps) {
   const log = logger.child({ userId });
   const sender = createSocketSender(socket, log);
-  const updates = createTokenBucket({ ...UPDATE_BUCKET, clock });
+  const updates = createTokenBucket({ ...timings.updateBucket, clock });
   const cursors = createTokenBucket({ ...CURSOR_BUCKET, clock });
   const violations = createViolationTracker({ ...VIOLATIONS, clock });
 

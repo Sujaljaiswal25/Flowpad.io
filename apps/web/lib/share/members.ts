@@ -95,7 +95,21 @@ export type FatalOutcome = { kind: "dashboard" } | { kind: "panel"; title: strin
  * which signs in again). The OWNER deleted the canvas themselves (another tab): back to the
  * dashboard. The OWNER role never changes, so the page's role is reliable for it.
  */
-export function fatalOutcome(reason: "forbidden" | "not_found", pageRole: Role): FatalOutcome {
+export function fatalOutcome(
+  reason: "forbidden" | "not_found" | "unavailable",
+  pageRole: Role,
+): FatalOutcome {
+  // A (re)join refused with 4404: the server answers a deleted canvas and a removed member
+  // the same way (anti-probing, LLD 6.1), so the text names both. Never an OWNER's removal.
+  if (reason === "unavailable") {
+    return pageRole === "OWNER"
+      ? { kind: "dashboard" }
+      : {
+          kind: "panel",
+          title: "Canvas unavailable",
+          text: "This canvas isn't available anymore. It may have been deleted, or your access may have been removed.",
+        };
+  }
   if (reason === "not_found") {
     return pageRole === "OWNER"
       ? { kind: "dashboard" }

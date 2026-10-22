@@ -279,6 +279,7 @@ export function createRoom({
     flushNow: () => scheduler.flushNow(),
     isDirty: () => scheduler.isDirty(),
     isFlushing: () => scheduler.isFlushing(),
+    hasFlushTimer: () => scheduler.hasTimer(),
     dispose: () => scheduler.dispose(),
   };
 }

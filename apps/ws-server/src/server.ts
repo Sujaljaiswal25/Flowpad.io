@@ -163,6 +163,16 @@ export function createWsServer({
     closeSockets(code: number, reason: string) {
       for (const ws of wss.clients) ws.close(code, reason);
     },
+    /** Leak checks: rooms, timers and sockets held, and listeners on the long-lived emitters. */
+    stats() {
+      const listeners = (emitter: NodeJS.EventEmitter) =>
+        emitter.eventNames().reduce((n, name) => n + emitter.listenerCount(name), 0);
+      return {
+        ...rooms.stats(),
+        sockets: wss.clients.size,
+        listeners: listeners(http) + listeners(wss),
+      };
+    },
     /** Tests: everything down, nothing saved. */
     async close() {
       clock.clearInterval(heartbeat);

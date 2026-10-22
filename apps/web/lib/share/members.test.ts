@@ -102,6 +102,16 @@ describe("fatalOutcome", () => {
       text: "You no longer have access to this canvas.",
     });
   });
+
+  it("a refused (re)join is neutral: deleted or removed cannot be told apart (anti-probing 4404)", () => {
+    expect(fatalOutcome("unavailable", "EDITOR")).toEqual({
+      kind: "panel",
+      title: "Canvas unavailable",
+      text: "This canvas isn't available anymore. It may have been deleted, or your access may have been removed.",
+    });
+    // The owner is never removed: for them it can only be a deletion (another tab).
+    expect(fatalOutcome("unavailable", "OWNER")).toEqual({ kind: "dashboard" });
+  });
 });
 
 describe("optimistic (role select, Remove)", () => {

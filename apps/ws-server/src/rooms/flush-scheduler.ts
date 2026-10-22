@@ -124,6 +124,8 @@ export function createFlushScheduler({
     },
     isDirty: () => dirty,
     isFlushing: () => running !== undefined,
+    /** A flush (debounce or retry) is scheduled. */
+    hasTimer: () => timer !== undefined,
     dispose() {
       stopped = true;
       clearTimer();

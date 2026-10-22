@@ -36,14 +36,34 @@ export const MAX_OFFLINE_PENDING = 5000;
 export const RECONNECT_BASE_MS = 1000;
 export const RECONNECT_MAX_MS = 15_000;
 const RECONNECT_JITTER = 0.2;
-/** POST /auth/ws-ticket answered 429 (auth rate limit): wait longer, not a session problem. */
+/** POST /auth/ws-ticket answered 429 without a Retry-After: wait this long (plus jitter). */
 export const TICKET_RATE_LIMIT_DELAY_MS = 30_000;
+/** A 429 wait gets 0 to +20% on top, so rate-limited clients do not come back together. */
+const RATE_LIMIT_JITTER = 0.2;
+/** online / visible reconnect at once, but not more often than this (a flapping network). */
+export const MIN_FORCED_RECONNECT_GAP_MS = 1000;
+/**
+ * Visible again after being hidden this long: the socket may be dead without a close event
+ * (the machine slept and the server's 30 s heartbeat dropped it), so reconnect at once.
+ */
+export const STALE_AFTER_HIDDEN_MS = 60_000;
+/** A ticket request that has not answered by then is abandoned (retried with backoff). */
+export const TICKET_TIMEOUT_MS = 10_000;
+/** From opening the socket to room_state (the server's own join timeout is 10 s). */
+export const JOIN_TIMEOUT_MS = 15_000;
+/** What a dead connection looks like to the browser (no close frame). */
+const ABNORMAL_CLOSE = 1006;
 const VIEWER_NOTICE_INTERVAL_MS = 3000;
 
 /** `{"type":"elements_update","payload":{"elements":[` ... `]}}` plus slack. */
 const ENVELOPE_BYTES = 64;
 
-export type WsFatal = "unauthenticated" | "forbidden" | "not_found";
+/**
+ * "not_found": a 4404 while in the room (the canvas was deleted). "unavailable": a 4404 in
+ * answer to a (re)join, which the server sends for a deleted canvas and a removed member
+ * alike (anti-probing, LLD 6.1).
+ */
+export type WsFatal = "unauthenticated" | "forbidden" | "not_found" | "unavailable";
 
 /** The part of the browser WebSocket the adapter uses (tests pass a fake). */
 export interface SocketLike {
@@ -69,7 +89,11 @@ export function resetWsPageState(): void {
   retried4401 = false;
 }
 
-/** Delay before reconnect attempt `attempt` (0-based): 1, 2, 4, 8, 15, 15 ... s, +-20%. */
+/**
+ * Delay before reconnect attempt `attempt` (0-based): 1, 2, 4, 8, 15, 15 ... s, +-20%.
+ * TODO(hardening): full jitter (random 0 to base) in large rooms: +-20% still puts about 40%
+ * of 50 clients dropped together into one 100 ms window (storm scenario, LLD 12).
+ */
 export function reconnectDelay(attempt: number, random: () => number): number {
   const base = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
   const factor = 1 - RECONNECT_JITTER + 2 * RECONNECT_JITTER * random();
@@ -77,6 +101,15 @@ export function reconnectDelay(attempt: number, random: () => number): number {
 }
 
 const encoder = new TextEncoder();
+
+/**
+ * Wait after a ticket 429: the server's Retry-After (else 30 s), plus 0 to 20% jitter, never
+ * less than 1 s. Never shortened by online or visibilitychange.
+ */
+export function rateLimitDelay(retryAfterMs: number | undefined, random: () => number): number {
+  const base = Math.max(retryAfterMs ?? TICKET_RATE_LIMIT_DELAY_MS, 1000);
+  return Math.round(base * (1 + RATE_LIMIT_JITTER * random()));
+}
 
 /** Messages of at most `maxCount` elements and about `maxBytes`; a huge element goes alone. */
 export function chunkElements(
@@ -116,6 +149,13 @@ export interface WsAdapterOptions {
    * 15 s); the convergence harness passes a much shorter one.
    */
   reconnectDelay?(attempt: number): number;
+  /** Shorter timeouts for the convergence harness (defaults: the constants above). */
+  timings?: Partial<{
+    ticketTimeoutMs: number;
+    joinTimeoutMs: number;
+    staleAfterHiddenMs: number;
+    minForcedReconnectGapMs: number;
+  }>;
   /** The clock for remote cursors' lastSeen (tests pass a fake). */
   now?(): number;
   frameScheduler?: FrameScheduler;
@@ -167,6 +207,20 @@ export class WsAdapter implements SyncAdapter {
   private fatal: WsFatal | null = null;
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the pending retry (retryTimer) is due. */
+  private retryAt = 0;
+  /** No ticket request before this (a 429's wait); online and visible never skip it. */
+  private notBefore = 0;
+  /** The last reconnect started by online or visibilitychange. */
+  private lastForcedAt = Number.NEGATIVE_INFINITY;
+  /** A ticket request is on its way (it may hang until TICKET_TIMEOUT_MS). */
+  private ticketPending = false;
+  /** Gives up on that request; cleared when it is abandoned, so no timer outlives it. */
+  private ticketTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the tab was hidden (null: visible). */
+  private hiddenAt: number | null = null;
+  /** From opening a socket until its room_state. */
+  private joinTimer: ReturnType<typeof setTimeout> | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private nextJoin: JoinMode = "merge";
   private role: Role | null = null;
@@ -225,7 +279,8 @@ export class WsAdapter implements SyncAdapter {
   load(): Promise<CanvasElement[]> {
     if (!this.started && !this.fatal) {
       this.started = true;
-      this.window.addEventListener("online", this.reconnectNow);
+      this.window.addEventListener("online", this.onOnline);
+      this.window.addEventListener("offline", this.onOffline);
       this.window.addEventListener("pagehide", this.flushNow);
       this.document.addEventListener("visibilitychange", this.onVisibilityChange);
       void this.connect();
@@ -313,20 +368,33 @@ export class WsAdapter implements SyncAdapter {
     this.joined = false;
     clearTimeout(this.retryTimer);
     clearTimeout(this.flushTimer);
+    clearTimeout(this.joinTimer);
+    clearTimeout(this.ticketTimer);
     this.retryTimer = undefined;
     this.flushTimer = undefined;
+    this.joinTimer = undefined;
+    this.ticketTimer = undefined;
     this.batcher.dispose();
     this.resetCursors();
-    this.window.removeEventListener("online", this.reconnectNow);
+    this.window.removeEventListener("online", this.onOnline);
+    this.window.removeEventListener("offline", this.onOffline);
     this.window.removeEventListener("pagehide", this.flushNow);
     this.document.removeEventListener("visibilitychange", this.onVisibilityChange);
   }
 
   // ---- connection ----
 
+  private timing(name: keyof NonNullable<WsAdapterOptions["timings"]>, fallback: number) {
+    return this.options.timings?.[name] ?? fallback;
+  }
+
   private async connect(): Promise<void> {
     clearTimeout(this.retryTimer);
+    clearTimeout(this.joinTimer);
+    clearTimeout(this.ticketTimer);
     this.retryTimer = undefined;
+    this.joinTimer = undefined;
+    this.ticketTimer = undefined;
     if (!this.started || this.fatal) return;
     const id = ++this.connectionId;
     this.closeSocket();
@@ -336,23 +404,54 @@ export class WsAdapter implements SyncAdapter {
     this.updateStatus();
 
     let ticket: string;
+    this.ticketPending = true;
     try {
-      ticket = await this.options.getTicket();
+      // A request that never answers (a stalled network after a sleep) is abandoned.
+      ticket = await Promise.race([
+        this.options.getTicket(),
+        new Promise<never>((_, reject) => {
+          this.ticketTimer = setTimeout(
+            () => reject(new ApiError("NETWORK_ERROR", 0, "The ticket request timed out.")),
+            this.timing("ticketTimeoutMs", TICKET_TIMEOUT_MS),
+          );
+        }),
+      ]);
     } catch (error) {
       if (id !== this.connectionId) return;
       if (error instanceof ApiError && error.status === 401) {
         this.stop("unauthenticated");
         return;
       }
-      const rateLimited = error instanceof ApiError && error.status === 429;
-      this.scheduleReconnect(rateLimited ? TICKET_RATE_LIMIT_DELAY_MS : 0);
+      if (error instanceof ApiError && error.status === 429) {
+        const wait = rateLimitDelay(error.retryAfterMs, this.random);
+        this.notBefore = Date.now() + wait;
+        this.scheduleReconnect(wait);
+        return;
+      }
+      this.scheduleReconnect();
       return;
+    } finally {
+      if (id === this.connectionId) {
+        clearTimeout(this.ticketTimer);
+        this.ticketTimer = undefined;
+        this.ticketPending = false;
+      }
     }
     if (id !== this.connectionId) return;
 
     const url = `${this.options.wsUrl}?ticket=${encodeURIComponent(ticket)}`;
     const socket = (this.options.createSocket ?? browserSocket)(url);
     this.socket = socket;
+    // A socket that never opens or never answers the join (a black-holed network).
+    this.joinTimer = setTimeout(
+      () => {
+        this.joinTimer = undefined;
+        if (id !== this.connectionId || this.joined) return;
+        this.closeSocket();
+        this.onClose(ABNORMAL_CLOSE);
+      },
+      this.timing("joinTimeoutMs", JOIN_TIMEOUT_MS),
+    );
     socket.onopen = () => {
       if (id !== this.connectionId) return;
       this.send({ type: "join_room", payload: { canvasId: this.options.canvasId } });
@@ -381,21 +480,59 @@ export class WsAdapter implements SyncAdapter {
     const backoff = this.options.reconnectDelay
       ? this.options.reconnectDelay(this.attempt)
       : reconnectDelay(this.attempt, this.random);
-    const delay = Math.max(minDelayMs, backoff);
+    const delay = Math.max(minDelayMs, backoff, this.notBefore - Date.now());
     this.attempt++;
-    clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => void this.connect(), delay);
+    this.armRetry(delay);
     this.updateStatus();
   }
 
-  /** online, or the tab became visible: skip the rest of the backoff. */
-  private readonly reconnectNow = (): void => {
-    if (this.started && !this.fatal && this.retryTimer !== undefined) void this.connect();
+  private armRetry(delay: number): void {
+    clearTimeout(this.retryTimer);
+    this.retryAt = Date.now() + delay;
+    this.retryTimer = setTimeout(() => void this.connect(), delay);
+  }
+
+  /**
+   * online, or the tab became visible: skip the rest of the backoff. `force`: also when the
+   * socket still looks open (after a sleep it can be dead without a close event), or a
+   * ticket request or handshake started on the old network may hang. Never before a 429's
+   * wait, and at most once per MIN_FORCED_RECONNECT_GAP_MS (a flapping network).
+   */
+  private reconnectSoon(force: boolean): void {
+    if (!this.started || this.fatal) return;
+    const waiting = this.retryTimer !== undefined;
+    if (!waiting && !(force && (this.socket || this.ticketPending))) return;
+    const now = Date.now();
+    const gap = this.timing("minForcedReconnectGapMs", MIN_FORCED_RECONNECT_GAP_MS);
+    const at = Math.max(this.notBefore, this.lastForcedAt + gap);
+    if (now >= at) {
+      this.lastForcedAt = now;
+      void this.connect();
+    } else if (waiting && this.retryAt > at) {
+      this.armRetry(at - now);
+    }
+    // Not waiting and too soon: this attempt came from a forced reconnect moments ago.
+  }
+
+  private readonly onOnline = (): void => this.reconnectSoon(true);
+
+  /** The browser says the network is gone: offline at once, every edit kept for later. */
+  private readonly onOffline = (): void => {
+    if (!this.started || this.fatal || !this.socket) return;
+    this.connectionId++;
+    this.closeSocket();
+    this.onClose(ABNORMAL_CLOSE);
   };
 
   private readonly onVisibilityChange = (): void => {
-    if (this.document.visibilityState === "hidden") this.flushNow();
-    else this.reconnectNow();
+    if (this.document.visibilityState === "hidden") {
+      this.hiddenAt ??= Date.now();
+      this.flushNow();
+      return;
+    }
+    const hiddenFor = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+    this.hiddenAt = null;
+    this.reconnectSoon(hiddenFor >= this.timing("staleAfterHiddenMs", STALE_AFTER_HIDDEN_MS));
   };
 
   /** Reconnects at once (new ticket) so the next room_state re-syncs this client. */
@@ -413,14 +550,21 @@ export class WsAdapter implements SyncAdapter {
     this.resetCursors();
     clearTimeout(this.retryTimer);
     clearTimeout(this.flushTimer);
+    clearTimeout(this.joinTimer);
+    clearTimeout(this.ticketTimer);
     this.retryTimer = undefined;
     this.flushTimer = undefined;
+    this.joinTimer = undefined;
+    this.ticketTimer = undefined;
     this.hadFailure = true;
     this.updateStatus();
     for (const listener of this.fatalListeners) listener(reason);
   }
 
   private onClose(code: number): void {
+    const wasJoined = this.joined;
+    clearTimeout(this.joinTimer);
+    this.joinTimer = undefined;
     this.socket = null;
     this.joined = false;
     // Offline: only the current user is shown (the header adds them); room_state rebuilds.
@@ -437,7 +581,8 @@ export class WsAdapter implements SyncAdapter {
       return;
     }
     if (code === WS_CLOSE.FORBIDDEN) return this.stop("forbidden");
-    if (code === WS_CLOSE.NOT_FOUND) return this.stop("not_found");
+    // At a (re)join the server answers "deleted" and "removed" alike; in the room, a deletion.
+    if (code === WS_CLOSE.NOT_FOUND) return this.stop(wasJoined ? "not_found" : "unavailable");
     this.scheduleReconnect();
   }
 
@@ -572,6 +717,8 @@ export class WsAdapter implements SyncAdapter {
   }
 
   private onRoomState(elements: CanvasElement[], role: Role): void {
+    clearTimeout(this.joinTimer);
+    this.joinTimer = undefined;
     this.joined = true;
     this.everJoined = true;
     this.hadFailure = false;

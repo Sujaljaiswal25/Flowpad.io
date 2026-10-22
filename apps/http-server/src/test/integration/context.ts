@@ -22,6 +22,7 @@ export function buildIntegrationApp(overrides: Partial<AppOptions> = {}) {
     secureCookies: false,
     wsNotifier: noopWsNotifier,
     authRateLimiter: createAuthRateLimiter({ limit: 1000 }),
+    authBackstopRateLimiter: createAuthRateLimiter({ limit: 5000 }),
     shareJoinRateLimiter: createShareJoinRateLimiter({ limit: 1000 }),
     ...overrides,
   });

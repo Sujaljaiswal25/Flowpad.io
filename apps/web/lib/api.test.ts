@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, createApi, NETWORK_ERROR_MESSAGE } from "./api";
+import { ApiError, createApi, NETWORK_ERROR_MESSAGE, parseRetryAfter } from "./api";
 
 const BASE = "http://localhost:4000/api/v1";
 const user = { id: "u1", name: "Ada", email: "ada@example.com", avatar: null };
@@ -185,5 +185,34 @@ describe("api client", () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${BASE}/share/a%2F..%2Fb/join`);
     expect(init.referrerPolicy).toBe("no-referrer");
+  });
+});
+
+describe("Retry-After", () => {
+  it("parses seconds and HTTP dates, ignores anything else, caps at 10 minutes", () => {
+    const now = Date.parse("2026-10-21T10:00:00Z");
+    expect(parseRetryAfter("12", now)).toBe(12_000);
+    expect(parseRetryAfter("0", now)).toBe(0);
+    expect(parseRetryAfter("Wed, 21 Oct 2026 10:00:30 GMT", now)).toBe(30_000);
+    expect(parseRetryAfter("Wed, 21 Oct 2026 09:59:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter("99999", now)).toBe(600_000);
+    expect(parseRetryAfter(null, now)).toBeUndefined();
+    expect(parseRetryAfter("soon", now)).toBeUndefined();
+    expect(parseRetryAfter("-5", now)).toBeUndefined();
+  });
+
+  it("a 429 carries the server's Retry-After on the ApiError", async () => {
+    const api = createApi(
+      BASE,
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: "RATE_LIMITED", message: "Too many requests." } }),
+          { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "7" } },
+        ),
+    );
+    const error = await api.wsTicket().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(429);
+    expect((error as ApiError).retryAfterMs).toBe(7000);
   });
 });

@@ -14,6 +14,8 @@ export function createMemoryStore(canvasId: string, initial: CanvasElement[]) {
   let persisted: CanvasElement[] = structuredClone(initial);
   let exists = true;
   let failing = false;
+  /** Off while the harness measures its heap (the snapshot log is the harness's own data). */
+  let recordSnapshots = true;
   const state = {
     members,
     /** Successful saves, in order (the last one is what the database holds). */
@@ -37,10 +39,11 @@ export function createMemoryStore(canvasId: string, initial: CanvasElement[]) {
         throw new Error("simulated database outage");
       }
       persisted = structuredClone(elements);
-      state.snapshots.push({
-        at: at.getTime(),
-        elements: new Map(persisted.map((element) => [element.id, element])),
-      });
+      if (recordSnapshots)
+        state.snapshots.push({
+          at: at.getTime(),
+          elements: new Map(persisted.map((element) => [element.id, element])),
+        });
       return "saved";
     },
     async getMembership(userId, id) {
@@ -64,6 +67,9 @@ export function createMemoryStore(canvasId: string, initial: CanvasElement[]) {
       failing = value;
     },
     isFailing: () => failing,
+    setRecordSnapshots(value: boolean) {
+      recordSnapshots = value;
+    },
     deleteCanvas() {
       exists = false;
       members.clear();

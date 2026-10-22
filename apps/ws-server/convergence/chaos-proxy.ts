@@ -1,11 +1,16 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 
 // A WebSocket proxy between ONE simulated client and the current ws-server: it delays
 // messages (keeping their order, like TCP), drops the connection, or pauses the client (both
 // directions held). It survives a server restart: each connection dials the server's
 // current port. Every message is reported to `observe` with the connection id.
+// Network modes for NEW connections (task 4.7): "refuse" (the client sees 1006 at once, as
+// with no network) and "blackhole" (the handshake never answers, as after a sleep or on a
+// captive network). freeze() holds the CURRENT connections forever (a sleeping machine: the
+// socket looks open but nothing moves); new connections are not affected.
 
 export type Direction = "up" | "down";
 
@@ -41,13 +46,35 @@ type Pipe = {
   held: { direction: Direction; text: string }[];
   /** The server closed while paused: passed on after the held messages. */
   pendingClose: number | null;
+  /** Held forever (freeze): only a kill ends it. */
+  frozen: boolean;
   dead: boolean;
 };
 
+export type NetworkMode = "up" | "refuse" | "blackhole";
+
 export function createChaosProxy(options: { serverPort(): number; observer: ProxyObserver }) {
   const http = createServer((_req, res) => res.writeHead(404).end());
-  const wss = new WebSocketServer({ server: http });
+  const wss = new WebSocketServer({ noServer: true });
+  let network: NetworkMode = "up";
+  /** Black-holed handshakes, destroyed when the network comes back or on close. */
+  const stalled = new Set<Duplex>();
+  http.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => undefined);
+    if (network === "refuse") {
+      socket.destroy();
+      return;
+    }
+    if (network === "blackhole") {
+      stalled.add(socket);
+      socket.on("close", () => stalled.delete(socket));
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
   const pipes = new Set<Pipe>();
+  /** Server sides of frozen connections whose client went away (see kill). */
+  const dangling = new Set<WebSocket>();
   let nextId = 0;
   let delayMax = 0;
   let pausedUntil = 0;
@@ -92,6 +119,7 @@ export function createChaosProxy(options: { serverPort(): number; observer: Prox
   }
 
   function schedule(pipe: Pipe, direction: Direction, payload: string) {
+    if (pipe.frozen) return; // A sleeping machine: lost, the connection is dead anyway.
     if (Date.now() < pausedUntil) {
       pipe.held.push({ direction, text: payload });
       return;
@@ -113,6 +141,14 @@ export function createChaosProxy(options: { serverPort(): number; observer: Prox
     pipes.delete(pipe);
     for (const socket of [pipe.client, pipe.server]) {
       if (!socket) continue;
+      if (pipe.frozen && socket === pipe.server) {
+        // A frozen machine's close never reaches the server: its side stays open (half-open
+        // TCP) until the server goes away or the proxy closes.
+        dangling.add(socket);
+        socket.on("close", () => dangling.delete(socket));
+        socket.on("error", () => undefined);
+        continue;
+      }
       // Our handlers ignore a dead pipe; ws's own listeners must stay (they untrack clients).
       socket.on("error", () => undefined);
       if (socket.readyState === WebSocket.OPEN && closable(code)) socket.close(code);
@@ -131,6 +167,7 @@ export function createChaosProxy(options: { serverPort(): number; observer: Prox
       timers: { up: undefined, down: undefined },
       held: [],
       pendingClose: null,
+      frozen: false,
       dead: false,
     };
     pipes.add(pipe);
@@ -149,6 +186,7 @@ export function createChaosProxy(options: { serverPort(): number; observer: Prox
     upstream.on("message", (data) => schedule(pipe, "down", text(data)));
     // Close codes pass through once everything queued before them was delivered.
     upstream.on("close", (code) => {
+      if (pipe.frozen) return; // The client never hears of it (no network).
       if (Date.now() < pausedUntil) pipe.pendingClose = code;
       else closeAfterQueued(pipe, code);
     });
@@ -191,15 +229,35 @@ export function createChaosProxy(options: { serverPort(): number; observer: Prox
       }
     },
     isPaused: () => Date.now() < pausedUntil,
+    /** How NEW connections behave (see the top). "up" also drops stalled handshakes. */
+    setNetwork(mode: NetworkMode) {
+      network = mode;
+      if (mode !== "blackhole") for (const socket of [...stalled]) socket.destroy();
+    },
+    network: () => network,
+    /** The current connections hang forever: open on both ends, nothing delivered. */
+    freeze() {
+      for (const pipe of pipes) {
+        pipe.frozen = true;
+        pipe.held.length = 0;
+        pipe.queues.up.length = 0;
+        pipe.queues.down.length = 0;
+      }
+    },
+    /** Connections currently open (frozen ones included). */
+    openCount: () => pipes.size,
     /** No message waiting anywhere. */
     idle: () =>
       [...pipes].every(
         (pipe) =>
-          pipe.queues.up.length === 0 && pipe.queues.down.length === 0 && pipe.held.length === 0,
+          pipe.frozen ||
+          (pipe.queues.up.length === 0 && pipe.queues.down.length === 0 && pipe.held.length === 0),
       ),
     async close() {
       this.resume();
+      this.setNetwork("up");
       for (const pipe of [...pipes]) kill(pipe, 1001);
+      for (const socket of dangling) socket.terminate();
       for (const socket of wss.clients) socket.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       http.closeAllConnections();

@@ -216,6 +216,12 @@ export function checkLostWrites(
     commits: readonly CommitRecord[];
     resets: readonly number[];
     lostAccessAt: number | null;
+    /**
+     * Stopped for good (a 401 goes to sign-in, no rejoin): only the copies it SENT before the
+     * stop (delivered to the server) are checked. What it made offline, or after the stop,
+     * can never be sent.
+     */
+    sentBeforeStop?: ReadonlySet<string>;
   }[],
 ): Failure[] {
   const failures: Failure[] = [];
@@ -227,6 +233,7 @@ export function checkLostWrites(
       if (!editor(record.storeRole) || !editor(record.dbRole)) continue;
       if (record.t <= lastReset) continue;
       if (client.lostAccessAt !== null && record.t <= client.lostAccessAt) continue;
+      if (client.sentBeforeStop && !client.sentBeforeStop.has(copyKey(record))) continue;
       const seen = best.get(record.id);
       if (!seen || record.version > seen.version) best.set(record.id, record);
     }
@@ -246,6 +253,42 @@ export function checkLostWrites(
       });
       if (failures.length > 10) return failures;
     }
+  }
+  return failures;
+}
+
+// ---- a deleted canvas (LLD 6.7, task 4.7 G5) ----
+
+/**
+ * After a canvas is deleted every client stops on the 4404: "not_found" ("deleted by the
+ * owner") when it was joined on the connection that got the 4404 (a room_state arrived on
+ * it), "unavailable" (the neutral text) only when that 4404 answered a rejoin.
+ */
+export function checkDeleteStops(
+  stops: readonly { client: number; reason: string | null; joined: boolean | null }[],
+): Failure[] {
+  const failures: Failure[] = [];
+  for (const stop of stops) {
+    const stopped404 = stop.reason === "not_found" || stop.reason === "unavailable";
+    if (!stopped404 || stop.joined === null) {
+      failures.push({
+        invariant: "5-errors",
+        label: "CANVAS_DELETE_NOT_SEEN",
+        rule: "LLD 6.8 (canvas-deleted closes every client with 4404)",
+        client: stop.client,
+        detail: stop,
+      });
+      continue;
+    }
+    const expected = stop.joined ? "not_found" : "unavailable";
+    if (stop.reason === expected) continue;
+    failures.push({
+      invariant: "5-errors",
+      label: "WRONG_DELETE_STOP",
+      rule: "LLD 6.7 (4404 in the room: deleted by the owner; 4404 at a rejoin: unavailable)",
+      client: stop.client,
+      detail: { ...stop, expected },
+    });
   }
   return failures;
 }

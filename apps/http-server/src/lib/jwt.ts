@@ -14,6 +14,10 @@ import { jwtVerify, SignJWT, type JWTPayload } from "jose";
 // verifier rejects the other kind, so a leaked ticket is never a session. The claim names,
 // algorithm and tolerance are shared with the WS server through `common` (jwt-claims.ts).
 
+/**
+ * TODO(hardening): no sliding renewal: a session ends 7 days after sign-in even while the
+ * user is active (a WS reconnect then gets 401 and goes to sign-in, LLD 5.2).
+ */
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const WS_TICKET_TTL_SECONDS = SHARED_WS_TICKET_TTL_SECONDS;
 export const CLOCK_TOLERANCE_SECONDS = JWT_CLOCK_TOLERANCE_SECONDS;

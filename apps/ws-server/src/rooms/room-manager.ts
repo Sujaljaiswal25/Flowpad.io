@@ -145,7 +145,12 @@ export function createRoomManager({
       if (!room) return;
       roomOf.delete(client);
       room.removeClient(client);
-      if (room.size() > 0) return;
+      if (room.size() > 0) {
+        // An editor's tab is gone: its unsaved changes may now live only in this room (no
+        // one left to resend them after a crash), so save now instead of after the debounce.
+        if (client.role !== "VIEWER" && room.isDirty()) void room.flushNow();
+        return;
+      }
       armDrop(room);
       void room.flushNow();
     },
@@ -190,6 +195,15 @@ export function createRoomManager({
     },
 
     size: () => rooms.size,
+
+    /** What this manager holds (leak checks: all zero once every room is dropped). */
+    stats: () => ({
+      rooms: rooms.size,
+      loading: loading.size,
+      dropTimers: dropTimers.size,
+      clients: roomOf.size,
+      flushTimers: [...rooms.values()].filter((room) => room.hasFlushTimer()).length,
+    }),
 
     /** Every dirty room, at once (shutdown). Failures are logged by the rooms. */
     async flushAll(): Promise<void> {

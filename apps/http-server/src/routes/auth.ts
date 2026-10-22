@@ -7,15 +7,24 @@ import {
   type WsTicketResponse,
 } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { AppError } from "../lib/app-error.js";
 import type { Jwt } from "../lib/jwt.js";
 import { hashPassword, verifyDummyPassword, verifyPassword } from "../lib/password.js";
 import { clearSessionCookie, setSessionCookie } from "../lib/session-cookie.js";
-import { authUser, createRequireAuth } from "../middleware/require-auth.js";
+import { createSessionRateLimiter, createUserRateLimiter } from "../middleware/rate-limit.js";
+import { authUser, createOptionalAuth, createRequireAuth } from "../middleware/require-auth.js";
 import { validate } from "../middleware/validate.js";
 
-type AuthRouterDeps = { prisma: PrismaClient; jwt: Jwt; secureCookies: boolean };
+type AuthRouterDeps = {
+  prisma: PrismaClient;
+  jwt: Jwt;
+  secureCookies: boolean;
+  /** Per user, after requireAuth: 60 tickets per minute (reconnects, many tabs). */
+  wsTicketRateLimiter?: RequestHandler;
+  /** me and signout: 120 per minute per session user (signout without one: per IP). */
+  sessionRateLimiter?: RequestHandler;
+};
 
 /** Never select passwordHash into a response. */
 const PUBLIC_USER = { id: true, name: true, email: true, avatar: true } as const;
@@ -41,9 +50,16 @@ export function isEmailTakenError(error: unknown): boolean {
   );
 }
 
-export function createAuthRouter({ prisma, jwt, secureCookies }: AuthRouterDeps): Router {
+export function createAuthRouter({
+  prisma,
+  jwt,
+  secureCookies,
+  wsTicketRateLimiter = createUserRateLimiter({ limit: 60 }),
+  sessionRateLimiter = createSessionRateLimiter(),
+}: AuthRouterDeps): Router {
   const router = Router();
   const requireAuth = createRequireAuth(jwt, secureCookies);
+  const optionalAuth = createOptionalAuth(jwt);
 
   const startSession = async (res: Parameters<typeof setSessionCookie>[0], userId: string) =>
     setSessionCookie(res, await jwt.signSession(userId), secureCookies);
@@ -84,13 +100,13 @@ export function createAuthRouter({ prisma, jwt, secureCookies }: AuthRouterDeps)
   });
 
   // No session needed: an expired cookie must still be removable.
-  router.post("/signout", (_req, res) => {
+  router.post("/signout", optionalAuth, sessionRateLimiter, (_req, res) => {
     clearSessionCookie(res, secureCookies);
     res.status(204).end();
   });
 
   // The one place a session is checked against the database (LLD 5.2).
-  router.get("/me", requireAuth, async (req, res) => {
+  router.get("/me", requireAuth, sessionRateLimiter, async (req, res) => {
     const user = await prisma.user.findUnique({
       where: { id: authUser(req).id },
       select: PUBLIC_USER,
@@ -103,7 +119,8 @@ export function createAuthRouter({ prisma, jwt, secureCookies }: AuthRouterDeps)
     res.json(body);
   });
 
-  router.post("/ws-ticket", requireAuth, async (req, res) => {
+  // Per user, not per IP: many users behind one NAT reconnect at once (LLD 6.7).
+  router.post("/ws-ticket", requireAuth, wsTicketRateLimiter, async (req, res) => {
     const body: WsTicketResponse = { ticket: await jwt.signWsTicket(authUser(req).id) };
     res.json(body);
   });

@@ -64,7 +64,9 @@ jobs:
       - run: pnpm test:integration
 
   # Real-time sync convergence (LLD 12, task 4.8): real ws-server and editor stores over real
-  # sockets with chaos, in memory (no database). 10 seeds here; run all 200 locally.
+  # sockets with chaos, in memory (no database). 10 seeds here; run all 200 locally. Plus the
+  # fast reconnect scenarios of task 4.7 (rejected, join-leave, sleep-wake: about 30 s); the
+  # others (storm, restart, offline, revoked) run locally with --scenario all.
   convergence:
     runs-on: ubuntu-latest
     steps:
@@ -84,15 +86,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @repo/common build
       - run: pnpm test:convergence --seeds 10 --trace-dir "$TRACE_DIR"
+      - if: ${{ !cancelled() }}
+        run: pnpm test:convergence --scenario fast --trace-dir "$TRACE_DIR" --summary "$TRACE_DIR/scenarios.json"
 
       - name: Failing seeds (replay locally with pnpm test:convergence --seed N)
         if: failure()
         run: |
-          if [ -f "$TRACE_DIR/summary.json" ]; then
-            node -e 'const s = require(process.argv[1]); for (const f of s.failures) console.log(`::error::convergence seed ${f.seed}: ${f.labels.join(", ")} (reproduces ${f.reproduces ?? "?"})`)' "$TRACE_DIR/summary.json"
-          else
-            echo "::error::no convergence summary was written"
-          fi
+          for file in summary.json scenarios.json; do
+            if [ -f "$TRACE_DIR/$file" ]; then
+              node -e 'const s = require(process.argv[1]); for (const f of s.failures) console.log(`::error::convergence seed ${f.seed}: ${f.labels.join(", ")} (reproduces ${f.reproduces || "?"})`); for (const r of s.scenarios ?? []) if (!r.ok) console.log(`::error::scenario ${r.scenario} seed ${r.seed}: ${r.labels.join(", ")}`)' "$TRACE_DIR/$file"
+            else
+              echo "::error::no convergence summary $file was written"
+            fi
+          done
 
       - uses: actions/upload-artifact@v5
         if: failure()

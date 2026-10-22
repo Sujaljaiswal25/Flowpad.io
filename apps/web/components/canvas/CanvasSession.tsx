@@ -48,6 +48,8 @@ export function CanvasSession({
       // While leaving, our own 4403 is expected: no "No access" panel.
       const reason = leaveGuard.filter(stopped);
       // The session's own sign-in redirect and loop guard (lib/auth/session-guard.ts).
+      // TODO(hardening): unsent edits (offline, then a 401) are lost with the page: offer a
+      // JSON download of the scene before going to sign-in (LLD 6.7).
       if (reason === "unauthenticated") rejectSession();
       else if (reason) setFatal(reason);
     });

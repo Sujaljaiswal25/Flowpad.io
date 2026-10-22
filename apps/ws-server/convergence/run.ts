@@ -3,6 +3,9 @@
 //   pnpm test:convergence                       200 seeds, 4 clients
 //   pnpm test:convergence --seed 17             one seed (reproduce)
 //   pnpm test:convergence --seeds 10 --clients 6 --duration 2000 --concurrency 4
+//   pnpm test:convergence --scenario storm      a task 4.7 scenario (scenarios.ts)
+//   pnpm test:convergence --scenario fast       rejected, join-leave, sleep-wake (CI)
+//   pnpm test:convergence --scenario all        every scenario, once
 //   options: --start-seed N, --summary <file>, --no-repro, --trace-dir <dir>,
 //            --debug-handles (where leaked timers and sockets were created),
 //            --no-chaos (edits only: for minimising a reproduction)
@@ -14,10 +17,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Failure } from "./invariants.js";
-import { runScenario, type RunMetrics, type RunResult } from "./scenario.js";
+import { runScenario, type RunMetrics, type RunResult, type Scenario } from "./scenario.js";
+import { FAST_SCENARIOS, SCENARIOS } from "./scenarios.js";
 import { createTrace, type Trace } from "./trace.js";
 
 const SEED_TIMEOUT_MS = 60_000;
+/** Scenarios run minutes of real time (storm, the long join/leave run). */
+const SCENARIO_TIMEOUT_MS = 300_000;
 const REPRO_RUNS = 5;
 
 function arg(name: string): string | undefined {
@@ -32,13 +38,27 @@ const num = (name: string, fallback: number) => {
   return parsed;
 };
 
+const scenarioArg = arg("scenario");
+const scenarioNames =
+  scenarioArg === undefined
+    ? []
+    : scenarioArg === "fast"
+      ? FAST_SCENARIOS
+      : scenarioArg === "all"
+        ? Object.keys(SCENARIOS)
+        : scenarioArg.split(",");
+for (const name of scenarioNames) {
+  if (!SCENARIOS[name])
+    throw new Error(`unknown scenario ${name}: ${Object.keys(SCENARIOS).join(", ")}`);
+}
 const single = arg("seed");
 const startSeed = num("start-seed", 1);
-const seedCount = single !== undefined ? 1 : num("seeds", 200);
+const seedCount = single !== undefined ? 1 : num("seeds", scenarioNames.length > 0 ? 1 : 200);
 const clients = num("clients", 4);
 const durationMs = num("duration", 1500);
-const concurrency = single !== undefined ? 1 : num("concurrency", 6);
-const repro = !process.argv.includes("--no-repro");
+// Scenarios measure time and memory: one at a time.
+const concurrency = single !== undefined || scenarioNames.length > 0 ? 1 : num("concurrency", 6);
+const repro = !process.argv.includes("--no-repro") && scenarioNames.length === 0;
 const noChaos = process.argv.includes("--no-chaos");
 const traceDir = resolve(arg("trace-dir") ?? join(tmpdir(), "excalidraw-convergence"));
 const summaryFile = resolve(arg("summary") ?? join(traceDir, "summary.json"));
@@ -58,10 +78,18 @@ if (process.argv.includes("--debug-handles")) {
   }).enable();
 }
 
-const seeds =
+const seedList =
   single !== undefined
     ? [Number(single)]
     : Array.from({ length: seedCount }, (_, i) => startSeed + i);
+/** One job per seed (random runs), or per scenario and seed. */
+type Job = { seed: number; scenario?: Scenario };
+const jobs: Job[] =
+  scenarioNames.length === 0
+    ? seedList.map((seed) => ({ seed }))
+    : scenarioNames.flatMap((name) =>
+        seedList.map((seed) => ({ seed, scenario: SCENARIOS[name] })),
+      );
 
 function timeoutResult(seed: number, trace: Trace): RunResult {
   const failure: Failure = {
@@ -75,19 +103,23 @@ function timeoutResult(seed: number, trace: Trace): RunResult {
     ok: false,
     failures: [failure],
     metrics: {} as RunMetrics,
+    thresholds: [],
     trace,
   };
 }
 
-async function runSeed(seed: number): Promise<RunResult> {
+async function runSeed(seed: number, scenario?: Scenario): Promise<RunResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const trace = createTrace();
   const timeout = new Promise<RunResult>((done) => {
-    timer = setTimeout(() => done(timeoutResult(seed, trace)), SEED_TIMEOUT_MS);
+    timer = setTimeout(
+      () => done(timeoutResult(seed, trace)),
+      scenario ? SCENARIO_TIMEOUT_MS : SEED_TIMEOUT_MS,
+    );
   });
   try {
     return await Promise.race([
-      runScenario({ seed, clients, durationMs, trace, noChaos }),
+      runScenario({ seed, clients, durationMs, trace, noChaos, scenario }),
       timeout,
     ]);
   } catch (error) {
@@ -154,17 +186,50 @@ async function main() {
   const failed: FailedSeed[] = [];
   let next = 0;
 
+  const scenarioResults: {
+    scenario: string;
+    seed: number;
+    ok: boolean;
+    seconds: number;
+    result: RunResult;
+  }[] = [];
   const worker = async () => {
-    while (next < seeds.length) {
-      const seed = seeds[next++]!;
-      const result = await runSeed(seed);
+    while (next < jobs.length) {
+      const { seed, scenario } = jobs[next++]!;
+      const jobStarted = Date.now();
+      const result = await runSeed(seed, scenario);
       results.push(result);
+      const name = scenario ? `${scenario.name} seed ${seed}` : `seed ${seed}`;
+      if (scenario) {
+        const seconds = Math.round((Date.now() - jobStarted) / 100) / 10;
+        scenarioResults.push({ scenario: scenario.name, seed, ok: result.ok, seconds, result });
+        console.log(`${name}: ${result.ok ? "ok" : "FAIL"} (${seconds} s)`);
+        for (const t of result.thresholds) {
+          const actual = Number.isFinite(t.actual) ? Math.round(t.actual * 10) / 10 : "never";
+          console.log(
+            `  ${t.ok ? "pass" : "FAIL"} ${t.name}: ${actual} (limit ${t.limit} ${t.unit})`,
+          );
+        }
+        const extra = result.metrics?.scenario ?? {};
+        if (Object.keys(extra).length > 0) {
+          console.log(
+            `  ${Object.entries(extra)
+              .map(([k, v]) => `${k} ${Math.round(v * 10) / 10}`)
+              .join(", ")}`,
+          );
+        }
+        if (result.metrics?.messages !== undefined) {
+          console.log(
+            `  messages ${result.metrics.messages}, ticket requests ${result.metrics.ticketRequests}, max sends per copy ${result.metrics.maxSendsPerCopy}, flushes ${result.metrics.flushes}`,
+          );
+        }
+      }
       if (result.ok) {
-        if (single !== undefined) console.log(`seed ${seed}: ok`);
+        if (single !== undefined && !scenario) console.log(`seed ${seed}: ok`);
         continue;
       }
       const trace = writeTrace(result);
-      console.log(`seed ${seed}: FAIL ${labels(result).join(", ")}`);
+      console.log(`${name}: FAIL ${labels(result).join(", ")}`);
       console.log(`  trace: ${trace}`);
       failed.push({
         seed,
@@ -275,6 +340,17 @@ async function main() {
         seeds: results.length,
         passed: ok,
         failed: failed.length,
+        scenarios: scenarioResults.map(({ scenario, seed, ok, seconds, result }) => ({
+          scenario,
+          seed,
+          ok,
+          seconds,
+          thresholds: result.thresholds,
+          metrics: result.metrics?.scenario,
+          messages: result.metrics?.messages,
+          ticketRequests: result.metrics?.ticketRequests,
+          labels: labels(result),
+        })),
         clients,
         durationMs,
         openHandles: leaks,

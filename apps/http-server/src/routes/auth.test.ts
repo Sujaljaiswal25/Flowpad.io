@@ -22,7 +22,7 @@ describe("/auth responses", () => {
   });
 
   it("are no-store when rate limited", async () => {
-    const app = buildTestApp({ authRateLimiter: createAuthRateLimiter({ limit: 0 }) });
+    const app = buildTestApp({ authBackstopRateLimiter: createAuthRateLimiter({ limit: 0 }) });
     const res = await request(app).get("/api/v1/auth/me");
     expect(res.status).toBe(429);
     expect(res.headers["cache-control"]).toBe("no-store");

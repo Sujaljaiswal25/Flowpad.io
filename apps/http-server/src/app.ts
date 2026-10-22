@@ -14,6 +14,7 @@ import { notFound } from "./middleware/not-found.js";
 import { originCheck } from "./middleware/origin-check.js";
 import {
   createAuthRateLimiter,
+  createSessionRateLimiter,
   createShareJoinRateLimiter,
   createUserRateLimiter,
 } from "./middleware/rate-limit.js";
@@ -39,8 +40,14 @@ export type AppOptions = {
   secureCookies: boolean;
   /** Tells the WS server about member changes and deleted canvases (after each commit). */
   wsNotifier: WsNotifier;
-  /** Defaults to 10 requests per minute per IP. Tests pass a tiny one. */
+  /** signup and signin: 10 requests per minute per IP by default. Tests pass a tiny one. */
   authRateLimiter?: RequestHandler;
+  /** Every /auth path: a 300 per minute per IP backstop by default. */
+  authBackstopRateLimiter?: RequestHandler;
+  /** POST /auth/ws-ticket: 60 per minute per user by default. */
+  wsTicketRateLimiter?: RequestHandler;
+  /** GET /auth/me and POST /auth/signout: 120 per minute per user by default. */
+  sessionRateLimiter?: RequestHandler;
   /** Defaults to 10 thumbnail uploads per minute per user. */
   thumbnailRateLimiter?: RequestHandler;
   /** Defaults to 30 requests per minute per IP on /share/*. */
@@ -62,6 +69,9 @@ export function createApp({
   secureCookies,
   wsNotifier,
   authRateLimiter = createAuthRateLimiter(),
+  authBackstopRateLimiter = createAuthRateLimiter({ limit: 300 }),
+  wsTicketRateLimiter = createUserRateLimiter({ limit: 60 }),
+  sessionRateLimiter = createSessionRateLimiter(),
   thumbnailRateLimiter = createUserRateLimiter(),
   shareJoinRateLimiter = createShareJoinRateLimiter(),
   shareLinkRateLimiter = createUserRateLimiter({ limit: 20 }),
@@ -84,16 +94,28 @@ export function createApp({
   app.use(pinoHttp({ logger, serializers: { req: redactRequest } }));
   app.use(helmet());
   app.use(
-    cors({ origin: (requestOrigin, cb) => cb(null, requestOrigin === origin), credentials: true }),
+    cors({
+      origin: (requestOrigin, cb) => cb(null, requestOrigin === origin),
+      credentials: true,
+      // The WS adapter waits as long as a 429 says (LLD 6.7).
+      exposedHeaders: ["Retry-After"],
+    }),
   );
   app.use(originCheck(origin));
-  app.use("/api/v1/auth", noStore, authRateLimiter);
+  // Strict per IP only where passwords are guessed; ws-ticket, me and signout are limited
+  // per user in the router (50 users behind one NAT must all reconnect), with a per-IP
+  // backstop over every /auth path.
+  app.use("/api/v1/auth", noStore, authBackstopRateLimiter);
+  app.use(["/api/v1/auth/signup", "/api/v1/auth/signin"], authRateLimiter);
   app.use("/api/v1/share", noStore, shareJoinRateLimiter);
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
   app.use("/api/v1", healthRouter);
-  app.use("/api/v1/auth", createAuthRouter({ prisma, jwt, secureCookies }));
+  app.use(
+    "/api/v1/auth",
+    createAuthRouter({ prisma, jwt, secureCookies, wsTicketRateLimiter, sessionRateLimiter }),
+  );
   app.use("/api/v1/share", createShareRouter({ shareLinkService, requireAuth }));
   // Before the canvases router, so these paths do not run its requireAuth as well.
   app.use(

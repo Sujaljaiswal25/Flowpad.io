@@ -30,10 +30,32 @@ export type ClientErrorCode = ErrorCode | "NETWORK_ERROR";
 export const NETWORK_ERROR_MESSAGE = "Can't reach the server. Check your connection and try again.";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
 
+/** Retry-After is never trusted beyond this. */
+const MAX_RETRY_AFTER_MS = 10 * 60_000;
+
+/** A Retry-After header (seconds, or an HTTP date) in ms from `now`; undefined if absent or bad. */
+export function parseRetryAfter(
+  value: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (value === null) return undefined;
+  const text = value.trim();
+  let ms: number;
+  if (/^\d+$/.test(text)) ms = Number(text) * 1000;
+  else {
+    const at = Date.parse(text);
+    if (!/[a-z]/i.test(text) || Number.isNaN(at)) return undefined;
+    ms = Math.max(0, at - now);
+  }
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
+
 export class ApiError extends Error {
   readonly code: ClientErrorCode;
   readonly status: number;
   readonly details: unknown;
+  /** From the Retry-After header of a 429 or 503, when the server sent one. */
+  retryAfterMs?: number;
 
   constructor(code: ClientErrorCode, status: number, message: string, details?: unknown) {
     super(message);
@@ -81,7 +103,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
       const parsed = apiErrorSchema.safeParse(await readJson(response));
       if (!parsed.success) throw new ApiError("INTERNAL", response.status, UNEXPECTED_MESSAGE);
       const { code, message, details } = parsed.data.error;
-      throw new ApiError(code, response.status, message, details);
+      const error = new ApiError(code, response.status, message, details);
+      const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+      if (retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
+      throw error;
     }
     return response;
   }
