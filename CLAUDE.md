@@ -179,7 +179,9 @@ packages/
                           getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
                           findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
                           viewport.ts (screenToScene,
-                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts, env.ts,
+                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts,
+                          diagram-layout.ts (specToElements with dagre, estimateTextSize; imported
+                          as @repo/common/diagram-layout, not from the index), env.ts,
                           api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
                           roles and hasRole, canvas request/response schemas, isCanvasId,
                           share link schemas, isShareToken), share-links.ts (decideJoin,
@@ -307,9 +309,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 5.1 Gemini client.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 5.1 Gemini client, 5.2 layout and conversion.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 5.2 dagre layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.5 prompt panel, 5.6 insert as one undo step, 5.7 prompt test set.
+- Now: 5.3 daily counter, 5.4 generate endpoint, 5.5 prompt panel, 5.6 insert as one undo step, 5.7 prompt test set.
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
 Patterns every change must follow:
