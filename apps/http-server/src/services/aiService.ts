@@ -53,6 +53,9 @@ export function createAiService({ usageService, geminiClient, layout, logger }: 
       const reservation = await usageService.reserve(userId);
       let succeeded = false;
       try {
+        // TODO(hardening): a client disconnect cancels nothing, so a success spends the slot
+        // and the result is lost. Pass an AbortSignal from res.on("close") into this call, so
+        // a disconnect stops it and refunds the slot (LLD 5.5).
         const spec = await geminiClient.generateDiagram(prompt);
         const response = aiGenerateResponseSchema.parse({
           elements: layout(spec),

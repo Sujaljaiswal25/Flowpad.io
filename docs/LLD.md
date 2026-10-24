@@ -403,6 +403,8 @@ The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.
 7. Return `{elements, usage: {used, limit}}`. The client inserts them at the viewport center as one history entry and syncs them like any other edit.
 8. Failures (code: `services/aiService.ts`). The route chain is `requireAuth`, `requireRole(EDITOR)`, a per-user limit (10 per minute, `RATE_LIMITED`), then body validation; all responses are `no-store`. Everything after the reserve (Gemini, layout, parsing the answer with `aiGenerateResponseSchema`) runs inside one `try`, and the slot is refunded exactly once, in the `finally`, for the day the reserve returned. Only `AI_FAILED`, `AI_BUSY`, `AI_UNAVAILABLE` and `DAILY_LIMIT_REACHED` reach the client as they are; any other error becomes `AI_FAILED` with the fixed message, logged as `{ errorName }` only. A failed refund is logged the same way and never changes the response. Without `GEMINI_API_KEY` the server still starts and every call answers `503 AI_UNAVAILABLE` (refunded). The server never writes the elements to the canvas.
 
+**Known behavior: client disconnects mid-request.** Nothing is cancelled. A successful Gemini call still spends the slot and the result is lost; a failed call refunds it once. pino-http logs the request as `request aborted` with `statusCode` 200 when the socket closes, and does not log the response sent afterwards. TODO(hardening): pass an `AbortSignal` from `res.on("close")` into the Gemini call, so a disconnect stops it and refunds the slot.
+
 The prompt is never stored and never logged. Only the prompt text goes to Gemini.
 
 ### 5.6 Account deletion
