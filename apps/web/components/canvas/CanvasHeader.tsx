@@ -3,11 +3,13 @@
 import type { Role } from "@repo/common";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { aiPanelVisible } from "../../lib/ai/ai-panel";
 import { effectiveRole } from "../../lib/canvas/read-only-ui";
 import { useEditorStore } from "../../lib/store/editor-store-context";
 import type { SyncStatus } from "../../lib/sync/sync-adapter";
 import { createDelayedStatus, STATUS_LABELS } from "../../lib/sync/status-label";
 import type { WsAdapter } from "../../lib/sync/ws-adapter";
+import { AI_PANEL_ID } from "./AiPanel";
 import styles from "./CanvasHeader.module.css";
 import { PresenceList } from "./PresenceList";
 import { MembersDialog } from "./MembersDialog";
@@ -21,6 +23,9 @@ interface CanvasHeaderProps {
   pageRole: Role;
   /** Non-owners: leave the canvas (MembersDialog). Rejects on failure. */
   onLeave(): Promise<void>;
+  /** Whether the AI card is open (CanvasSession renders it). */
+  aiOpen: boolean;
+  onAiToggle(): void;
 }
 
 /**
@@ -29,11 +34,19 @@ interface CanvasHeaderProps {
  * others, Members (read-only, with Leave). UX only: the server checks the role again. The
  * role follows room_state and role_changed live.
  */
-export function CanvasHeader({ canvasId, title, adapter, pageRole, onLeave }: CanvasHeaderProps) {
-  const role = effectiveRole(
-    pageRole,
-    useEditorStore((state) => state.role),
-  );
+export function CanvasHeader({
+  canvasId,
+  title,
+  adapter,
+  pageRole,
+  onLeave,
+  aiOpen,
+  onAiToggle,
+}: CanvasHeaderProps) {
+  const liveRole = useEditorStore((state) => state.role);
+  const role = effectiveRole(pageRole, liveRole);
+  // The AI toggle follows the store role only, like the panel (never the page's GET role).
+  const showAi = aiPanelVisible(liveRole);
   const canShare = role === "OWNER";
   const [status, setStatus] = useState<SyncStatus>(adapter.status);
   const [sharing, setSharing] = useState(false);
@@ -67,6 +80,18 @@ export function CanvasHeader({ canvasId, title, adapter, pageRole, onLeave }: Ca
         </span>
         {role === "VIEWER" && <span className={styles.viewOnly}>View only</span>}
         <PresenceList />
+        {showAi && (
+          <button
+            type="button"
+            className={styles.ai}
+            aria-expanded={aiOpen}
+            aria-controls={AI_PANEL_ID}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onAiToggle}
+          >
+            AI
+          </button>
+        )}
         {
           <button
             ref={shareRef}

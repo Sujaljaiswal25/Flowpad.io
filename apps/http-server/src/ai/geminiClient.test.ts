@@ -1,5 +1,5 @@
 import { ApiError, type GenerateContentParameters } from "@google/genai";
-import { AI_MESSAGES, DIAGRAM_LABEL_MAX, type DiagramSpec } from "@repo/common";
+import { AI_MESSAGES, DIAGRAM_LABEL_MAX, DIAGRAM_MAX_NODES, type DiagramSpec } from "@repo/common";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { AppError } from "../lib/app-error.js";
 import { captureLogger } from "../test/test-app.js";
@@ -113,6 +113,24 @@ describe("createGeminiClient", () => {
     expect(retry).toContain(PROMPT);
     expect(retry).toContain('Edge to \\"deploy\\" does not match any node id');
     expect(generateContent.mock.calls[1]![0].config?.systemInstruction).toBe(SYSTEM_INSTRUCTION);
+  });
+
+  it("retries once when the answer has more nodes than zod allows", async () => {
+    // The Gemini schema has no maxItems (Google rejects it), so zod enforces the limit.
+    const tooMany = {
+      direction: "TB",
+      nodes: Array.from({ length: DIAGRAM_MAX_NODES + 1 }, (_, i) => ({
+        id: `n${i}`,
+        label: `Step ${i}`,
+        shape: "rectangle",
+      })),
+      edges: [],
+    };
+    const { client, generateContent } = setup([answer(tooMany), answer(validSpec)]);
+    await expect(client.generateDiagram(PROMPT)).resolves.toEqual(validSpec);
+
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect(sentText(generateContent.mock.calls[1]![0])).toContain("nodes");
   });
 
   it.each([
@@ -231,6 +249,41 @@ describe("createGeminiClient", () => {
     expect(generateContent).not.toHaveBeenCalled();
   });
 
+  /** The error body Gemini sends, as the SDK puts it in `ApiError.message`. */
+  const googleBody = (status: string, message: string) =>
+    JSON.stringify({ error: { code: 400, message, status } });
+
+  it.each([
+    [
+      "a normal error body",
+      googleBody("INVALID_ARGUMENT", "Request contains an invalid argument."),
+      "INVALID_ARGUMENT",
+    ],
+    [
+      "a streamed error body",
+      `got status: 400. ${googleBody("INVALID_ARGUMENT", "Bad")}`,
+      "INVALID_ARGUMENT",
+    ],
+    ["a body that is not JSON", "Invalid argument", "UNPARSED"],
+    ["a status that is not an enum name", googleBody("Bad Request", "Bad"), "UNPARSED"],
+    ["a status that echoes the prompt", googleBody(PROMPT, "Bad"), "UNPARSED"],
+    [
+      "a message that echoes the prompt",
+      googleBody("INVALID_ARGUMENT", `Bad: ${PROMPT}`),
+      "INVALID_ARGUMENT",
+    ],
+  ])("logs Google's error status from %s, never the message", async (_name, message, expected) => {
+    const { client, lines } = setup([fail(new ApiError({ message, status: 400 }))]);
+    await expect(client.generateDiagram(PROMPT)).rejects.toMatchObject({ code: "AI_FAILED" });
+
+    const logged = JSON.parse(lines.at(-1)!) as Record<string, unknown>;
+    expect(logged).toMatchObject({ model: MODEL, status: 400, googleStatus: expected });
+    const all = lines.join("");
+    expect(all).not.toContain("invalid argument");
+    expect(all).not.toContain("Bad");
+    for (const fragment of PROMPT_FRAGMENTS) expect(all).not.toContain(fragment);
+  });
+
   it("never logs the prompt, even when Gemini's answer or error echoes it", async () => {
     // Duplicate ids built from the prompt make the zod messages quote it.
     const echo = {
@@ -301,7 +354,11 @@ describe("DIAGRAM_JSON_SCHEMA", () => {
     expect([...keywords(DIAGRAM_JSON_SCHEMA)].filter((key) => !SUPPORTED.has(key))).toEqual([]);
   });
 
-  it("keeps the shape and limits of the zod schema", () => {
+  it("has no maxItems anywhere: Google rejects large ones with 400 INVALID_ARGUMENT", () => {
+    expect(keywords(DIAGRAM_JSON_SCHEMA).has("maxItems")).toBe(false);
+  });
+
+  it("keeps the shape of the zod schema", () => {
     expect(DIAGRAM_JSON_SCHEMA).toMatchObject({
       type: "object",
       required: ["direction", "nodes", "edges"],
@@ -309,7 +366,6 @@ describe("DIAGRAM_JSON_SCHEMA", () => {
         direction: { enum: ["TB", "LR"] },
         nodes: {
           minItems: 1,
-          maxItems: 40,
           items: {
             required: ["id", "label", "shape"],
             properties: {
@@ -319,7 +375,6 @@ describe("DIAGRAM_JSON_SCHEMA", () => {
           },
         },
         edges: {
-          maxItems: 80,
           items: {
             required: ["from", "to"],
             properties: { label: { description: `At most ${DIAGRAM_LABEL_MAX} characters.` } },

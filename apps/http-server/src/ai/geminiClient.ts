@@ -6,7 +6,8 @@ import { AppError } from "../lib/app-error.js";
 import { SYSTEM_INSTRUCTION } from "./systemInstruction.js";
 
 // Turns a prompt into a validated DiagramSpec (LLD 5.5). The prompt is never stored or
-// logged (CLAUDE.md rule 23). Log lines carry the model, HTTP status and error name only:
+// logged (CLAUDE.md rule 23). Log lines carry the model, HTTP status, Google's error status
+// (an enum name such as INVALID_ARGUMENT) and error name only:
 // never the prompt, Gemini's answer, zod messages about it or an SDK error message, since
 // any of them can echo the prompt.
 
@@ -18,6 +19,9 @@ const RETRY_ISSUE_LIMIT = 10;
 
 /** A 400 that means the key is wrong (Gemini sends 400 API_KEY_INVALID, not 401). */
 const KEY_REJECTED = /API_KEY_INVALID|API key not valid/i;
+
+/** Google's error status is an enum name such as INVALID_ARGUMENT. */
+const GOOGLE_STATUS = /^[A-Z_]+$/;
 
 /** The part of the SDK this client uses, so tests can pass a fake. */
 export type GeminiSdk = {
@@ -74,11 +78,13 @@ type JsonSchema = Record<string, unknown>;
 /**
  * Keeps the keywords Gemini supports, walking `properties` and `items` (all the spec
  * uses). A string length limit becomes a description; zod still enforces it afterwards.
+ * maxItems is dropped too: Google rejects large maxItems on arrays of objects with
+ * 400 INVALID_ARGUMENT (schema too complex to serve), so zod enforces those limits.
  */
 function toGeminiSchema(schema: JsonSchema): JsonSchema {
   const result: JsonSchema = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (!GEMINI_KEYWORDS.has(key)) continue;
+    if (!GEMINI_KEYWORDS.has(key) || key === "maxItems") continue;
     if (key === "properties") {
       result[key] = Object.fromEntries(
         Object.entries(value as Record<string, JsonSchema>).map(([name, child]) => [
@@ -118,6 +124,23 @@ function check(text: string | undefined): { spec: DiagramSpec } | { problem: str
   return { problem: ["The diagram spec was invalid:", ...issues].join("\n") };
 }
 
+/**
+ * Google's error status from the SDK error message (the JSON error body, sometimes after a
+ * prefix), or "UNPARSED". Only this enum name is logged, never the message, which can echo
+ * the prompt.
+ */
+function googleStatus(message: string): string {
+  const start = message.indexOf("{");
+  if (start === -1) return "UNPARSED";
+  try {
+    const body = JSON.parse(message.slice(start)) as { error?: { status?: unknown } };
+    const status = body.error?.status;
+    return typeof status === "string" && GOOGLE_STATUS.test(status) ? status : "UNPARSED";
+  } catch {
+    return "UNPARSED";
+  }
+}
+
 const aiFailed = () => new AppError("AI_FAILED", 502, AI_MESSAGES.failed);
 const aiUnavailable = () => new AppError("AI_UNAVAILABLE", 503, AI_MESSAGES.unavailable);
 
@@ -138,7 +161,7 @@ export function createGeminiClient({
       return aiFailed();
     }
     if (error instanceof ApiError) {
-      const log = { model, status: error.status };
+      const log = { model, status: error.status, googleStatus: googleStatus(error.message) };
       if (error.status === 429) {
         logger.warn(log, "Gemini rate limit reached");
         return new AppError("AI_BUSY", 503, AI_MESSAGES.busy);

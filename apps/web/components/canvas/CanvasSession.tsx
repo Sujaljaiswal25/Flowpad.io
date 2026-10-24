@@ -10,6 +10,7 @@ import { WsAdapter, type WsFatal } from "../../lib/sync/ws-adapter";
 import { useSession } from "../auth/SessionProvider";
 import { EditorLoader } from "../editor/EditorLoader";
 import { StatusMessage, type Status } from "../editor/StatusMessage";
+import { AiPanel } from "./AiPanel";
 import { CanvasHeader } from "./CanvasHeader";
 import { CanvasProblem } from "./CanvasProblem";
 import { ThumbnailUploader } from "./ThumbnailUploader";
@@ -39,6 +40,7 @@ export function CanvasSession({
   const [fatal, setFatal] = useState<Exclude<WsFatal, "unauthenticated"> | null>(null);
   const [notice, setNotice] = useState<Status | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
+  const [aiOpen, setAiOpen] = useState(false);
 
   useEffect(() => {
     const offNotice = adapter.subscribeNotice((text, kind) =>
@@ -106,7 +108,11 @@ export function CanvasSession({
             adapter={adapter}
             pageRole={role}
             onLeave={leave}
+            aiOpen={aiOpen}
+            onAiToggle={() => setAiOpen((open) => !open)}
           />
+          {/* Outside the canvas container; renders nothing for a viewer. Insertion: task 5.6. */}
+          <AiPanel canvasId={canvasId} open={aiOpen} onClose={() => setAiOpen(false)} />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
         </>

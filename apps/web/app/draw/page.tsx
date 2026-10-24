@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AiSignInHint } from "../../components/editor/AiSignInHint";
 import { EditorLoader } from "../../components/editor/EditorLoader";
 
 export const metadata: Metadata = {
@@ -6,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function DrawPage() {
-  return <EditorLoader />;
+  return <EditorLoader header={<AiSignInHint />} />;
 }

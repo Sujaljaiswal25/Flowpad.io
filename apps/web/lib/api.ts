@@ -1,4 +1,6 @@
 import {
+  aiGenerateResponseSchema,
+  aiUsageResponseSchema,
   apiErrorSchema,
   canvasDetailResponseSchema,
   canvasListResponseSchema,
@@ -10,6 +12,7 @@ import {
   shareLinkResponseSchema,
   userResponseSchema,
   wsTicketResponseSchema,
+  type AiGenerateBody,
   type ChangeMemberRoleBody,
   type CreateCanvasBody,
   type CreateShareLinkBody,
@@ -170,6 +173,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = (input, init) => f
         undefined,
         { referrerPolicy: "no-referrer" },
       ),
+    /** The prompt goes only in the body: never in the URL, never stored or logged (rule 23). */
+    generateDiagram: (id: string, prompt: string) =>
+      request("POST", `${canvasPath(id)}/ai/generate`, aiGenerateResponseSchema, {
+        prompt,
+      } satisfies AiGenerateBody),
+    getAiUsage: () => request("GET", "/ai/usage", aiUsageResponseSchema),
   };
 }
 

@@ -186,6 +186,52 @@ describe("api client", () => {
     expect(url).toBe(`${BASE}/share/a%2F..%2Fb/join`);
     expect(init.referrerPolicy).toBe("no-referrer");
   });
+
+  it("POSTs the prompt to the canvas generate route and parses the answer", async () => {
+    const answer = { elements: [], usage: { used: 4, limit: 15 } };
+    const fetchImpl = vi.fn(async () => jsonResponse(200, answer));
+    const result = await createApi(BASE, fetchImpl).generateDiagram("c/1", "CI/CD flow");
+    expect(result).toEqual(answer);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/canvases/c%2F1/ai/generate`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ prompt: "CI/CD flow" });
+  });
+
+  it("an answer that fails the shared schema is INTERNAL", async () => {
+    const fetchImpl = async () => jsonResponse(200, { elements: [{ id: 1 }], usage: {} });
+    const error = await createApi(BASE, fetchImpl)
+      .generateDiagram("c1", "flow")
+      .catch((e: unknown) => e);
+    expect((error as ApiError).code).toBe("INTERNAL");
+  });
+
+  it("a daily limit 429 keeps its usage details", async () => {
+    const details = { used: 15, limit: 15, resetsAt: "2026-10-25T00:00:00.000Z" };
+    const fetchImpl = async () =>
+      jsonResponse(429, {
+        error: {
+          code: "DAILY_LIMIT_REACHED",
+          message: "You have reached your daily limit.",
+          details,
+        },
+      });
+    const error = await createApi(BASE, fetchImpl)
+      .generateDiagram("c1", "flow")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe("DAILY_LIMIT_REACHED");
+    expect((error as ApiError).details).toEqual(details);
+  });
+
+  it("GETs /ai/usage", async () => {
+    const usage = { used: 3, limit: 15, resetsAt: "2026-10-25T00:00:00.000Z" };
+    const fetchImpl = vi.fn(async () => jsonResponse(200, usage));
+    await expect(createApi(BASE, fetchImpl).getAiUsage()).resolves.toEqual(usage);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/ai/usage`);
+    expect(init.method).toBe("GET");
+  });
 });
 
 describe("Retry-After", () => {

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TOOLBAR_TOOLS } from "../store/tools";
-import { SHORTCUTS, isPanKey, shortcutAction, shortcutAllowed } from "./shortcuts";
+import { SHORTCUTS, isPanKey, isTypingTarget, shortcutAction, shortcutAllowed } from "./shortcuts";
 import type { ShortcutAction } from "./shortcuts";
 import type { KeyInput } from "./shortcuts";
 
@@ -245,5 +245,45 @@ describe("shortcutAllowed (per role)", () => {
     ["text", { type: "tool", tool: "text" }],
   ] as [string, ShortcutAction][])("a viewer cannot use %s", (_name, action) => {
     expect(shortcutAllowed(action, false)).toBe(false);
+  });
+});
+
+// Every keydown and clipboard handler that acts on the canvas (useShortcuts: tools, Space,
+// Delete, Backspace, undo/redo, Escape; useClipboard: copy, cut, paste; MainMenu: save,
+// open) returns early on isTypingTarget, so typing in a field (the AI panel's textarea)
+// never triggers them. Unit tests run without a DOM: these stand-ins are the classes it checks.
+describe("isTypingTarget", () => {
+  class FakeElement {
+    isContentEditable = false;
+  }
+  class FakeInput extends FakeElement {}
+  class FakeTextArea extends FakeElement {}
+  class FakeSelect extends FakeElement {}
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const stubDom = () => {
+    vi.stubGlobal("HTMLElement", FakeElement);
+    vi.stubGlobal("HTMLInputElement", FakeInput);
+    vi.stubGlobal("HTMLTextAreaElement", FakeTextArea);
+    vi.stubGlobal("HTMLSelectElement", FakeSelect);
+  };
+
+  it("is true for a textarea, an input, a select and contenteditable", () => {
+    stubDom();
+    const editable = new FakeElement();
+    editable.isContentEditable = true;
+    for (const target of [new FakeTextArea(), new FakeInput(), new FakeSelect(), editable]) {
+      expect(isTypingTarget(target as unknown as EventTarget)).toBe(true);
+    }
+  });
+
+  it("is false for other elements, null, and without a DOM", () => {
+    expect(isTypingTarget(null)).toBe(false);
+    stubDom();
+    expect(isTypingTarget(new FakeElement() as unknown as EventTarget)).toBe(false);
+    expect(isTypingTarget(null)).toBe(false);
   });
 });
