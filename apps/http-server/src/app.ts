@@ -1,3 +1,4 @@
+import { specToElements } from "@repo/common/diagram-layout";
 import type { PrismaClient } from "@repo/db";
 import cookieParser from "cookie-parser";
 import cors from "cors";
@@ -5,6 +6,7 @@ import express, { type Express, type RequestHandler, type Router } from "express
 import helmet from "helmet";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
+import type { GeminiClient } from "./ai/geminiClient.js";
 import { createJwt } from "./lib/jwt.js";
 import { redactRequest } from "./lib/logger.js";
 import type { WsNotifier } from "./lib/ws-notifier.js";
@@ -19,15 +21,19 @@ import {
   createUserRateLimiter,
 } from "./middleware/rate-limit.js";
 import { createRequireAuth } from "./middleware/require-auth.js";
+import { createAiRouter } from "./routes/ai.js";
+import { createAiGenerateRouter } from "./routes/aiGenerate.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCanvasesRouter } from "./routes/canvases.js";
 import { createMembersRouter } from "./routes/members.js";
 import { healthRouter } from "./routes/health.js";
 import { createShareRouter } from "./routes/share.js";
 import { createShareLinksRouter } from "./routes/shareLinks.js";
+import { createAiService, type AiLayout } from "./services/aiService.js";
 import { createCanvasService } from "./services/canvasService.js";
 import { createMembersService } from "./services/membersService.js";
 import { createShareLinkService } from "./services/shareLinkService.js";
+import { createUsageService } from "./services/usageService.js";
 
 export type AppOptions = {
   /** WEB_ORIGIN from config; normalized here with `new URL(...).origin`. */
@@ -40,6 +46,12 @@ export type AppOptions = {
   secureCookies: boolean;
   /** Tells the WS server about member changes and deleted canvases (after each commit). */
   wsNotifier: WsNotifier;
+  /** AI_DAILY_LIMIT: AI prompts per user per UTC day. */
+  aiDailyLimit: number;
+  /** Prompt -> DiagramSpec. Without GEMINI_API_KEY its calls throw AI_UNAVAILABLE. */
+  geminiClient: GeminiClient;
+  /** DiagramSpec -> elements: specToElements by default. Tests swap it. */
+  aiLayout?: AiLayout;
   /** signup and signin: 10 requests per minute per IP by default. Tests pass a tiny one. */
   authRateLimiter?: RequestHandler;
   /** Every /auth path: a 300 per minute per IP backstop by default. */
@@ -54,7 +66,9 @@ export type AppOptions = {
   shareJoinRateLimiter?: RequestHandler;
   /** Defaults to 20 share link creates or resets per minute per user. */
   shareLinkRateLimiter?: RequestHandler;
-  /** The server clock (share link expiry). Tests pin it. */
+  /** Defaults to 10 AI generate calls per minute per user. */
+  aiGenerateRateLimiter?: RequestHandler;
+  /** The server clock (share link expiry, the AI daily counter's UTC day). Tests pin it. */
   now?: () => Date;
   /** Extra routes under /api/v1, mounted before the 404 handler (tests only). */
   testRoutes?: Router;
@@ -68,6 +82,9 @@ export function createApp({
   jwtSecret,
   secureCookies,
   wsNotifier,
+  aiDailyLimit,
+  geminiClient,
+  aiLayout = specToElements,
   authRateLimiter = createAuthRateLimiter(),
   authBackstopRateLimiter = createAuthRateLimiter({ limit: 300 }),
   wsTicketRateLimiter = createUserRateLimiter({ limit: 60 }),
@@ -75,6 +92,7 @@ export function createApp({
   thumbnailRateLimiter = createUserRateLimiter(),
   shareJoinRateLimiter = createShareJoinRateLimiter(),
   shareLinkRateLimiter = createUserRateLimiter({ limit: 20 }),
+  aiGenerateRateLimiter = createUserRateLimiter(),
   now = () => new Date(),
   testRoutes,
 }: AppOptions): Express {
@@ -84,6 +102,8 @@ export function createApp({
   const canvasService = createCanvasService(prisma);
   const membersService = createMembersService(prisma);
   const shareLinkService = createShareLinkService(prisma, { webOrigin: origin, now });
+  const usageService = createUsageService(prisma, { limit: aiDailyLimit, now, logger });
+  const aiService = createAiService({ usageService, geminiClient, layout: aiLayout, logger });
   const app = express();
 
   // TODO(hosting): off, so req.ip is the socket address and X-Forwarded-For cannot change
@@ -139,9 +159,20 @@ export function createApp({
     }),
   );
   app.use(
+    "/api/v1/canvases/:id/ai",
+    noStore,
+    createAiGenerateRouter({
+      aiService,
+      findRole: canvasService.findRole,
+      requireAuth,
+      aiGenerateRateLimiter,
+    }),
+  );
+  app.use(
     "/api/v1/canvases",
     createCanvasesRouter({ canvasService, requireAuth, thumbnailRateLimiter, wsNotifier }),
   );
+  app.use("/api/v1/ai", noStore, createAiRouter({ usageService, requireAuth }));
   if (testRoutes) app.use("/api/v1", testRoutes);
 
   app.use(notFound);

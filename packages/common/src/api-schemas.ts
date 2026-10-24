@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canvasElementSchema } from "./element.js";
 
 // HTTP request and response contracts shared by the server and the web app (LLD 5.3, 5.4).
 
@@ -299,6 +300,7 @@ export const AI_MESSAGES = {
   busy: "AI is busy, try again later.",
   unavailable: "AI is not available right now.",
   failed: "Could not create a diagram. Try again.",
+  dailyLimit: "You have reached your daily limit.",
 } as const;
 
 export const aiPromptSchema = z
@@ -306,3 +308,31 @@ export const aiPromptSchema = z
   .trim()
   .min(1, AI_MESSAGES.promptRequired)
   .max(AI_PROMPT_MAX, AI_MESSAGES.promptTooLong);
+
+/**
+ * GET /ai/usage, and the `details` of DAILY_LIMIT_REACHED. `resetsAt` is the next 00:00
+ * UTC (the counter is per UTC day, LLD 4).
+ */
+export const aiUsageResponseSchema = z.object({
+  used: z.number().int().min(0),
+  limit: z.number().int().positive(),
+  resetsAt: z.iso.datetime(),
+});
+
+export type AiUsageResponse = z.infer<typeof aiUsageResponseSchema>;
+
+/** POST /canvases/:id/ai/generate. Unknown fields are dropped. */
+export const aiGenerateBodySchema = z.object({ prompt: aiPromptSchema });
+
+export type AiGenerateBody = z.infer<typeof aiGenerateBodySchema>;
+
+/**
+ * The generated elements (not saved: the client inserts them, task 5.6) and the usage after
+ * this prompt. The server parses its own answer with it before sending (LLD 5.5).
+ */
+export const aiGenerateResponseSchema = z.object({
+  elements: z.array(canvasElementSchema),
+  usage: aiUsageResponseSchema.pick({ used: true, limit: true }),
+});
+
+export type AiGenerateResponse = z.infer<typeof aiGenerateResponseSchema>;

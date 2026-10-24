@@ -1,8 +1,11 @@
 import { Writable } from "node:stream";
+import { AI_MESSAGES } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
 import { Router, type RequestHandler } from "express";
 import type { Level } from "pino";
+import type { GeminiClient } from "../ai/geminiClient.js";
 import { createApp, type AppOptions } from "../app.js";
+import { AppError } from "../lib/app-error.js";
 import { createLogger } from "../lib/logger.js";
 import { noopWsNotifier } from "../lib/ws-notifier.js";
 
@@ -17,6 +20,13 @@ const noDatabase = new Proxy({} as PrismaClient, {
     throw new Error(`Unit tests must not use the database (prisma.${String(property)})`);
   },
 });
+
+/** The default test Gemini client: AI is off, like a server without GEMINI_API_KEY. */
+export const unavailableGeminiClient: GeminiClient = {
+  generateDiagram: async () => {
+    throw new AppError("AI_UNAVAILABLE", 503, AI_MESSAGES.unavailable);
+  },
+};
 
 /** A logger that writes JSON lines into `lines` instead of stdout. */
 export function captureLogger(level: Level = "info") {
@@ -39,6 +49,8 @@ export function buildTestApp(options: Partial<AppOptions> & { routes?: Router } 
     jwtSecret: TEST_JWT_SECRET,
     secureCookies: false,
     wsNotifier: noopWsNotifier,
+    aiDailyLimit: 15,
+    geminiClient: unavailableGeminiClient,
     testRoutes: routes,
     ...rest,
   });

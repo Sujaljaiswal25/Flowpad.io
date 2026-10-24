@@ -1,4 +1,5 @@
 import { getPrisma } from "@repo/db";
+import { createGeminiClient } from "./ai/geminiClient.js";
 import { createApp } from "./app.js";
 import { config } from "./config.js";
 import { createLogger } from "./lib/logger.js";
@@ -14,6 +15,13 @@ const app = createApp({
   prisma,
   jwtSecret: config.JWT_SECRET,
   secureCookies: config.NODE_ENV === "production",
+  aiDailyLimit: config.AI_DAILY_LIMIT,
+  // Starts without GEMINI_API_KEY: every generate call then answers 503 AI_UNAVAILABLE.
+  geminiClient: createGeminiClient({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_MODEL,
+    logger,
+  }),
   wsNotifier: createWsNotifier({
     baseUrl: config.WS_INTERNAL_URL,
     secret: config.INTERNAL_SECRET,

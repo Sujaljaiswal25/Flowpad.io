@@ -2,7 +2,8 @@ import { pino, type DestinationStream, type Level, type Logger } from "pino";
 
 // Never log passwords, tokens or cookies (CLAUDE.md). Request bodies are never logged at
 // all: pino-http's request serializer has no body, and nothing else logs req.body. The
-// password and token paths are a safety net for objects logged by hand.
+// password, token, prompt and req.body paths are a safety net for objects logged by hand
+// (AI prompts are never logged, CLAUDE.md rule 25).
 export const REDACT_PATHS = [
   "req.headers.cookie",
   "req.headers.authorization",
@@ -11,6 +12,9 @@ export const REDACT_PATHS = [
   "token",
   "*.password",
   "*.token",
+  "req.body",
+  "prompt",
+  "*.prompt",
 ];
 
 // "/share/" (or "/share%2F") and everything after it, query included, in any case.

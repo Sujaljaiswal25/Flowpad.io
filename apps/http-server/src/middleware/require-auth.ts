@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-const unauthenticated = () => new AppError("UNAUTHENTICATED", 401, "Please sign in.");
+export const unauthenticated = () => new AppError("UNAUTHENTICATED", 401, "Please sign in.");
 
 /**
  * Reads the session cookie, verifies it and sets `req.user = { id }`. Does not hit the

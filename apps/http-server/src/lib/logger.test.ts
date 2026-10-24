@@ -34,6 +34,13 @@ describe("request logging", () => {
     logger.info({ password: "p-secret", token: "t-secret", user: { password: "nested" } }, "x");
     expect(lines.join("")).not.toMatch(/p-secret|t-secret|nested/);
   });
+
+  it("redacts prompt fields and a request body logged by hand (safety net, rule 25)", () => {
+    const { logger, lines } = captureLogger();
+    logger.info({ prompt: "top-prompt", ai: { prompt: "nested-prompt" } }, "x");
+    logger.info({ req: { body: { prompt: "body-prompt", note: "body-note" } } }, "y");
+    expect(lines.join("")).not.toMatch(/top-prompt|nested-prompt|body-prompt|body-note/);
+  });
 });
 
 describe("share token redaction", () => {

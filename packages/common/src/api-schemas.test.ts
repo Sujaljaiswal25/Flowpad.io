@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { createElement } from "./element-factory.js";
 import {
   AI_MESSAGES,
   AI_PROMPT_MAX,
+  aiGenerateBodySchema,
+  aiGenerateResponseSchema,
   aiPromptSchema,
+  aiUsageResponseSchema,
   apiErrorSchema,
   CANVAS_MESSAGES,
   CANVAS_TITLE_MAX,
@@ -120,6 +124,31 @@ describe("aiPromptSchema", () => {
     expect(aiPromptSchema.safeParse(" ").error?.issues[0]?.message).toBe(
       AI_MESSAGES.promptRequired,
     );
+  });
+});
+
+describe("aiUsageResponseSchema", () => {
+  const usage = { used: 3, limit: 15, resetsAt: "2026-10-25T00:00:00.000Z" };
+
+  it("accepts used, limit and an ISO resetsAt", () => {
+    expect(aiUsageResponseSchema.parse(usage)).toEqual(usage);
+    expect(aiUsageResponseSchema.safeParse({ ...usage, used: 0 }).success).toBe(true);
+  });
+
+  it("rejects negative or fractional counts, a zero limit and a non-ISO resetsAt", () => {
+    for (const bad of [
+      { ...usage, used: -1 },
+      { ...usage, used: 1.5 },
+      { ...usage, limit: 0 },
+      { ...usage, resetsAt: "tomorrow" },
+      { used: 3, limit: 15 },
+    ]) {
+      expect(aiUsageResponseSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it("has the exact daily limit message (LLD 5.4)", () => {
+    expect(AI_MESSAGES.dailyLimit).toBe("You have reached your daily limit.");
   });
 });
 
@@ -361,5 +390,38 @@ describe("canvas response schemas", () => {
       canvasDetailResponseSchema.safeParse({ canvas: { ...meta, elements: [] }, role: "ADMIN" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("aiGenerateBodySchema", () => {
+  it("takes a trimmed prompt and drops other fields", () => {
+    expect(aiGenerateBodySchema.parse({ prompt: " flow ", extra: 1 })).toEqual({ prompt: "flow" });
+  });
+
+  it("rejects a missing, blank or too long prompt without quoting it", () => {
+    for (const body of [{}, { prompt: "  " }, { prompt: "secret ".repeat(80) }, null]) {
+      const result = aiGenerateBodySchema.safeParse(body);
+      expect(result.success).toBe(false);
+      expect(JSON.stringify(result.error?.issues)).not.toContain("secret");
+    }
+  });
+});
+
+describe("aiGenerateResponseSchema", () => {
+  const element = createElement({ type: "rectangle", x: 0, y: 0, width: 120, height: 60 });
+
+  it("accepts valid elements and usage with used and limit", () => {
+    const body = { elements: [element], usage: { used: 1, limit: 15 } };
+    expect(aiGenerateResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("rejects an invalid element or a missing usage", () => {
+    expect(
+      aiGenerateResponseSchema.safeParse({
+        elements: [{ ...element, width: Number.NaN }],
+        usage: { used: 1, limit: 15 },
+      }).success,
+    ).toBe(false);
+    expect(aiGenerateResponseSchema.safeParse({ elements: [element] }).success).toBe(false);
   });
 });
