@@ -351,3 +351,8 @@ Collaboration rules (phase 4):
 AI rules (phase 5):
 
 23. AI prompts are never stored and never logged; only the prompt text is sent to Gemini.
+24. The Gemini call lives only in `apps/http-server` (`ai/geminiClient.ts`). The API key never reaches the client or any log.
+25. Never store or log prompts or model output. Extend pino redaction so a request body for the generate route is never logged.
+26. The daily-limit slot is reserved BEFORE the Gemini call and refunded on EVERY failure path (invalid output twice, timeout, 502, 503, any thrown error).
+27. AI output always passes `DiagramSpec` validation before layout. Never trust model coordinates.
+28. Generated elements enter the scene only through `commit(..., { history: true })` as ONE history entry, never through `applyRemoteElements`.

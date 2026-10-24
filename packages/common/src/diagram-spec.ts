@@ -22,7 +22,8 @@ export const diagramEdgeSchema = z.object({
 
 export const diagramSpecSchema = z
   .object({
-    direction: z.enum(["TB", "LR"]),
+    // TB when missing (LLD 5.5).
+    direction: z.enum(["TB", "LR"]).default("TB"),
     nodes: z.array(diagramNodeSchema).min(1).max(DIAGRAM_MAX_NODES),
     edges: z.array(diagramEdgeSchema).max(DIAGRAM_MAX_EDGES),
   })

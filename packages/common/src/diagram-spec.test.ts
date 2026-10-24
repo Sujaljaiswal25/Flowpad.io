@@ -78,8 +78,17 @@ describe("diagramSpecSchema", () => {
     expect(diagramSpecSchema.safeParse(spec).success).toBe(false);
   });
 
+  it("defaults a missing direction to TB", () => {
+    const withoutDirection = { nodes: validSpec.nodes, edges: validSpec.edges };
+    expect(diagramSpecSchema.parse(withoutDirection).direction).toBe("TB");
+    expect(diagramSpecSchema.parse({ ...withoutDirection, direction: undefined }).direction).toBe(
+      "TB",
+    );
+  });
+
   it("rejects an unknown direction", () => {
     expect(diagramSpecSchema.safeParse({ ...validSpec, direction: "RL" }).success).toBe(false);
+    expect(diagramSpecSchema.safeParse({ ...validSpec, direction: null }).success).toBe(false);
   });
 
   it("rejects duplicate node ids", () => {

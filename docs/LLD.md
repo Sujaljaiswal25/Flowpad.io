@@ -161,6 +161,8 @@ interface DiagramSpec {
 }
 ```
 
+A spec needs at least 1 node.
+
 `diagramSpecSchema` also limits edge labels to 60 characters, requires unique node ids, and requires every edge's `from` and `to` to match a node id. Its error messages name the bad id, so they are useful when appended to the retry (5.5).
 
 All request bodies, responses and WebSocket messages are zod schemas in `common`. Both sides import them and use `z.infer` types.
