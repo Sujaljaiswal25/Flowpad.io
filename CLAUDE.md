@@ -163,38 +163,41 @@ apps/
                           convergence/ (pnpm test:convergence: real store + WsAdapter clients
                           behind chaos proxies, invariants, traces; LLD 12)
 packages/
-  common/src/             members.ts (member schemas, checkRoleChange, checkRemoval, internal
-                          bodies), element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), conflict.ts (classifyRemote, keepHeld, bumpBase, changedBySomeoneElse), bounds.ts
-                          (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
-                          (pointInElement), history.ts (pushEntry, undo, redo, groups),
-                          paste.ts (pasteElements), scene-file.ts (serializeScene,
-                          parseScene), fonts.ts (FONT_STACKS, TEXT_LINE_HEIGHT), text-layout.ts
-                          (MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields),
-                          render-bounds.ts (renderBounds, getExportBounds, exportPixelSize),
-                          svg/ (elements-to-svg.ts; escape.ts: escapeXml, sanitizeColor,
-                          sanitizeFontFamily; tension-path.ts: Konva tension), fake-measure.ts
-                          (fakeMeasure, fakeWrapText, fakeFontMetrics for tests), z-order.ts (front/back/forward/backward),
-                          groups.ts (group, ungroup, expandToGroups with includeLocked),
-                          linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
-                          (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
-                          snapAngle, linearFromPoints, isTooSmall), freedraw.ts (simplifyPoints,
-                          normalizeFreedraw, shouldAddFreedrawPoint), geometry.ts (getElementCenter,
-                          getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
-                          getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
-                          findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
-                          viewport.ts (screenToScene,
-                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts,
-                          diagram-layout.ts (specToElements with dagre, estimateTextSize; imported
-                          as @repo/common/diagram-layout, not from the index), env.ts,
-                          api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
-                          roles and hasRole, canvas request/response schemas, isCanvasId,
-                          share link schemas, isShareToken), share-links.ts (decideJoin,
-                          isLinkExpired, checkShareExpiry),
-                          ws-messages.ts (client/server message unions, parseClientMessage,
-                          WS_CLOSE, canvas caps, WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT), presence.ts
-                          (PRESENCE_COLORS, colorForUser, contrastRatio, readableTextColor,
-                          sanitizeDisplayName), jwt-claims.ts (claim names, HS256, tolerance)
+  common/src/             index.ts (barrel; not diagram-layout), env.ts, fake-measure.ts (fakeMeasure,
+                          fakeWrapText, fakeFontMetrics for tests);
+                          elements/ (element.ts: schema, ELEMENT_LIMITS; element-factory.ts:
+                          createElement, bumpElement, nextZIndex; style.ts: applyStyle,
+                          styleFieldApplies, MIN_FONT_SIZE; fonts.ts: FONT_STACKS, TEXT_LINE_HEIGHT;
+                          text-layout.ts: MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields);
+                          geometry/ (geometry.ts: getElementCenter, getDiamondPoints,
+                          getContainerTextBox, getPolylineMidpoint, getArrowheadPoints; bounds.ts:
+                          getElementBounds, boxesIntersect, getSelectionBounds; hit-test.ts:
+                          pointInElement; render-bounds.ts: renderBounds, getExportBounds,
+                          exportPixelSize; viewport.ts: screenToScene, sceneToScreen, zoomAtPoint,
+                          stepZoom; binding.ts: nearestOutlinePoint, anchors, findBindingTarget,
+                          recomputeBoundArrows, unbindMovedArrows);
+                          editing/ (draw.ts: boxFromDrag, snapAngle, linearFromPoints, isTooSmall;
+                          freedraw.ts: simplifyPoints, normalizeFreedraw, shouldAddFreedrawPoint;
+                          linear-edit.ts: moveLinearPoint, withScenePoints; groups.ts: group,
+                          ungroup, expandToGroups with includeLocked; z-order.ts:
+                          front/back/forward/backward; paste.ts: pasteElements; history.ts:
+                          pushEntry, undo, redo, groups);
+                          sync/ (merge.ts: shouldAccept, mergeElements; conflict.ts: classifyRemote,
+                          keepHeld, bumpBase, changedBySomeoneElse; ws-messages.ts: client/server
+                          message unions, parseClientMessage, WS_CLOSE, canvas caps,
+                          WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT; presence.ts: PRESENCE_COLORS,
+                          colorForUser, contrastRatio, readableTextColor, sanitizeDisplayName);
+                          io/ (scene-file.ts: serializeScene, parseScene; svg/: elements-to-svg.ts,
+                          escape.ts: escapeXml, sanitizeColor, sanitizeFontFamily; tension-path.ts:
+                          Konva tension);
+                          ai/ (diagram-spec.ts; diagram-layout.ts: specToElements with dagre,
+                          estimateTextSize; imported as @repo/common/diagram-layout, not from the
+                          index);
+                          api/ (api-schemas.ts: ERROR_STATUS, apiErrorSchema, toValidationDetails,
+                          roles and hasRole, canvas request/response schemas, isCanvasId, share link
+                          schemas, isShareToken; members.ts: member schemas, checkRoleChange,
+                          checkRemoval, internal bodies; share-links.ts: decideJoin, isLinkExpired,
+                          checkShareExpiry; jwt-claims.ts: claim names, HS256, tolerance)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -272,7 +275,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
 - Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates are never recomputed: they arrive with their arrows already moved by the sender (rule 18; a shape and its arrow moved by two people at once can leave the arrow detached until the next move, `TODO(hardening)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
-- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
+- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `elements/fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
@@ -288,6 +291,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 - Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
 - Small files and small functions. Pure logic goes in `packages/common` with tests.
+- No top-level side effects in features/ or shared/. If one is needed, add it to sideEffects.
 - Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`), and `apps/web/lib/env-mode.ts` (only `process.env.NODE_ENV`, exported as `IS_DEV` for development-only UI). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
 - No secrets in the repo. Keep `.env.example` up to date.
 - Logging with `pino`. Never log passwords, tokens or prompt text.
@@ -347,7 +351,7 @@ Auth and persistence rules (phase 3):
 Collaboration rules (phase 4):
 
 17. The server is the source of truth for roles. The client `canEdit` flag is UX plus defense in depth (`commit()` refuses to change anything for a VIEWER). Never rely on hidden buttons.
-18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back: the store keeps the latest held copy (the merge winner) per id, and every local commit of that id bumps above it, so the release wins deterministically. When the gesture lets go of an id without committing it (cancel, a no-op release, an arrow that only followed a moving shape), the held copy goes through the normal merge; a cancel whose throttled commits already beat it restores the held content as a new version. Held copies are cleared after the release, on `replaceElements`, on a downgrade to viewer and on `dispose`. A remote deletion wins over a local gesture: the tombstone applies at once, the gesture lets go of the element (never resurrected by its release), a text edit is discarded, one notice per gesture. Undo and redo skip every element whose current version/nonce differs from `lastLocal` (the copy this user's last local commit produced, updated by every `commit` including undo, redo and import, never by remote applies), except when both are tombstones; skipped elements get the notice "Some changes could not be undone because someone else changed them", and an entry with nothing left is dropped. Pure logic: `conflict.ts` in `common`.
+18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back: the store keeps the latest held copy (the merge winner) per id, and every local commit of that id bumps above it, so the release wins deterministically. When the gesture lets go of an id without committing it (cancel, a no-op release, an arrow that only followed a moving shape), the held copy goes through the normal merge; a cancel whose throttled commits already beat it restores the held content as a new version. Held copies are cleared after the release, on `replaceElements`, on a downgrade to viewer and on `dispose`. A remote deletion wins over a local gesture: the tombstone applies at once, the gesture lets go of the element (never resurrected by its release), a text edit is discarded, one notice per gesture. Undo and redo skip every element whose current version/nonce differs from `lastLocal` (the copy this user's last local commit produced, updated by every `commit` including undo, redo and import, never by remote applies), except when both are tombstones; skipped elements get the notice "Some changes could not be undone because someone else changed them", and an entry with nothing left is dropped. Pure logic: `sync/conflict.ts` in `common`.
 19. Secrets in URLs (share tokens, the WS ticket) are never logged and never sent in a Referer header. The join page removes the token from the URL after use.
 20. The internal listener on the WS server needs the shared secret, binds to loopback by default, and its failures never fail the HTTP request that triggered them.
 21. Presence colors come only from `colorForUser` (`common`); the client draws only palette colors. Presence lives in the store's `collaborators`, never in `elements`, and is not a live region (only the group label changes). Names are rendered as text only.

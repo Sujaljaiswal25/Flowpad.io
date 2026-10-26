@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { JWT_ALGORITHM, WS_TICKET_TTL_SECONDS, WS_TICKET_TYPE } from "@repo/common";
 import { SignJWT, type JWTPayload } from "jose";
 
-// Test tickets, signed the way the HTTP server signs them (apps/http-server/src/lib/jwt.ts).
+// Test tickets, signed the way the HTTP server signs them (apps/http-server/src/platform/auth/jwt.ts).
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret";
 

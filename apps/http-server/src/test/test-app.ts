@@ -3,11 +3,11 @@ import { AI_MESSAGES } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
 import { Router, type RequestHandler } from "express";
 import type { Level } from "pino";
-import type { GeminiClient } from "../ai/geminiClient.js";
+import type { GeminiClient } from "../features/ai/geminiClient.js";
 import { createApp, type AppOptions } from "../app.js";
-import { AppError } from "../lib/app-error.js";
-import { createLogger } from "../lib/logger.js";
-import { noopWsNotifier } from "../lib/ws-notifier.js";
+import { AppError } from "../platform/app-error.js";
+import { createLogger } from "../platform/logger.js";
+import { noopWsNotifier } from "../platform/ws-notifier.js";
 
 // Test helpers: build the app with no env, no database and no listening socket.
 

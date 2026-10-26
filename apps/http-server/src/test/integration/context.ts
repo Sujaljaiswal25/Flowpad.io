@@ -4,8 +4,8 @@ import {
   createAuthRateLimiter,
   createShareJoinRateLimiter,
   createUserRateLimiter,
-} from "../../middleware/rate-limit.js";
-import { noopWsNotifier } from "../../lib/ws-notifier.js";
+} from "../../platform/http/rate-limit.js";
+import { noopWsNotifier } from "../../platform/ws-notifier.js";
 import {
   captureLogger,
   TEST_JWT_SECRET,

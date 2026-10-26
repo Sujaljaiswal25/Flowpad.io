@@ -1,9 +1,9 @@
 import { getPrisma } from "@repo/db";
-import { createGeminiClient } from "./ai/geminiClient.js";
+import { createGeminiClient } from "./features/ai/geminiClient.js";
 import { createApp } from "./app.js";
 import { config } from "./config.js";
-import { createLogger } from "./lib/logger.js";
-import { createWsNotifier } from "./lib/ws-notifier.js";
+import { createLogger } from "./platform/logger.js";
+import { createWsNotifier } from "./platform/ws-notifier.js";
 
 const logger = createLogger();
 
