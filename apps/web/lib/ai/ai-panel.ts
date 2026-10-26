@@ -4,9 +4,11 @@ import {
   aiPromptSchema,
   aiUsageResponseSchema,
   type AiUsageResponse,
+  type CanvasElement,
   type Role,
 } from "@repo/common";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "../api";
+import type { InsertGeneratedResult } from "../store/editor-store";
 
 // The AI panel's rules (task 5.5, PRD AI-1, AI-3, 5.6). Every message here is fixed text:
 // none of them ever quotes the prompt (CLAUDE.md rule 23).
@@ -110,4 +112,70 @@ export function aiErrorView(error: unknown): AiErrorView {
 /** One request at a time, not at the limit, and a prompt the server will accept. */
 export function canSend(input: { pending: boolean; limited: boolean; prompt: string }): boolean {
   return !input.pending && !input.limited && aiPromptSchema.safeParse(input.prompt).success;
+}
+
+/** What the panel says after an insert attempt; `ok`: the diagram was inserted. */
+export interface InsertView {
+  message: string;
+  ok: boolean;
+}
+
+const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
+
+/** Fixed text for every insertGenerated outcome (task 5.6). */
+export function insertView({ status, count, dropped }: InsertGeneratedResult): InsertView {
+  const skipped = dropped > 0 ? ` (${plural(dropped, "invalid element")} skipped)` : "";
+  switch (status) {
+    case "inserted":
+      return { ok: true, message: `Inserted ${plural(count, "element")}${skipped}` };
+    case "busy":
+      return { ok: false, message: "Finish what you are doing on the canvas, then press Insert." };
+    case "readOnly":
+      return { ok: false, message: "You can only view this canvas, so nothing was inserted." };
+    case "notLoaded":
+      return { ok: false, message: "The canvas is not ready yet. Press Insert in a moment." };
+    case "tooMany":
+      return {
+        ok: false,
+        message: "The canvas is too full for this diagram. Delete something, then press Insert.",
+      };
+    case "empty":
+      return { ok: false, message: `The diagram had nothing to insert${skipped}.` };
+  }
+}
+
+/**
+ * Holds a generated diagram until it is inserted, so a refused insert (busy, viewer) can be
+ * tried again without spending another prompt. Synchronous on purpose: a successful insert
+ * clears it at once, and a call while an insert runs is ignored, so a double click cannot
+ * insert twice.
+ */
+export interface GeneratedHolder {
+  held(): CanvasElement[] | null;
+  hold(elements: CanvasElement[]): void;
+  /** null: nothing held, or an insert is already running. */
+  insert(run: (elements: CanvasElement[]) => InsertGeneratedResult): InsertGeneratedResult | null;
+}
+
+export function createGeneratedHolder(): GeneratedHolder {
+  let elements: CanvasElement[] | null = null;
+  let running = false;
+  return {
+    held: () => elements,
+    hold: (next) => {
+      elements = next;
+    },
+    insert: (run) => {
+      if (running || !elements) return null;
+      running = true;
+      try {
+        const result = run(elements);
+        // Inserted, or nothing in it worth another try.
+        if (result.status === "inserted" || result.status === "empty") elements = null;
+        return result;
+      } finally {
+        running = false;
+      }
+    },
+  };
 }

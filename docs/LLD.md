@@ -10,7 +10,7 @@ This document turns the PRD into an implementable design for three apps in one m
 
 - Real-time sync is element-level last-write-wins using `version` and `versionNonce`.
 - PostgreSQL with Prisma 7 (driver adapter `@prisma/adapter-pg`). All deletes are hard deletes (no trash). AI prompts are never stored.
-- AI text-to-diagram uses the Gemini API (`gemini-3.8-flash`), for signed-in users only, 15 prompts per day.
+- AI text-to-diagram uses the Gemini API (`gemini-3.5-flash`), for signed-in users only, 15 prompts per day.
 - Guests get a plain local canvas. Saving, AI, collaboration and opening a shared link need an account.
 - Clean shapes only in v1. Link-based sharing only. Own SVG serializer. Unit tests only.
 
@@ -387,7 +387,7 @@ All errors use `{ "error": { "code": "...", "message": "...", "details": {} } }`
 | `RATE_LIMITED`        | 429    | IP rate limit hit                                                       |
 | `INTERNAL`            | 500    | Unexpected error. Generic message; the details are only logged          |
 | `AI_FAILED`           | 502    | Gemini failed, timed out or returned invalid output twice               |
-| `AI_BUSY`             | 503    | Gemini rate limit (429). Message: "AI is busy, try again later"         |
+| `AI_BUSY`             | 503    | Gemini 429 or 503 (overloaded). Message: "AI is busy, try again later"  |
 | `AI_UNAVAILABLE`      | 503    | AI not configured (no `GEMINI_API_KEY`), bad key or bad model name      |
 
 The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.ts`).
@@ -397,10 +397,10 @@ The codes and statuses live in `ERROR_STATUS` (`packages/common/src/api-schemas.
 1. `requireAuth`, `requireRole(EDITOR)`, validate the prompt.
 2. **Reserve a slot.** In one transaction, upsert today's `UsageCounter` row with `aiPromptCount + 1`. If the new count is above `AI_DAILY_LIMIT`, undo it and return `429 DAILY_LIMIT_REACHED`.
 3. Call Gemini (`GEMINI_MODEL`) with a system instruction ("return only a diagram spec") and structured JSON output using the `DiagramSpec` schema. Google rejects large `maxItems` on arrays of objects with `400 INVALID_ARGUMENT`, so the schema sent to Gemini omits `maxItems` and zod enforces the node and edge limits (the system instruction states them too). Timeout 20 seconds, shared by the first call and the retry.
-4. Validate with zod. If invalid, retry once with the validation error appended. If still invalid or the call fails, give the slot back and return `502 AI_FAILED`. A Gemini 429 returns `503 AI_BUSY`. A missing key, bad key or bad model name returns `503 AI_UNAVAILABLE` (the server log says which, without the prompt). A failed call logs `{ model, status, googleStatus }`: `googleStatus` is Google's error status (e.g. `INVALID_ARGUMENT`) or `UNPARSED`, never the error message.
+4. Validate with zod. If invalid, retry once with the validation error appended. If still invalid or the call fails, give the slot back and return `502 AI_FAILED`. A Gemini 429 (rate limit) or 503 (overloaded), on the first call or the retry, returns `503 AI_BUSY`. A missing key, bad key or bad model name returns `503 AI_UNAVAILABLE` (the server log says which, without the prompt). A failed call logs `{ model, status, googleStatus }`: `googleStatus` is Google's error status (e.g. `INVALID_ARGUMENT`) or `UNPARSED`, never the error message.
 5. **Auto-layout** with dagre. Node size is estimated as `chars x fontSize x 0.6` (labels wrap at 240 px) plus padding, sized so the label fits the shape's text box (a diamond needs 2x, an ellipse 1.41x), at least 120 x 60. Measurement is injectable. Direction comes from the spec (`TB` default, `LR` for pipelines). `nodesep` 50, `ranksep` 70.
 6. **Convert to elements.** Each node becomes a shape with `text`. Each edge becomes an arrow with `startBinding` and `endBinding` and points taken from dagre's edge points (made relative to the arrow's x,y). Arrow ends are snapped from dagre's box points to the shape outline (`bindingFromPoint`, then `getAnchorPoint`), so `recomputeBoundArrows` changes nothing; `endArrowhead` is `arrow`, and an edge label becomes the arrow's `text`. Self-loops are skipped and of duplicate edges only the first is kept. Elements get new ids, increasing `zIndex` (shapes, then arrows), and `version: 1`; the whole diagram starts at (0, 0). Code: `specToElements` in `common` (`diagram-layout.ts`).
-7. Return `{elements, usage: {used, limit}}`. The client inserts them at the viewport center as one history entry and syncs them like any other edit.
+7. Return `{elements, usage: {used, limit}}`. The client inserts them at the viewport center as one history entry and syncs them like any other edit (task 5.6, store `insertGenerated`): refused for a viewer, during a gesture (`busy()`), before the first load and before the canvas size (`viewSize`, set by the editor) is known; every element is checked again with `canvasElementSchema` (invalid ones dropped and counted), at most 1,000 (`MAX_GENERATED_ELEMENTS`), and the scene's 5,000 live elements are never exceeded. The copies come from `pasteElements` (new ids, version 1, above the existing zIndex) moved so the diagram's bounds center is the view center; shapes and arrows move together, so commit's recompute leaves the bindings unchanged. After the ONE commit the copies are selected, the tool returns to select, and the view (not in history, never sent) centers the diagram at the same zoom, or fits it (zoom 0.1 to 1, 40 px margin) when it does not fit on screen. A refused insert keeps the result in the panel with an Insert button, so the user can try again without spending another prompt; a second click while an insert runs does nothing.
 8. Failures (code: `services/aiService.ts`). The route chain is `requireAuth`, `requireRole(EDITOR)`, a per-user limit (10 per minute, `RATE_LIMITED`), then body validation; all responses are `no-store`. Everything after the reserve (Gemini, layout, parsing the answer with `aiGenerateResponseSchema`) runs inside one `try`, and the slot is refunded exactly once, in the `finally`, for the day the reserve returned. Only `AI_FAILED`, `AI_BUSY`, `AI_UNAVAILABLE` and `DAILY_LIMIT_REACHED` reach the client as they are; any other error becomes `AI_FAILED` with the fixed message, logged as `{ errorName }` only. A failed refund is logged the same way and never changes the response. Without `GEMINI_API_KEY` the server still starts and every call answers `503 AI_UNAVAILABLE` (refunded). The server never writes the elements to the canvas.
 
 **Known behavior: client disconnects mid-request.** Nothing is cancelled. A successful Gemini call still spends the slot and the result is lost; a failed call refunds it once. pino-http logs the request as `request aborted` with `statusCode` 200 when the socket closes, and does not log the response sent afterwards. TODO(hardening): pass an `AbortSignal` from `res.on("close")` into the Gemini call, so a disconnect stops it and refunds the slot.
@@ -867,7 +867,7 @@ All export runs on the client, so no export endpoints exist.
 | `WS_INTERNAL_PORT`                          | ws       | Port for the internal listener                        |
 | `WS_INTERNAL_HOST`                          | ws       | Bind address of the internal listener (`127.0.0.1`)   |
 | `GEMINI_API_KEY`                            | http     | Free-tier Gemini key (optional: without it AI is off) |
-| `GEMINI_MODEL`                              | http     | Default `gemini-3.8-flash`                            |
+| `GEMINI_MODEL`                              | http     | Default `gemini-3.5-flash`                            |
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                  |
 | `TEST_DATABASE_URL`                         | tests    | Integration test database (optional, see below)       |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                      |
@@ -916,4 +916,5 @@ Canvas rendering is checked by hand with two browser windows before each release
 - **Whole-array saves:** fine for v1, but plan a per-element table if canvases grow large.
 - **Single WS instance:** horizontal scaling needs Redis. Not needed for v1.
 - **Hosting:** undecided, and it affects cookie settings (section 10).
-- **Gemini model ID:** confirm `gemini-3.8-flash` in Google AI Studio before the first AI call.
+- **Gemini model ID:** confirm `gemini-3.5-flash` in Google AI Studio before the first AI call.
+- **Final Gemini model:** `gemini-3.8-flash` hung (60 s+) on the free tier in testing; retest and pick the final model in task 5.7.

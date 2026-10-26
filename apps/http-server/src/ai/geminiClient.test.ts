@@ -189,14 +189,25 @@ describe("createGeminiClient", () => {
     expect(await result).toMatchObject({ code: "AI_FAILED", status: 502 });
   });
 
-  it("maps a Gemini 429 to AI_BUSY (503) without a retry", async () => {
-    const tooMany = new ApiError({ message: "Resource has been exhausted", status: 429 });
-    const { client, generateContent } = setup([fail(tooMany)]);
+  it.each([
+    [429, "Resource has been exhausted"],
+    [503, "The model is overloaded. Please try again later."],
+  ])("maps a Gemini %i to AI_BUSY (503) without a retry", async (status, message) => {
+    const { client, generateContent } = setup([fail(new ApiError({ message, status }))]);
     const error = await client.generateDiagram(PROMPT).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AppError);
     expect(error).toMatchObject({ code: "AI_BUSY", status: 503, message: AI_MESSAGES.busy });
     expect(generateContent).toHaveBeenCalledOnce();
+  });
+
+  it("maps a Gemini 503 on the retry call to AI_BUSY", async () => {
+    const overloaded = new ApiError({ message: "The model is overloaded.", status: 503 });
+    const { client, generateContent } = setup([answer(invalidSpec), fail(overloaded)]);
+    const error = await client.generateDiagram(PROMPT).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ code: "AI_BUSY", status: 503, message: AI_MESSAGES.busy });
+    expect(generateContent).toHaveBeenCalledTimes(2);
   });
 
   const keyRejected = '{"error":{"message":"API key not valid.","reason":"API_KEY_INVALID"}}';

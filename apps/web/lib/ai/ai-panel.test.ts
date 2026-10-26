@@ -1,10 +1,18 @@
 import { AI_MESSAGES, AI_PROMPT_MAX } from "@repo/common";
-import { describe, expect, it } from "vitest";
+import type { CanvasElement } from "@repo/common";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "../api";
+import { createEditorStore } from "../store/editor-store";
+import type { InsertGeneratedResult } from "../store/editor-store";
+import type { SyncAdapter } from "../sync/sync-adapter";
+import { fakeMeasure } from "../test/fake-measure";
+import { generatedDiagram } from "../test/generated-diagram";
 import {
   aiErrorView,
   aiPanelVisible,
   canSend,
+  createGeneratedHolder,
+  insertView,
   limitMessage,
   limitState,
   msUntilReset,
@@ -164,5 +172,100 @@ describe("canSend", () => {
     expect(canSend({ ...ready, prompt: "  \n " })).toBe(false);
     expect(canSend({ ...ready, prompt: "x".repeat(AI_PROMPT_MAX + 1) })).toBe(false);
     expect(canSend({ ...ready, prompt: "x".repeat(AI_PROMPT_MAX) })).toBe(true);
+  });
+});
+
+describe("insertView", () => {
+  const result = (status: InsertGeneratedResult["status"], count = 0, dropped = 0) => ({
+    status,
+    count,
+    dropped,
+  });
+
+  it("says how many elements were inserted", () => {
+    expect(insertView(result("inserted", 98))).toEqual({
+      ok: true,
+      message: "Inserted 98 elements",
+    });
+    expect(insertView(result("inserted", 1)).message).toBe("Inserted 1 element");
+    expect(insertView(result("inserted", 5, 2)).message).toBe(
+      "Inserted 5 elements (2 invalid elements skipped)",
+    );
+  });
+
+  it.each(["busy", "readOnly", "notLoaded", "tooMany", "empty"] as const)(
+    "%s is a clear refusal",
+    (status) => {
+      const view = insertView(result(status));
+      expect(view.ok).toBe(false);
+      expect(view.message.length).toBeGreaterThan(10);
+    },
+  );
+});
+
+describe("createGeneratedHolder", () => {
+  const SIZE = { width: 1200, height: 800 };
+
+  function editorStore() {
+    const sent: CanvasElement[][] = [];
+    const adapter: SyncAdapter = {
+      status: "saved",
+      load: async () => [],
+      sendElements: (elements) => {
+        sent.push(elements);
+      },
+      subscribeStatus: () => () => {},
+      dispose: () => {},
+    };
+    const store = createEditorStore(adapter, { measureText: fakeMeasure, waitForLoad: true });
+    store.getState().hydrate([]);
+    store.getState().setRole("EDITOR");
+    store.getState().setViewSize(SIZE);
+    return { store, sent };
+  }
+
+  it("a double click inserts once: the held diagram is cleared synchronously", () => {
+    const { store, sent } = editorStore();
+    const holder = createGeneratedHolder();
+    holder.hold(generatedDiagram(3));
+    const insert = (elements: CanvasElement[]) => store.getState().insertGenerated(elements);
+    expect(holder.insert(insert)?.status).toBe("inserted");
+    expect(holder.held()).toBeNull();
+    expect(holder.insert(insert)).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(store.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it("ignores a call while an insert runs", () => {
+    const holder = createGeneratedHolder();
+    holder.hold(generatedDiagram(2));
+    let inner: InsertGeneratedResult | null | undefined;
+    const run = vi.fn((elements: CanvasElement[]): InsertGeneratedResult => {
+      inner = holder.insert(run);
+      return { status: "inserted", count: elements.length, dropped: 0 };
+    });
+    holder.insert(run);
+    expect(inner).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the diagram after a refusal, so Insert works later without a new prompt", () => {
+    const { store, sent } = editorStore();
+    const holder = createGeneratedHolder();
+    const diagram = generatedDiagram(3);
+    holder.hold(diagram);
+    const insert = (elements: CanvasElement[]) => store.getState().insertGenerated(elements);
+    store.getState().beginHistoryGroup(); // busy
+    expect(holder.insert(insert)?.status).toBe("busy");
+    expect(holder.held()).toBe(diagram);
+    store.getState().endHistoryGroup();
+    expect(holder.insert(insert)?.status).toBe("inserted");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does nothing when nothing is held", () => {
+    const run = vi.fn();
+    expect(createGeneratedHolder().insert(run)).toBeNull();
+    expect(run).not.toHaveBeenCalled();
   });
 });

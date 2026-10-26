@@ -162,8 +162,9 @@ export function createGeminiClient({
     }
     if (error instanceof ApiError) {
       const log = { model, status: error.status, googleStatus: googleStatus(error.message) };
-      if (error.status === 429) {
-        logger.warn(log, "Gemini rate limit reached");
+      // 429: rate limit. 503 UNAVAILABLE: Google is overloaded. Both: try again later.
+      if (error.status === 429 || error.status === 503) {
+        logger.warn(log, "Gemini is busy (rate limit or overloaded)");
         return new AppError("AI_BUSY", 503, AI_MESSAGES.busy);
       }
       if (

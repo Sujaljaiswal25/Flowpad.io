@@ -14,7 +14,9 @@ import {
   bringForward,
   bringToFront,
   bumpElement,
+  canvasElementSchema,
   expandToGroups,
+  getSelectionBounds,
   groupElements,
   pasteElements,
   sendBackward,
@@ -37,6 +39,7 @@ import type { Bounds, CanvasElement, Point, Role, Viewport } from "@repo/common"
 import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../canvas/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../canvas/draw-tool";
+import { MAX_GENERATED_ELEMENTS, insertViewport, placeDiagram } from "../canvas/insert-diagram";
 import { erasableAlong } from "../canvas/eraser";
 import { visibleInZOrder } from "../canvas/element-props";
 import type { MoveOffset } from "../canvas/element-props";
@@ -195,6 +198,8 @@ export interface EditorState {
   /** A locked tool stays active after drawing instead of returning to select. */
   toolLocked: boolean;
   viewport: Viewport;
+  /** The canvas container's size in screen px (set by the editor); null until measured. */
+  viewSize: ViewSize | null;
   /** The element being drawn, not committed yet. Rendered in the interaction layer. */
   draft: CanvasElement | null;
   /** Scene point where the current draft started. */
@@ -378,6 +383,8 @@ export interface EditorActions {
    */
   endTextEdit(): void;
   setViewport(viewport: Viewport): void;
+  /** The canvas container was measured. View state only: never sent, never in history. */
+  setViewSize(size: ViewSize | null): void;
   setSelectedIds(ids: Set<string>): void;
   setDraft(draft: CanvasElement | null): void;
   setActiveIds(ids: Set<string>): void;
@@ -412,6 +419,26 @@ export interface EditorActions {
    * the copies. Returns "imported", or why nothing changed.
    */
   importScene(source: readonly CanvasElement[], mode: ImportMode, offset: Point): ImportResult;
+  /**
+   * AI diagram insert (task 5.6, LLD 5.5 step 7): re-validates the elements (invalid ones are
+   * dropped and counted, at most MAX_GENERATED_ELEMENTS), places copies at the view center
+   * (placeDiagram) in ONE commit with ONE undo step, selects them, puts the tool back to
+   * select and pans (or fits) the view to them outside history. Refused for a viewer, during
+   * a gesture, before the first load or before the canvas is measured.
+   */
+  insertGenerated(source: readonly CanvasElement[]): InsertGeneratedResult;
+}
+
+export type ViewSize = { width: number; height: number };
+
+export type InsertGeneratedStatus =
+  "inserted" | "readOnly" | "busy" | "notLoaded" | "empty" | "tooMany";
+export interface InsertGeneratedResult {
+  status: InsertGeneratedStatus;
+  /** Elements inserted (0 unless inserted). */
+  count: number;
+  /** Elements left out: invalid, or over MAX_GENERATED_ELEMENTS. */
+  dropped: number;
 }
 
 export type ImportMode = "replace" | "add";
@@ -687,6 +714,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       tool: DEFAULT_TOOL,
       toolLocked: false,
       viewport: { x: 0, y: 0, scale: 1 },
+      viewSize: null,
       draft: null,
       draftOrigin: null,
       activeIds: new Set(),
@@ -1266,6 +1294,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         releaseHeld(); // After the save: it bumps above a held copy, or the copy applies.
       },
       setViewport: (viewport) => set({ viewport }),
+      setViewSize: (viewSize) => set({ viewSize }),
       setSelectedIds: (selectedIds) => set({ selectedIds }),
       setDraft: (draft) => set({ draft }),
       setActiveIds: (activeIds) => {
@@ -1363,6 +1392,38 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           toolLocked: false,
         });
         return "imported";
+      },
+      insertGenerated: (source) => {
+        const refused = (status: InsertGeneratedStatus, dropped = 0) => ({
+          status,
+          count: 0,
+          dropped,
+        });
+        if (readOnly()) return refused("readOnly");
+        if (busy()) return refused("busy");
+        const { elements, viewport, viewSize, loaded } = get();
+        if (storeOptions.waitForLoad && !loaded) return refused("notLoaded");
+        if (!viewSize || viewSize.width <= 0 || viewSize.height <= 0) return refused("notLoaded");
+        // The server validated them already; this is defense in depth (untrusted input).
+        const valid = source.flatMap((el) => {
+          const parsed = canvasElementSchema.safeParse(el);
+          return parsed.success ? [parsed.data] : [];
+        });
+        const kept = valid.sort((a, b) => a.zIndex - b.zIndex).slice(0, MAX_GENERATED_ELEMENTS);
+        const dropped = source.length - kept.length;
+        const placed = placeDiagram(kept, viewport, viewSize, elements.values());
+        if (placed.length === 0) return refused("empty", dropped);
+        const live = [...elements.values()].filter((el) => !el.isDeleted).length;
+        if (live + placed.length > MAX_SCENE_ELEMENTS) return refused("tooMany", dropped);
+        get().commit(placed, { history: true });
+        const bounds = getSelectionBounds(placed);
+        set({
+          selectedIds: new Set(placed.map((el) => el.id)),
+          tool: DEFAULT_TOOL,
+          toolLocked: false,
+          ...(bounds ? { viewport: insertViewport(bounds, viewport, viewSize) } : {}),
+        });
+        return { status: "inserted", count: placed.length, dropped };
       },
     };
   });

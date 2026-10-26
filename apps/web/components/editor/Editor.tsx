@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { createEditorStore } from "../../lib/store/editor-store";
 import { IS_DEV } from "../../lib/env-mode";
-import { EditorStoreProvider, useEditorStore } from "../../lib/store/editor-store-context";
+import {
+  EditorStoreProvider,
+  useEditorStore,
+  useEditorStoreApi,
+} from "../../lib/store/editor-store-context";
 import { LocalAdapter } from "../../lib/sync/local-adapter";
 import type { SyncAdapter } from "../../lib/sync/sync-adapter";
 import { createSyncSink } from "../../lib/sync/sync-sink";
@@ -75,6 +79,13 @@ function EditorBody() {
   const containerRef = useRef<HTMLDivElement>(null);
   const size = useContainerSize(containerRef);
   const canEdit = useEditorStore((state) => state.canEdit);
+  const store = useEditorStoreApi();
+  // The store knows the canvas size for actions started outside it (the AI insert).
+  const { width, height } = size;
+  useEffect(() => {
+    store.getState().setViewSize({ width, height });
+    return () => store.getState().setViewSize(null);
+  }, [store, width, height]);
   return (
     <>
       <Canvas containerRef={containerRef} size={size} />

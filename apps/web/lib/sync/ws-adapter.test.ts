@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
 import { createEditorStore, type EditorStoreApi } from "../store/editor-store";
 import { fakeMeasure } from "../test/fake-measure";
+import { generatedDiagram } from "../test/generated-diagram";
 import { createSyncSink } from "./sync-sink";
 import {
   chunkElements,
@@ -192,6 +193,28 @@ describe("sending", () => {
         .updates()
         .map((chunk) => chunk.length),
     ).toEqual([200, 200, 50]);
+  });
+
+  it("an AI diagram of 40 nodes reaches a second client in chunks of at most 200", async () => {
+    const alice = await loaded();
+    const aliceSocket = last();
+    alice.store.getState().setViewSize({ width: 1200, height: 800 });
+    const diagram = generatedDiagram(40);
+    expect(diagram.length).toBeGreaterThan(90);
+    expect(alice.store.getState().insertGenerated(diagram).status).toBe("inserted");
+    await vi.advanceTimersByTimeAsync(50);
+    const chunks = aliceSocket.updates();
+    expect(chunks.every((chunk) => chunk.length <= 200)).toBe(true);
+    expect(chunks.flat()).toHaveLength(diagram.length);
+
+    // The server relays each message as it is; the second client applies it per frame.
+    const bob = await loaded();
+    for (const elements of chunks) {
+      last().receive({ type: "elements_update", payload: { from: "alice", elements } });
+    }
+    await vi.advanceTimersByTimeAsync(16);
+    expect(bob.store.getState().elements).toEqual(alice.store.getState().elements);
+    expect(bob.store.getState().history.undoStack).toHaveLength(0);
   });
 
   it("queues while not joined and sends once joined", async () => {

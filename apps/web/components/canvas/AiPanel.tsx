@@ -7,12 +7,15 @@ import {
   aiErrorView,
   aiPanelVisible,
   canSend,
+  createGeneratedHolder,
+  insertView,
   limitMessage,
   limitState,
   msUntilReset,
   usageFromLimitError,
   usageText,
   type AiUsageView,
+  type InsertView,
 } from "../../lib/ai/ai-panel";
 import { api } from "../../lib/api-client";
 import { useEditorStore, useEditorStoreApi } from "../../lib/store/editor-store-context";
@@ -26,11 +29,7 @@ interface AiPanelProps {
   /** Closed: hidden with CSS, still mounted, so a request in flight and its result survive. */
   open: boolean;
   onClose(): void;
-  /** Called once per success while mounted and still OWNER or EDITOR. Task 5.6 inserts. */
-  onGenerated?(elements: CanvasElement[]): void;
 }
-
-const noop = () => {};
 
 /**
  * The AI prompt card (task 5.5, PRD AI-1, AI-3, 5.6). Only OWNER and EDITOR (store role, from
@@ -45,8 +44,9 @@ export function AiPanel(props: AiPanelProps) {
 type ErrorState = { message: string; retry: boolean };
 
 // The prompt lives only in this component's state and, for Retry, in a ref: never in the
-// store, localStorage or a log (CLAUDE.md rule 23). The result is kept in memory until 5.6.
-function AiPanelCard({ canvasId, open, onClose, onGenerated = noop }: AiPanelProps) {
+// store, localStorage or a log (CLAUDE.md rule 23). A generated diagram is inserted at once
+// (task 5.6); a refused insert keeps it here (holder) for the Insert button.
+function AiPanelCard({ canvasId, open, onClose }: AiPanelProps) {
   const { rejectSession } = useSession();
   const store = useEditorStoreApi();
   const textareaId = useId();
@@ -55,11 +55,13 @@ function AiPanelCard({ canvasId, open, onClose, onGenerated = noop }: AiPanelPro
   const mountedRef = useRef(false);
   const pendingRef = useRef(false);
   const lastPromptRef = useRef<string | null>(null);
+  const [holder] = useState(createGeneratedHolder);
 
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ErrorState | null>(null);
   const [result, setResult] = useState<CanvasElement[] | null>(null);
+  const [inserted, setInserted] = useState<InsertView | null>(null);
   const [usage, setUsage] = useState<AiUsageView | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const limit = limitState(usage, now);
@@ -119,23 +121,30 @@ function AiPanelCard({ canvasId, open, onClose, onGenerated = noop }: AiPanelPro
     if (open) textareaRef.current?.focus();
   }, [open]);
 
+  // One commit, one undo step (CLAUDE.md rule 28). The holder ignores a second click.
+  const insert = () => {
+    const outcome = holder.insert((elements) => store.getState().insertGenerated(elements));
+    if (!outcome) return;
+    setResult(holder.held());
+    setInserted(insertView(outcome));
+  };
+
   const send = async (text: string) => {
     if (!canSend({ pending: pendingRef.current, limited, prompt: text })) return;
     pendingRef.current = true;
     lastPromptRef.current = text;
     setPending(true);
     setError(null);
-    setResult(null);
+    setInserted(null);
     try {
       const response = await api.generateDiagram(canvasId, text);
       if (!mountedRef.current) return;
       lastPromptRef.current = null;
       setPrompt("");
-      setResult(response.elements);
       setUsage((previous) => ({ ...response.usage, resetsAt: previous?.resetsAt }));
       setNow(Date.now());
-      // The panel unmounts on a downgrade; check the live role too before handing them on.
-      if (aiPanelVisible(store.getState().role)) onGenerated(response.elements);
+      holder.hold(response.elements);
+      insert();
       // The last slot: fetch the real reset time for the limit message.
       if (response.usage.used >= response.usage.limit) refreshUsage();
     } catch (cause) {
@@ -181,11 +190,7 @@ function AiPanelCard({ canvasId, open, onClose, onGenerated = noop }: AiPanelPro
     if (lastPromptRef.current !== null) void send(lastPromptRef.current);
   };
 
-  const status = pending
-    ? "Generating..."
-    : result
-      ? `Diagram ready (${result.length} ${result.length === 1 ? "element" : "elements"})`
-      : "";
+  const status = pending ? "Generating..." : inserted?.ok ? inserted.message : "";
   const sendDisabled = !canSend({ pending, limited, prompt });
 
   return (
@@ -245,6 +250,22 @@ function AiPanelCard({ canvasId, open, onClose, onGenerated = noop }: AiPanelPro
       <p className={styles.status} role="status">
         {status}
       </p>
+      {inserted && !inserted.ok && (
+        <div className={styles.error} role="alert">
+          <span>{inserted.message}</span>
+          {result && (
+            <button
+              type="button"
+              className={styles.retry}
+              disabled={pending}
+              onMouseDown={keepFocus}
+              onClick={insert}
+            >
+              Insert
+            </button>
+          )}
+        </div>
+      )}
       {limited ? (
         <p className={styles.error} role="alert">
           {limitMessage(resetsAt)}

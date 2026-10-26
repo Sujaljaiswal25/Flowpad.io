@@ -111,7 +111,7 @@ export function CanvasSession({
             aiOpen={aiOpen}
             onAiToggle={() => setAiOpen((open) => !open)}
           />
-          {/* Outside the canvas container; renders nothing for a viewer. Insertion: task 5.6. */}
+          {/* Outside the canvas container; renders nothing for a viewer. Inserts on success. */}
           <AiPanel canvasId={canvasId} open={aiOpen} onClose={() => setAiOpen(false)} />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />

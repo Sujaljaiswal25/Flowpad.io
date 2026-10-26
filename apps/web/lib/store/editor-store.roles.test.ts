@@ -93,6 +93,7 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   groupSelected: "edit",
   ungroupSelected: "edit",
   importScene: "edit",
+  insertGenerated: "edit",
   beginHistoryGroup: "readOnly",
   endHistoryGroup: "readOnly",
   applyRemoteElements: "readOnly",
@@ -120,6 +121,7 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   cancelTransform: "readOnly",
   cancelPointEdit: "readOnly",
   setViewport: "readOnly",
+  setViewSize: "readOnly",
   setSelectedIds: "readOnly",
   setDraft: "readOnly",
   setActiveIds: "readOnly",
@@ -191,6 +193,10 @@ const VIEWER_ATTEMPTS: Record<string, (store: EditorStoreApi) => unknown> = {
   importScene: (s) => {
     expect(s.getState().importScene([rectA], "replace", at(0, 0))).toBe("readOnly");
     expect(s.getState().importScene([rectA], "add", at(0, 0))).toBe("readOnly");
+  },
+  insertGenerated: (s) => {
+    s.getState().setViewSize({ width: 800, height: 600 });
+    expect(s.getState().insertGenerated([rectA, rectB]).status).toBe("readOnly");
   },
 };
 
@@ -279,6 +285,8 @@ describe("a viewer cannot change elements", () => {
     ).toEqual(["a"]);
     store.getState().setViewport({ x: 10, y: 20, scale: 2 });
     expect(store.getState().viewport).toEqual({ x: 10, y: 20, scale: 2 });
+    store.getState().setViewSize({ width: 800, height: 600 });
+    expect(store.getState().viewSize).toEqual({ width: 800, height: 600 });
   });
 });
 

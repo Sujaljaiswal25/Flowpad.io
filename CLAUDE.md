@@ -21,7 +21,7 @@ If code and docs disagree, stop and ask. If a decision changes, update the doc a
 - `packages/db`: Prisma 7 schema, config (`prisma7.config.ts`), migrations and a singleton PrismaClient using the `@prisma/adapter-pg` driver adapter (PostgreSQL). Stay on Prisma 7; do not use pre-7 patterns (`prisma-client-js`, `url` in the schema).
 - `packages/config`: shared tsconfig, eslint and prettier presets.
 - Tests: Vitest. Unit tests everywhere; http-server also has a small set of integration tests (`*.int.test.ts`) against a separate test database. Lint: ESLint + Prettier.
-- AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.8-flash`).
+- AI: Google Gemini API, model from `GEMINI_MODEL` env var (`gemini-3.5-flash`).
 
 ## Folder layout
 
@@ -79,7 +79,8 @@ apps/
                           the font stacks from common), text-measure.ts (the only text
                           measurement: measureText, wrapText, fontMetrics), text-edit.ts (hit, fit, applyTextEdit; re-exports the
                           layouts from common), binding-preview.ts
-                          (live bound-arrow preview), alt-guard.ts
+                          (live bound-arrow preview), insert-diagram.ts (AI insert: placeDiagram,
+                          insertViewport, MAX_GENERATED_ELEMENTS), alt-guard.ts
                           (keeps an Alt canvas gesture from opening the browser menu),
                           pointer.ts, draw-tool.ts (start/update/finish draft),
                           eraser.ts (eraserSamples, erasableAlong), culling.ts (viewBounds,
@@ -118,6 +119,7 @@ apps/
                           SELECTION_COLOR, SELECTION_BOX_FILL)
     lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
+                          insertGenerated (AI insert, viewSize from EditorBody),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS,
                           VIEWER_TOOLS); canEdit / canEditRole: viewers are read-only (LLD 7.3)
     lib/sync/             sync-adapter.ts (interface, SyncSink), local-adapter.ts (guest
@@ -312,9 +314,9 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
 - Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 5.5 prompt panel, 5.6 insert as one undo step, 5.7 prompt test set.
+- Now: 5.5 prompt panel, 5.7 prompt test set.
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
 Patterns every change must follow:
@@ -358,4 +360,4 @@ AI rules (phase 5):
 25. Never store or log prompts or model output. Extend pino redaction so a request body for the generate route is never logged.
 26. The daily-limit slot is reserved BEFORE the Gemini call and refunded on EVERY failure path (invalid output twice, timeout, 502, 503, any thrown error).
 27. AI output always passes `DiagramSpec` validation before layout. Never trust model coordinates.
-28. Generated elements enter the scene only through `commit(..., { history: true })` as ONE history entry, never through `applyRemoteElements`.
+28. Generated elements enter the scene only through `commit(..., { history: true })` as ONE history entry, never through `applyRemoteElements`: the store's `insertGenerated` (re-validates, caps at 1,000, `placeDiagram` via `pasteElements`, selects them, view change outside history). A refused insert keeps the diagram in the panel (`createGeneratedHolder`) for the Insert button, so no prompt is spent twice.

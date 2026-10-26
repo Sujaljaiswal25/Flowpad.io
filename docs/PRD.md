@@ -358,7 +358,7 @@ If the team wants the AI feature earlier (it is the main differentiator), Phase 
 
 ## 10. Dependencies
 
-- A Google Gemini API key (free tier) with the model gemini-3.8-flash, kept in an environment variable so it can be swapped, used for text-to-diagram; free-tier quotas may cap total daily generations.
+- A Google Gemini API key (free tier) with the model gemini-3.5-flash, kept in an environment variable so it can be swapped, used for text-to-diagram; free-tier quotas may cap total daily generations.
 - A PostgreSQL database (managed or self-hosted).
 - An email service for password reset (email invites are out of v1).
 - Hosting (platform to be decided later) for three deployable apps (frontend, HTTP server, WebSocket server). Note that the WebSocket server needs a host that supports long-lived connections.
@@ -383,7 +383,7 @@ All questions are decided. Only the hosting platform stays open, and we will pic
 | --- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1   | Sync approach    | Option A: element-level last-write-wins (version + versionNonce).                                                                                            |
 | 2   | Database and ORM | PostgreSQL with Prisma 7.                                                                                                                                    |
-| 3   | LLM provider     | Google Gemini API on a free-tier key, model gemini-3.8-flash (set by environment variable).                                                                  |
+| 3   | LLM provider     | Google Gemini API on a free-tier key, model gemini-3.5-flash (set by environment variable).                                                                  |
 | 4   | Hand-drawn look  | Not in v1. Start with clean shapes.                                                                                                                          |
 | 5   | Guest users      | Yes. Guests can draw without signing up. AI, saving and collaboration need sign-in, and opening a shared link needs an account.                              |
 | 6   | Sharing          | Link-based sharing only for now; email invites later.                                                                                                        |
