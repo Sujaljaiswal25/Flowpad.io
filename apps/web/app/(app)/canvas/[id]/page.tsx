@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CanvasEditorPage } from "../../../../components/canvas/CanvasEditorPage";
+import { CanvasEditorPage } from "@/features/collaboration/components/CanvasEditorPage";
 
 export const metadata: Metadata = {
   title: "Canvas | Excalidraw Clone",

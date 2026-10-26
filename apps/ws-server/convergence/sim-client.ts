@@ -7,18 +7,21 @@ import {
   type Role,
 } from "@repo/common";
 import { WebSocket } from "ws";
-import { createEditorStore, type EditorStoreApi } from "../../web/lib/store/editor-store";
-import { FILL_COLORS, STROKE_COLORS } from "../../web/lib/canvas/style-options";
-import { canHoldText } from "../../web/lib/canvas/text-edit";
-import type { SyncSink, SyncStatus } from "../../web/lib/sync/sync-adapter";
-import { createSyncSink } from "../../web/lib/sync/sync-sink";
+import {
+  createEditorStore,
+  type EditorStoreApi,
+} from "../../web/features/editor/store/editor-store";
+import { FILL_COLORS, STROKE_COLORS } from "../../web/features/editor/lib/style-options";
+import { canHoldText } from "../../web/features/editor/lib/text-edit";
+import type { SyncSink, SyncStatus } from "../../web/shared/sync/sync-adapter";
+import { createSyncSink } from "../../web/features/editor/sync/sync-sink";
 import {
   WsAdapter,
   type SocketLike,
   type WsAdapterOptions,
   type WsFatal,
-} from "../../web/lib/sync/ws-adapter";
-import { fakeMeasure } from "../../web/lib/test/fake-measure";
+} from "../../web/features/collaboration/sync/ws-adapter";
+import { fakeMeasure } from "../../web/shared/test/fake-measure";
 import type { Rng } from "./prng.js";
 import type { Trace } from "./trace.js";
 

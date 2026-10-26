@@ -4,7 +4,11 @@
     "rootDir": "src",
     "outDir": "dist",
     "declaration": false,
-    "declarationMap": false
+    "declarationMap": false,
+    // tsx reads this file for convergence/, which runs web sources that use the web "@/" alias.
+    "paths": {
+      "@/*": ["../web/*"]
+    }
   },
   "include": ["src"]
 }

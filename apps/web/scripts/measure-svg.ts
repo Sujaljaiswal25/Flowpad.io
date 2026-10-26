@@ -3,7 +3,7 @@
 // fake measurement (the real export adds Konva measuring, timed in the browser checks).
 // Run from apps/web: npx tsx scripts/measure-svg.ts [count]
 import { elementsToSvg, fakeFontMetrics, fakeMeasure, fakeWrapText } from "@repo/common";
-import { generateStressScene } from "../lib/canvas/stress-scene";
+import { generateStressScene } from "@/features/editor/lib/stress-scene";
 
 const count = Number(process.argv[2] ?? 1000);
 const scene = generateStressScene({
