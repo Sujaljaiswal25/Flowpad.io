@@ -1,4 +1,10 @@
-import { canvasElementSchema, WS_CLOSE, type CanvasElement, type Role } from "@repo/common";
+import {
+  canvasElementSchema,
+  hasRole,
+  WS_CLOSE,
+  type CanvasElement,
+  type Role,
+} from "@repo/common";
 import type { Logger } from "pino";
 import type { Clock, TimerHandle } from "../clock.js";
 import { errorForLog } from "../logger.js";
@@ -148,7 +154,7 @@ export function createRoomManager({
       if (room.size() > 0) {
         // An editor's tab is gone: its unsaved changes may now live only in this room (no
         // one left to resend them after a crash), so save now instead of after the debounce.
-        if (client.role !== "VIEWER" && room.isDirty()) void room.flushNow();
+        if (hasRole(client.role, "EDITOR") && room.isDirty()) void room.flushNow();
         return;
       }
       armDrop(room);

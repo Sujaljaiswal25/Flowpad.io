@@ -28,7 +28,11 @@ export function serializeClipboard(elements: readonly CanvasElement[]): string {
   return JSON.stringify({ type: CLIPBOARD_TYPE, version: CLIPBOARD_VERSION, elements });
 }
 
-function tooLarge(text: string): boolean {
+/** Shown when a copy would be over MAX_CLIPBOARD_BYTES (images make this reachable). */
+export const COPY_TOO_LARGE = "Selection is too large to copy";
+
+/** Over MAX_CLIPBOARD_BYTES in UTF-8: never written by copy, never parsed by paste. */
+export function clipboardTooLarge(text: string): boolean {
   if (text.length > MAX_CLIPBOARD_BYTES) return true;
   // A UTF-16 character is at most 3 UTF-8 bytes; only measure when it could matter.
   if (text.length * 3 <= MAX_CLIPBOARD_BYTES) return false;
@@ -41,7 +45,7 @@ function tooLarge(text: string): boolean {
  * the count is capped at MAX_PASTE_ELEMENTS.
  */
 export function parseClipboard(text: string): CanvasElement[] | null {
-  if (tooLarge(text)) return null;
+  if (clipboardTooLarge(text)) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

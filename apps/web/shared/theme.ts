@@ -14,3 +14,7 @@ export const SELECTION_BOX_FILL = "rgba(76, 110, 245, 0.08)";
 
 /** Outline around remote cursor arrows, so any user color stands out on the canvas. */
 export const CURSOR_OUTLINE = "#ffffff";
+
+/** An image that is still decoding, or failed to decode: a light box with a thin outline. */
+export const IMAGE_PLACEHOLDER_FILL = "#f1f3f5";
+export const IMAGE_PLACEHOLDER_STROKE = "#ced4da";

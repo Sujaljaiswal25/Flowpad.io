@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { WS_CLOSE, WS_MAX_PAYLOAD_BYTES } from "@repo/common";
 import type { Logger } from "pino";
@@ -11,6 +10,7 @@ import {
   handleConnection,
   type ConnectionTimings,
 } from "./connection.js";
+import { listenOnPort } from "./listen.js";
 import { errorForLog } from "./logger.js";
 import type { FlushTimings } from "./rooms/flush-scheduler.js";
 import { createRoomManager } from "./rooms/room-manager.js";
@@ -151,10 +151,7 @@ export function createWsServer({
     rooms,
     /** Resolves with the bound port (0 picks a free one). */
     listen(port: number, host?: string): Promise<number> {
-      return new Promise((resolve, reject) => {
-        http.once("error", reject);
-        http.listen(port, host, () => resolve((http.address() as AddressInfo).port));
-      });
+      return listenOnPort(http, port, host);
     },
     /** Stops taking new connections; open sockets stay. */
     stopAccepting() {

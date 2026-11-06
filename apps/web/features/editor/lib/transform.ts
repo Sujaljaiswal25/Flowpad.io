@@ -76,11 +76,14 @@ function isRightAngle(radians: number): boolean {
 /**
  * True if a multi-selection must scale uniformly. Konva's multi-node Transformer box is
  * axis-aligned, so uneven scaling of an element whose angle is not a multiple of 90 degrees
- * would skew it (our data has no skew). Text in a multi-selection also scales uniformly.
+ * would skew it (our data has no skew). Text and images in a multi-selection also scale
+ * uniformly (text scales its font size; an image keeps its aspect ratio).
  */
 export function needsUniformScale(elements: readonly CanvasElement[]): boolean {
   if (elements.length < 2) return false;
-  return elements.some((el) => el.type === "text" || !isRightAngle(el.angle));
+  return elements.some(
+    (el) => el.type === "text" || el.type === "image" || !isRightAngle(el.angle),
+  );
 }
 
 function isLinear(element: CanvasElement): boolean {
@@ -110,13 +113,14 @@ const CORNER_ANCHORS = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
 /**
  * keepRatio false means "ratio only while Shift is held" (Konva's default Shift behavior).
- * A single text element only gets corner anchors and always keeps its ratio.
+ * A single text or image element only gets corner anchors and always keeps its ratio.
  */
 export function transformerSettings(selected: readonly CanvasElement[]): {
   keepRatio: boolean;
   enabledAnchors: string[];
 } {
-  if (selected.length === 1 && selected[0]?.type === "text") {
+  const only = selected.length === 1 ? selected[0] : undefined;
+  if (only?.type === "text" || only?.type === "image") {
     return { keepRatio: true, enabledAnchors: CORNER_ANCHORS };
   }
   return { keepRatio: needsUniformScale(selected), enabledAnchors: ALL_ANCHORS };

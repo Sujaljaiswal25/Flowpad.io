@@ -13,13 +13,18 @@ import { Router, type RequestHandler } from "express";
 import { AppError } from "../../platform/app-error.js";
 import { checkThumbnailDataUrl } from "./thumbnail.js";
 import { authUser } from "../../platform/auth/require-auth.js";
-import { canvasMembership, createRequireRole } from "../../platform/auth/require-role.js";
+import {
+  canvasMembership,
+  createRequireRole,
+  type MembershipLookup,
+} from "../../platform/auth/require-role.js";
 import { validate } from "../../platform/http/validate.js";
 import type { WsNotifier } from "../../platform/ws-notifier.js";
 import type { CanvasService } from "./canvasService.js";
 
 type CanvasesRouterDeps = {
   canvasService: CanvasService;
+  findRole: MembershipLookup;
   requireAuth: RequestHandler;
   /** Per-user limit on PUT /:id/thumbnail. */
   thumbnailRateLimiter: RequestHandler;
@@ -43,12 +48,13 @@ const checkThumbnail: RequestHandler = (req, _res, next) => {
 /** Canvas CRUD (LLD 5.3). The logic lives in canvasService; roles in requireRole. */
 export function createCanvasesRouter({
   canvasService,
+  findRole,
   requireAuth,
   thumbnailRateLimiter,
   wsNotifier,
 }: CanvasesRouterDeps): Router {
   const router = Router();
-  const requireRole = createRequireRole(canvasService.findRole);
+  const requireRole = createRequireRole(findRole);
   router.use(requireAuth);
 
   // TODO(hardening): a per-user write rate limit on POST /canvases (phase 6).

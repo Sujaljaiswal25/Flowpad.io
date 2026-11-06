@@ -18,6 +18,7 @@ import { useCanvasFocus } from "../hooks/use-canvas-focus";
 import { usePan } from "../hooks/use-pan";
 import { useShortcuts } from "../hooks/use-shortcuts";
 import { useClipboard } from "../hooks/use-clipboard";
+import { useImageDrop } from "../hooks/use-image-drop";
 import { useCursorBroadcast } from "../hooks/use-cursor-broadcast";
 import { useDrawTool } from "../hooks/use-draw-tool";
 import { useEraserTool } from "../hooks/use-eraser-tool";
@@ -43,6 +44,7 @@ export function Canvas({
   const { panning } = usePan(containerRef, spaceHeld);
   useWheel(containerRef);
   useClipboard();
+  useImageDrop(containerRef);
   useCanvasFocus(containerRef);
   useCursorBroadcast(containerRef);
   const stageRef = useRef<Konva.Stage>(null);

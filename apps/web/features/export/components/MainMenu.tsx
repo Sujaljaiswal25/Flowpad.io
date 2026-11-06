@@ -1,9 +1,10 @@
 "use client";
 
-import { MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
+import { IMAGE_MIME_TYPES, MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent } from "react";
 import {
+  insertImageFiles,
   isTypingTarget,
   shortcutAction,
   selectHasContent,
@@ -38,8 +39,9 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
  * Top-left main menu: save the scene as JSON and open a JSON file (PRD EXP-2, EXP-3).
  * Owns the file actions and their shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+O), opens the export
  * dialog (PRD EXP-6: PNG or SVG with a live preview; no shortcut, see LLD 9) and copies the
- * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements). A viewer can
- * save and export (by design in v1) but not open a file.
+ * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements) and inserts
+ * images (PRD ED-3, one or several files, one undo step). A viewer can save and export (by
+ * design in v1) but not open a file or insert images (both items are hidden).
  */
 export function MainMenu({ size }: { size: Size }) {
   const store = useEditorStoreApi();
@@ -54,6 +56,7 @@ export function MainMenu({ size }: { size: Size }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   /** Bumped on every pick and on close, so a late read of an old file is ignored. */
   const readId = useRef(0);
   const dialogOpen = importState !== null || exportOpen;
@@ -72,6 +75,22 @@ export function MainMenu({ size }: { size: Size }) {
     if (!store.getState().canEdit) return;
     store.getState().endTextEdit();
     inputRef.current?.click();
+  };
+
+  const pickImages = () => {
+    setOpen(false);
+    if (!store.getState().canEdit) return;
+    // Text being typed is saved first; an open edit would make the insert wait.
+    store.getState().endTextEdit();
+    imageInputRef.current?.click();
+  };
+
+  const onImages = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    // Cleared so picking the same files again fires change again.
+    event.target.value = "";
+    const message = await insertImageFiles(store, files, null);
+    if (message) setStatus({ text: message, error: true });
   };
 
   const openExport = () => {
@@ -226,6 +245,17 @@ export function MainMenu({ size }: { size: Size }) {
                 <span className={styles.key}>Ctrl/Cmd+O</span>
               </button>
             )}
+            {canEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.item}
+                onMouseDown={noFocus}
+                onClick={pickImages}
+              >
+                Insert image...
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -256,6 +286,18 @@ export function MainMenu({ size }: { size: Size }) {
           aria-hidden="true"
           onChange={(event) => void onFile(event)}
         />
+        {canEdit && (
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept={IMAGE_MIME_TYPES.join(",")}
+            multiple
+            className={styles.input}
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => void onImages(event)}
+          />
+        )}
       </div>
       <StatusMessage status={status} onDismiss={dismissStatus} />
       {exportOpen && <ExportDialog onClose={closeExport} />}

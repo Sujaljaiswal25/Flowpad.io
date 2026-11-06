@@ -318,6 +318,7 @@ describe("transformableIds and transformerSettings", () => {
     width: 10,
   });
   const text = createElement({ type: "text", id: "t", text: "x", width: 10, height: 10 });
+  const image = createElement({ type: "image", id: "i", width: 40, height: 20 });
 
   it("a single line or arrow uses endpoint handles, not the Transformer", () => {
     expect(transformableIds([line])).toEqual([]);
@@ -343,6 +344,20 @@ describe("transformableIds and transformerSettings", () => {
       keepRatio: true,
       enabledAnchors: ["top-left", "top-right", "bottom-left", "bottom-right"],
     });
+  });
+
+  it("single image: corner anchors only, ratio always kept", () => {
+    expect(transformableIds([image])).toEqual(["i"]);
+    expect(transformerSettings([image])).toEqual({
+      keepRatio: true,
+      enabledAnchors: ["top-left", "top-right", "bottom-left", "bottom-right"],
+    });
+  });
+
+  it("multi-selection with an image: uniform scaling, all anchors", () => {
+    const settings = transformerSettings([rect(), image]);
+    expect(settings.keepRatio).toBe(true);
+    expect(settings.enabledAnchors).toHaveLength(8);
   });
 
   it("multi-selection: ratio forced when scaling could skew", () => {

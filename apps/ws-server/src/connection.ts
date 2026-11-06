@@ -1,5 +1,6 @@
 import {
   colorForUser,
+  hasRole,
   parseClientMessage,
   WS_CLOSE,
   type ClientMessage,
@@ -164,7 +165,7 @@ export function handleConnection({
         }
         // The role when the message is handled: a role change applies to every later message.
         // A refused edit is a violation (a viewer flooding edits gets 4429).
-        if (client.role === "VIEWER") {
+        if (!hasRole(client.role, "EDITOR")) {
           sendError("FORBIDDEN", "Viewers cannot edit.");
           violation();
           return;

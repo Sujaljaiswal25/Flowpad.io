@@ -15,6 +15,7 @@ import type { PrismaClient } from "@repo/db";
 import { AppError } from "../../platform/app-error.js";
 import { prismaErrorCode } from "../../platform/prisma-error.js";
 import { generateShareToken } from "./share-token.js";
+import { createFindRole } from "../../platform/auth/membership.js";
 import { canvasNotFound } from "../../platform/auth/require-role.js";
 
 /**
@@ -50,6 +51,8 @@ export function createShareLinkService(
   prisma: PrismaClient,
   { webOrigin, now, generateToken = generateShareToken }: ShareLinkServiceOptions,
 ) {
+  const findRole = createFindRole(prisma);
+
   const toResponse = (row: LinkRow): ShareLinkResponse => ({
     id: row.id,
     token: row.token,
@@ -80,12 +83,9 @@ export function createShareLinkService(
 
   /** The member's role after a write, or INVALID_LINK if they or the canvas vanished. */
   async function roleAfterJoin(canvasId: string, userId: string): Promise<Role> {
-    const member = await prisma.canvasMember.findUnique({
-      where: { canvasId_userId: { canvasId, userId } },
-      select: { role: true },
-    });
-    if (!member) throw invalidLink();
-    return member.role;
+    const role = await findRole(canvasId, userId);
+    if (!role) throw invalidLink();
+    return role;
   }
 
   /** Conditional, so it can never downgrade: only rows below the link's role change. */
@@ -159,13 +159,8 @@ export function createShareLinkService(
         where: { token },
         select: { canvasId: true, role: true, expiresAt: true },
       });
-      const current = link
-        ? await prisma.canvasMember.findUnique({
-            where: { canvasId_userId: { canvasId: link.canvasId, userId } },
-            select: { role: true },
-          })
-        : null;
-      const decision = decideJoin(link, current?.role ?? null, now());
+      const currentRole = link ? await findRole(link.canvasId, userId) : null;
+      const decision = decideJoin(link, currentRole, now());
       if (decision.kind === "invalid" || !link) throw invalidLink();
       const { canvasId } = link;
 

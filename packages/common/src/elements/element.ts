@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { imageSrcHeadValid } from "./image.js";
 
 // Canvas element schema, LLD section 3.1. Field optionality matches the LLD exactly;
 // the discriminated union only decides which optional fields each type may carry.
@@ -107,7 +108,13 @@ export const canvasElementSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("image"),
     ...baseFields,
-    src: z.string().max(ELEMENT_LIMITS.maxImageSrcLength).optional(),
-  }), // data URI
+    // A PNG, JPEG, WebP or GIF base64 data URI. Cheap check only (prefix, length, the
+    // signature in the first base64 characters); insert and render run checkImageDataUri.
+    src: z
+      .string()
+      .max(ELEMENT_LIMITS.maxImageSrcLength)
+      .refine(imageSrcHeadValid, "Not a PNG, JPEG, WebP or GIF data URI.")
+      .optional(),
+  }),
 ]);
 export type CanvasElement = z.infer<typeof canvasElementSchema>;

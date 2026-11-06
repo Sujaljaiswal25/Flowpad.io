@@ -28,6 +28,9 @@ const base = {
   updatedAt: 1760000000000,
 };
 
+/** A PNG signature plus the start of an IHDR chunk. */
+const PNG_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+
 const textFields = { text: "Hello", fontSize: 20, fontFamily: "Inter", textAlign: "center" };
 const linearFields = {
   points: [
@@ -48,7 +51,7 @@ const validByType = {
   line: { ...base, type: "line", ...linearFields },
   arrow: { ...base, type: "arrow", ...linearFields, text: "label" },
   freedraw: { ...base, type: "freedraw", points: linearFields.points },
-  image: { ...base, type: "image", src: "data:image/png;base64,AAAA" },
+  image: { ...base, type: "image", src: PNG_SRC },
 };
 
 describe("canvasElementSchema", () => {
@@ -149,7 +152,6 @@ describe("canvasElementSchema limits", () => {
       [validByType.rectangle, "strokeColor", ELEMENT_LIMITS.maxColorLength],
       [validByType.rectangle, "fillColor", ELEMENT_LIMITS.maxColorLength],
       [validByType.text, "fontFamily", ELEMENT_LIMITS.maxFontFamilyLength],
-      [validByType.image, "src", ELEMENT_LIMITS.maxImageSrcLength],
     ];
     for (const [sample, field, limit] of cases) {
       expect(ok({ ...sample, [field]: long(limit) }), field).toBe(true);
@@ -172,5 +174,31 @@ describe("canvasElementSchema limits", () => {
     expect(ok({ ...validByType.freedraw, points: points(ELEMENT_LIMITS.maxPoints + 1) })).toBe(
       false,
     );
+  });
+});
+
+describe("canvasElementSchema: image src", () => {
+  const image = (src: unknown) => canvasElementSchema.safeParse({ ...validByType.image, src });
+  const prefix = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg";
+
+  it("checks the prefix and the signature in the first base64 characters", () => {
+    expect(image(PNG_SRC).success).toBe(true);
+    expect(image("data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUg==").success).toBe(false);
+    expect(image("data:image/svg+xml;base64,PHN2Zz4=").success).toBe(false);
+    expect(image("https://example.com/a.png").success).toBe(false);
+    expect(image("javascript:alert(1)").success).toBe(false);
+    expect(image("").success).toBe(false);
+  });
+
+  it("is optional", () => {
+    const withoutSrc: Record<string, unknown> = { ...validByType.image };
+    delete withoutSrc.src;
+    expect(canvasElementSchema.safeParse(withoutSrc).success).toBe(true);
+  });
+
+  it("caps the length", () => {
+    const max = ELEMENT_LIMITS.maxImageSrcLength;
+    expect(image(prefix + "A".repeat(max - prefix.length)).success).toBe(true);
+    expect(image(prefix + "A".repeat(max - prefix.length + 1)).success).toBe(false);
   });
 });

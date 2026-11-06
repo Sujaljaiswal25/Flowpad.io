@@ -29,7 +29,13 @@ import {
   redo as redoHistory,
   undo as undoHistory,
   linearPointsInScene,
+  MAX_IMAGES_PER_CANVAS,
   MAX_SCENE_ELEMENTS,
+  checkImageDataUri,
+  createElement,
+  imageSlotsLeft,
+  nextZIndex,
+  placeImages,
   moveLinearPoint,
   snapAngle,
   validStylePatch,
@@ -40,6 +46,7 @@ import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../lib/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../lib/draw-tool";
 import { MAX_GENERATED_ELEMENTS, insertViewport, placeDiagram } from "../lib/insert-diagram";
+import { imagePlacement, viewCenter } from "../lib/images/insert-images";
 import { erasableAlong } from "../lib/eraser";
 import { visibleInZOrder } from "../lib/element-props";
 import type { MoveOffset } from "../lib/element-props";
@@ -235,8 +242,13 @@ export interface EditorState {
    * signal for work that follows the user's own edits (thumbnails).
    */
   localCommits: number;
-  /** The latest conflict notice (a remote delete ended a gesture, undo skipped something). */
+  /**
+   * The latest notice: a remote delete ended a gesture, undo skipped something, or an
+   * image insert or a copy could not do everything (showNotice).
+   */
   notice: StoreNotice | null;
+  /** Live images allowed on this canvas (store option maxImages; guests get fewer). */
+  imageCap: number;
 }
 
 export interface CommitOptions {
@@ -427,6 +439,42 @@ export interface EditorActions {
    * a gesture, before the first load or before the canvas is measured.
    */
   insertGenerated(source: readonly CanvasElement[]): InsertGeneratedResult;
+  /**
+   * Whether images can be inserted now, and how many (before any file is read): refused for
+   * a viewer, during a gesture, before the first load, or at the image cap.
+   */
+  canInsertImages(): CanInsertImages;
+  /**
+   * Image insert (PRD ED-3): checks everything again (the files were read asynchronously),
+   * keeps images whose src passes checkImageDataUri, up to the free image slots, places them
+   * centered on `center` (scene) or the view center, fitted to the view and cascaded, and
+   * commits them as ONE commit with ONE undo step. Selects them, tool back to select.
+   */
+  insertImages(images: readonly ImageToInsert[], center?: Point | null): InsertImagesResult;
+  /** Shows a short message in the notice area (image insert and copy problems). */
+  showNotice(text: string): void;
+}
+
+/** An image ready for insert: a data URI and its natural size. */
+export interface ImageToInsert {
+  src: string;
+  width: number;
+  height: number;
+}
+
+export type CanInsertImages =
+  { status: "ok"; slots: number } | { status: "readOnly" | "busy" | "notLoaded" | "limit" };
+
+export type InsertImagesStatus =
+  "inserted" | "readOnly" | "busy" | "notLoaded" | "limit" | "invalid" | "tooMany";
+export interface InsertImagesResult {
+  status: InsertImagesStatus;
+  /** Images inserted (0 unless inserted). */
+  count: number;
+  /** Valid images left out because of the image cap. */
+  skipped: number;
+  /** Images whose src or size was not valid. */
+  invalid: number;
 }
 
 export type ViewSize = { width: number; height: number };
@@ -463,6 +511,8 @@ export interface EditorStoreOptions {
   waitForLoad?: boolean;
   /** Clock for the read-only hint throttle (tests pass a fake). */
   now?: () => number;
+  /** Live images allowed (MAX_IMAGES_PER_CANVAS; the guest editor passes the guest cap). */
+  maxImages?: number;
 }
 
 export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStoreOptions = {}) {
@@ -735,6 +785,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       loaded: false,
       localCommits: 0,
       notice: null,
+      imageCap: storeOptions.maxImages ?? MAX_IMAGES_PER_CANVAS,
 
       commit: (changed, options) => {
         if (changed.length === 0 || readOnly()) return;
@@ -1425,6 +1476,71 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         });
         return { status: "inserted", count: placed.length, dropped };
       },
+
+      canInsertImages: () => {
+        if (readOnly()) return { status: "readOnly" };
+        if (busy()) return { status: "busy" };
+        const { elements, loaded, viewSize, imageCap } = get();
+        if ((storeOptions.waitForLoad && !loaded) || !viewSize) return { status: "notLoaded" };
+        const slots = imageSlotsLeft(elements.values(), imageCap);
+        return slots > 0 ? { status: "ok", slots } : { status: "limit" };
+      },
+
+      insertImages: (images, center = null) => {
+        const refused = (status: InsertImagesStatus, skipped = 0, invalid = 0) => ({
+          status,
+          count: 0,
+          skipped,
+          invalid,
+        });
+        if (readOnly()) return refused("readOnly");
+        if (busy()) return refused("busy");
+        const { elements, viewport, viewSize, loaded, imageCap } = get();
+        if (storeOptions.waitForLoad && !loaded) return refused("notLoaded");
+        if (!viewSize || viewSize.width <= 0 || viewSize.height <= 0) return refused("notLoaded");
+        const valid = images.filter(
+          (image) =>
+            checkImageDataUri(image.src).ok &&
+            Number.isFinite(image.width) &&
+            Number.isFinite(image.height) &&
+            image.width > 0 &&
+            image.height > 0,
+        );
+        const invalid = images.length - valid.length;
+        if (valid.length === 0) return refused("invalid", 0, invalid);
+        const kept = valid.slice(0, imageSlotsLeft(elements.values(), imageCap));
+        const skipped = valid.length - kept.length;
+        if (kept.length === 0) return refused("limit", skipped, invalid);
+        const live = [...elements.values()].filter((el) => !el.isDeleted).length;
+        if (live + kept.length > MAX_SCENE_ELEMENTS) return refused("tooMany", skipped, invalid);
+
+        const at = center ?? viewCenter(viewport, viewSize);
+        const boxes = placeImages(kept, at, imagePlacement(viewport, viewSize));
+        const zIndex = nextZIndex(elements.values());
+        const created = kept.flatMap((image, i) => {
+          const box = boxes[i];
+          if (!box) return [];
+          // No stroke: images draw none, so their render bounds are exactly the box.
+          return [
+            createElement({
+              type: "image",
+              ...box,
+              src: image.src,
+              strokeWidth: 0,
+              zIndex: zIndex + i,
+            }),
+          ];
+        });
+        get().commit(created, { history: true });
+        set({
+          selectedIds: new Set(created.map((el) => el.id)),
+          tool: DEFAULT_TOOL,
+          toolLocked: false,
+        });
+        return { status: "inserted", count: created.length, skipped, invalid };
+      },
+
+      showNotice: (text) => set({ notice: notice(text) }),
     };
   });
 }

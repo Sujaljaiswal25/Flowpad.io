@@ -55,7 +55,8 @@ function extraLocalPoints(element: CanvasElement, measure: MeasureText): Point[]
 const cache = new WeakMap<CanvasElement, Bounds>();
 
 /**
- * Scene bounds of everything the element draws: its rotated box, half the stroke width,
+ * Scene bounds of everything the element draws: its rotated box, half the stroke width
+ * (none for images),
  * arrowheads, shape text overflowing the shape and arrow labels. Cached per element object
  * (elements are immutable; every change is a new object).
  */
@@ -64,7 +65,8 @@ export function renderBounds(element: CanvasElement, measure: MeasureText): Boun
   if (cached) return cached;
   const extra = extraLocalPoints(element, measure).map((p) => localToScene(element, p));
   const b = grow(getElementBounds(element), extra);
-  const half = element.strokeWidth / 2;
+  // Images draw no stroke (strokeWidth is not a style that applies to them).
+  const half = element.type === "image" ? 0 : element.strokeWidth / 2;
   const result = {
     minX: b.minX - half,
     minY: b.minY - half,

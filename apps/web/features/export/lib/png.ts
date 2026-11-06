@@ -4,7 +4,7 @@ import type Konva from "konva";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { ExportStage } from "../components/ExportStage";
-import { measureText } from "@/features/editor";
+import { imageCache, measureText } from "@/features/editor";
 import { elementsToExport } from "./export-elements";
 import { fitExportScale, fitToMaxSide } from "./limits";
 import type { ExportScale } from "./limits";
@@ -45,9 +45,13 @@ const RENDER_TIMEOUT_MS = 10_000;
 
 /** Renders the scene (or the selection) to a PNG. Never throws; errors are user-facing. */
 export async function exportPng(scene: ExportScene, options: PngOptions): Promise<PngResult> {
-  const elements = elementsToExport(scene.elements, scene.selectedIds, options.selectionOnly);
-  // Text is measured with the real font, not a fallback that is still loading.
-  await document.fonts.ready;
+  const chosen = elementsToExport(scene.elements, scene.selectedIds, options.selectionOnly);
+  // Text is measured with the real font, not a fallback that is still loading, and every
+  // image is decoded first, so ExportStage draws it in its first render. An image that
+  // cannot be decoded is left out (it would only be the canvas placeholder).
+  const srcs = chosen.flatMap((el) => (el.type === "image" && el.src ? [el.src] : []));
+  await Promise.all([document.fonts.ready, imageCache.ensureDecoded(srcs)]);
+  const elements = chosen.filter((el) => el.type !== "image" || imageCache.isReady(el.src));
   const bounds = getExportBounds(elements, options.padding, measureText);
   if (!bounds) return { error: "Nothing to export." };
   const { thumbnail } = options;

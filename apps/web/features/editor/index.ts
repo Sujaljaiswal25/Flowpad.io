@@ -9,6 +9,8 @@ export { useContainerSize } from "./hooks/use-container-size";
 export type { Size } from "./hooks/use-container-size";
 export { visibleInZOrder } from "./lib/element-props";
 export { DEFAULT_FONT_STACK } from "./lib/fonts";
+export { imageCache } from "./lib/images/image-cache";
+export { insertImageFiles } from "./lib/images/insert-image-files";
 export { addOffset, readSceneFile, replaceViewport } from "./lib/import-scene";
 export { initials, presenceView } from "./lib/presence-view";
 export type { PresenceEntry } from "./lib/presence-view";
@@ -31,6 +33,7 @@ export type {
   ImportMode,
   ImportResult,
   InsertGeneratedResult,
+  InsertImagesResult,
 } from "./store/editor-store";
 export { LocalAdapter } from "./sync/local-adapter";
 export { createSyncSink } from "./sync/sync-sink";

@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_IMAGES_PER_CANVAS, MAX_IMAGES_PER_GUEST_CANVAS } from "@repo/common";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
@@ -37,7 +38,9 @@ export interface EditorProps {
 export function Editor({ adapter: adapterProp, header }: EditorProps) {
   const [{ adapter, store }] = useState(() => {
     const adapter: SyncAdapter = adapterProp ?? new LocalAdapter();
-    return { adapter, store: createEditorStore(adapter, { waitForLoad: true }) };
+    // A guest scene lives in localStorage (about 5 MB), so guests get fewer images.
+    const maxImages = adapterProp ? MAX_IMAGES_PER_CANVAS : MAX_IMAGES_PER_GUEST_CANVAS;
+    return { adapter, store: createEditorStore(adapter, { waitForLoad: true, maxImages }) };
   });
   const loaded = useStore(store, (state) => state.loaded);
 

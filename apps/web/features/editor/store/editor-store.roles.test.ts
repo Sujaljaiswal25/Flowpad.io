@@ -94,6 +94,7 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   ungroupSelected: "edit",
   importScene: "edit",
   insertGenerated: "edit",
+  insertImages: "edit",
   beginHistoryGroup: "readOnly",
   endHistoryGroup: "readOnly",
   applyRemoteElements: "readOnly",
@@ -129,6 +130,8 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   copySelection: "readOnly",
   isBusy: "readOnly",
   noteReadOnly: "readOnly",
+  canInsertImages: "readOnly",
+  showNotice: "readOnly",
 };
 
 const at = (x: number, y: number) => ({ x, y });
@@ -197,6 +200,12 @@ const VIEWER_ATTEMPTS: Record<string, (store: EditorStoreApi) => unknown> = {
   insertGenerated: (s) => {
     s.getState().setViewSize({ width: 800, height: 600 });
     expect(s.getState().insertGenerated([rectA, rectB]).status).toBe("readOnly");
+  },
+  insertImages: (s) => {
+    s.getState().setViewSize({ width: 800, height: 600 });
+    expect(s.getState().canInsertImages()).toEqual({ status: "readOnly" });
+    const image = { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", width: 10, height: 10 };
+    expect(s.getState().insertImages([image]).status).toBe("readOnly");
   },
 };
 

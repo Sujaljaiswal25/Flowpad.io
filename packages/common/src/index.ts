@@ -9,6 +9,7 @@ export * from "./elements/element.js";
 export * from "./env.js";
 export * from "./fake-measure.js";
 export * from "./elements/fonts.js";
+export * from "./elements/image.js";
 export * from "./editing/freedraw.js";
 export * from "./geometry/geometry.js";
 export * from "./editing/groups.js";

@@ -4,6 +4,7 @@ import type { CanvasElement } from "@repo/common";
 import { memo } from "react";
 import { Group } from "react-konva";
 import { elementNodePropsEqual, groupProps } from "../../lib/element-props";
+import { ImageShape } from "./ImageShape";
 import type { MoveOffset } from "../../lib/element-props";
 import {
   ArrowShape,
@@ -32,7 +33,7 @@ function renderShape(element: CanvasElement, hideText: boolean) {
     case "freedraw":
       return <FreedrawShape element={element} />;
     case "image":
-      return null; // Rendered in a later task.
+      return <ImageShape element={element} />;
   }
 }
 

@@ -99,6 +99,23 @@ describe("pointInElement: text", () => {
   });
 });
 
+describe("pointInElement: image", () => {
+  const image = createElement({ type: "image", x: 10, y: 10, width: 80, height: 40 });
+
+  it("hits anywhere in its box, like a filled rectangle", () => {
+    expect(pointInElement(image, { x: 50, y: 30 }, 0)).toBe(true);
+    expect(pointInElement(image, { x: 95, y: 30 }, T)).toBe(true);
+    expect(pointInElement(image, { x: 120, y: 30 }, T)).toBe(false);
+  });
+
+  it("is rotated around its center", () => {
+    const rotated = { ...image, angle: Math.PI / 2 };
+    // Rotated a quarter turn, the 80 x 40 box covers x 30..70 and y -10..70.
+    expect(pointInElement(rotated, { x: 50, y: -5 }, 0)).toBe(true);
+    expect(pointInElement(rotated, { x: 15, y: 30 }, 0)).toBe(false);
+  });
+});
+
 describe("pointInElement: line and arrow", () => {
   const line = createElement({
     type: "line",

@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from "react";
 import {
+  COPY_TOO_LARGE,
   ClipboardMemory,
   PASTE_OFFSET_PX,
+  clipboardTooLarge,
   parseClipboard,
   serializeClipboard,
 } from "../lib/clipboard";
+import { insertImageFiles } from "../lib/images/insert-image-files";
+import { filesFrom } from "../lib/images/insert-images";
 import { isModalOpen, isTypingTarget } from "../lib/shortcuts";
 import { useEditorStoreApi } from "../store/editor-store-context";
 import { UI_OVERLAY_ATTRIBUTE } from "./use-draw-tool";
@@ -14,8 +18,11 @@ import { UI_OVERLAY_ATTRIBUTE } from "./use-draw-tool";
 /**
  * Copy, cut and paste through the browser's native clipboard events (keyboard and the Edit
  * menu, no permission prompts). The system clipboard is preferred; the in-memory copy is
- * only used when the event has no clipboardData. Foreign text is ignored, and so is any event
- * while a text field or a UI overlay control has focus. preventDefault only when acting.
+ * only used when the event has no clipboardData. Our own JSON wins; otherwise image files
+ * on the clipboard are inserted at the view center (insertImageFiles, one commit). Other
+ * foreign content is ignored, and so is any event while a text field or a UI overlay control
+ * has focus. preventDefault only when acting. A selection whose JSON would be over 5 MB is
+ * not copied (paste would ignore it) and says so; a cut then deletes nothing.
  */
 export function useClipboard(): void {
   const store = useEditorStoreApi();
@@ -36,6 +43,10 @@ export function useClipboard(): void {
       const elements = store.getState().copySelection();
       if (elements.length === 0) return false;
       const text = serializeClipboard(elements);
+      if (clipboardTooLarge(text)) {
+        store.getState().showNotice(COPY_TOO_LARGE);
+        return false;
+      }
       event.clipboardData?.setData("text/plain", text);
       memory.remember(text);
       event.preventDefault();
@@ -65,11 +76,20 @@ export function useClipboard(): void {
     const onPaste = (event: ClipboardEvent) => {
       if (ignore(event) || refuseViewer(event)) return;
       const text = event.clipboardData ? event.clipboardData.getData("text/plain") : memory.text;
-      if (!text) return;
-      const elements = parseClipboard(text);
-      if (!elements) return; // Foreign text, over 5 MB, unknown version: not ours.
-      const step = (PASTE_OFFSET_PX * memory.nextPasteStep(text)) / store.getState().viewport.scale;
-      if (store.getState().pasteIntoScene(elements, { x: step, y: step })) event.preventDefault();
+      // Foreign text, over 5 MB, unknown version: not ours.
+      const elements = text ? parseClipboard(text) : null;
+      if (text && elements) {
+        const scale = store.getState().viewport.scale;
+        const step = (PASTE_OFFSET_PX * memory.nextPasteStep(text)) / scale;
+        if (store.getState().pasteIntoScene(elements, { x: step, y: step })) event.preventDefault();
+        return;
+      }
+      const files = filesFrom(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      void insertImageFiles(store, files, null).then((message) => {
+        if (message) store.getState().showNotice(message);
+      });
     };
 
     document.addEventListener("copy", onCopy);

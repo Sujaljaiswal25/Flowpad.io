@@ -20,6 +20,7 @@ import {
   createShareJoinRateLimiter,
   createUserRateLimiter,
 } from "./platform/http/rate-limit.js";
+import { createFindRole } from "./platform/auth/membership.js";
 import { createRequireAuth } from "./platform/auth/require-auth.js";
 import { createAiRouter } from "./features/ai/ai.js";
 import { createAiGenerateRouter } from "./features/ai/aiGenerate.js";
@@ -30,6 +31,7 @@ import { healthRouter } from "./features/health/health.js";
 import { createShareRouter } from "./features/sharing/share.js";
 import { createShareLinksRouter } from "./features/sharing/shareLinks.js";
 import { createAiService, type AiLayout } from "./features/ai/aiService.js";
+import { createAuthService } from "./features/auth/authService.js";
 import { createCanvasService } from "./features/canvases/canvasService.js";
 import { createMembersService } from "./features/members/membersService.js";
 import { createShareLinkService } from "./features/sharing/shareLinkService.js";
@@ -99,8 +101,10 @@ export function createApp({
   const origin = new URL(webOrigin).origin;
   const jwt = createJwt(jwtSecret);
   const requireAuth = createRequireAuth(jwt, secureCookies);
+  const findRole = createFindRole(prisma);
+  const authService = createAuthService(prisma);
   const canvasService = createCanvasService(prisma);
-  const membersService = createMembersService(prisma);
+  const membersService = createMembersService(prisma, { wsNotifier });
   const shareLinkService = createShareLinkService(prisma, { webOrigin: origin, now });
   const usageService = createUsageService(prisma, { limit: aiDailyLimit, now, logger });
   const aiService = createAiService({ usageService, geminiClient, layout: aiLayout, logger });
@@ -134,7 +138,7 @@ export function createApp({
   app.use("/api/v1", healthRouter);
   app.use(
     "/api/v1/auth",
-    createAuthRouter({ prisma, jwt, secureCookies, wsTicketRateLimiter, sessionRateLimiter }),
+    createAuthRouter({ authService, jwt, secureCookies, wsTicketRateLimiter, sessionRateLimiter }),
   );
   app.use("/api/v1/share", createShareRouter({ shareLinkService, requireAuth }));
   // Before the canvases router, so these paths do not run its requireAuth as well.
@@ -143,7 +147,7 @@ export function createApp({
     noStore,
     createShareLinksRouter({
       shareLinkService,
-      findRole: canvasService.findRole,
+      findRole,
       requireAuth,
       shareLinkRateLimiter,
       now,
@@ -151,26 +155,27 @@ export function createApp({
   );
   app.use(
     "/api/v1/canvases/:id/members",
-    createMembersRouter({
-      membersService,
-      findRole: canvasService.findRole,
-      requireAuth,
-      wsNotifier,
-    }),
+    createMembersRouter({ membersService, findRole, requireAuth }),
   );
   app.use(
     "/api/v1/canvases/:id/ai",
     noStore,
     createAiGenerateRouter({
       aiService,
-      findRole: canvasService.findRole,
+      findRole,
       requireAuth,
       aiGenerateRateLimiter,
     }),
   );
   app.use(
     "/api/v1/canvases",
-    createCanvasesRouter({ canvasService, requireAuth, thumbnailRateLimiter, wsNotifier }),
+    createCanvasesRouter({
+      canvasService,
+      findRole,
+      requireAuth,
+      thumbnailRateLimiter,
+      wsNotifier,
+    }),
   );
   app.use("/api/v1/ai", noStore, createAiRouter({ usageService, requireAuth }));
   if (testRoutes) app.use("/api/v1", testRoutes);

@@ -5,6 +5,7 @@ import {
   ClipboardMemory,
   MAX_CLIPBOARD_BYTES,
   MAX_PASTE_ELEMENTS,
+  clipboardTooLarge,
   PASTE_OFFSET_PX,
   parseClipboard,
   serializeClipboard,
@@ -45,6 +46,13 @@ describe("serializeClipboard and parseClipboard", () => {
       pad: "é".repeat(MAX_CLIPBOARD_BYTES / 2 + 10),
     });
     expect(parseClipboard(wide)).toBeNull();
+  });
+
+  it("clipboardTooLarge: copy refuses what paste would ignore (counted in UTF-8 bytes)", () => {
+    expect(clipboardTooLarge("a".repeat(MAX_CLIPBOARD_BYTES))).toBe(false);
+    expect(clipboardTooLarge("a".repeat(MAX_CLIPBOARD_BYTES + 1))).toBe(true);
+    expect(clipboardTooLarge("é".repeat(MAX_CLIPBOARD_BYTES / 2))).toBe(false);
+    expect(clipboardTooLarge("é".repeat(MAX_CLIPBOARD_BYTES / 2 + 1))).toBe(true);
   });
 
   it("drops invalid elements and keeps the valid ones; nothing valid is null", () => {

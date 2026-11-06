@@ -3,7 +3,6 @@ import {
   type CanvasDetailResponse,
   type CanvasMeta,
   type CanvasSummary,
-  type Role,
 } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
 import { AppError } from "../../platform/app-error.js";
@@ -32,14 +31,6 @@ const toMeta = (row: MetaRow): CanvasMeta => ({
 /** Canvas data access for the canvas routes (LLD 5.3). Roles are checked by requireRole. */
 export function createCanvasService(prisma: PrismaClient) {
   return {
-    async findRole(canvasId: string, userId: string): Promise<Role | null> {
-      const member = await prisma.canvasMember.findUnique({
-        where: { canvasId_userId: { canvasId, userId } },
-        select: { role: true },
-      });
-      return member?.role ?? null;
-    },
-
     /** The Canvas and its OWNER CanvasMember in one nested write, so in one transaction. */
     async create(userId: string, title: string | undefined): Promise<CanvasMeta> {
       const row = await prisma.canvas

@@ -1,7 +1,6 @@
 {
   "extends": "@repo/config/tsconfig/node.json",
   "compilerOptions": {
-    "rootDir": "src",
     "outDir": "dist",
     "declaration": false,
     "declarationMap": false,
@@ -10,5 +9,5 @@
       "@/*": ["../web/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "tests"]
 }

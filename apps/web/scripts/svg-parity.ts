@@ -11,6 +11,7 @@ import type { CanvasElement } from "@repo/common";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
 
@@ -23,7 +24,51 @@ const el = (input: Record<string, unknown>) => createElement(input as never) as 
 let z = 0;
 const next = () => ++z;
 
-/** Every element type and the tricky cases: rotation, wrapping, overflow, Unicode, negatives. */
+/** CRC-32 of a PNG chunk (type + data). */
+function crc32(bytes: Buffer): number {
+  let crc = ~0;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+/** A smooth RGBA gradient PNG with some transparency, as a data URI (the image fixture). */
+function gradientPng(width: number, height: number): string {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6, 0, 0, 0], 8); // 8-bit RGBA
+  const rows = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 4 + 1);
+    for (let x = 0; x < width; x++) {
+      const at = row + 1 + x * 4;
+      rows.set([(255 * x) / width, (255 * y) / height, 160, x < width / 4 ? 128 : 255], at);
+    }
+  }
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+/**
+ * Every element type and the tricky cases: rotation, wrapping, overflow, Unicode, negatives,
+ * and an image (stretched, rotated, translucent).
+ */
 function fixture(): CanvasElement[] {
   const rotated = el({
     type: "rectangle",
@@ -209,6 +254,20 @@ function fixture(): CanvasElement[] {
       text: "Grüße · 漢字 · Ωμέγα · 😀 ✓ ★",
       fontSize: 22,
       strokeColor: "#1971c2",
+      zIndex: next(),
+    }),
+    // Stretched (not its 64 x 32 ratio), rotated and at 70% opacity, with a transparent band.
+    el({
+      type: "image",
+      id: "image",
+      x: 420,
+      y: 440,
+      width: 160,
+      height: 100,
+      angle: -0.3,
+      opacity: 70,
+      strokeWidth: 0,
+      src: gradientPng(64, 32),
       zIndex: next(),
     }),
   ];

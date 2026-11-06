@@ -20,6 +20,11 @@ describe("renderBounds", () => {
     expect(bounds(rect)).toEqual({ minX: 6, minY: 6, maxX: 114, maxY: 64 });
   });
 
+  it("adds no stroke for images (they draw none)", () => {
+    const image = createElement({ type: "image", x: 10, y: 20, width: 100, height: 50 });
+    expect(renderBounds(image, fakeMeasure)).toEqual({ minX: 10, minY: 20, maxX: 110, maxY: 70 });
+  });
+
   it("includes arrowheads that stick out of the points' box", () => {
     // Horizontal arrow: zero-height box, but the head spreads ±30° around the tip.
     const arrow = createElement({

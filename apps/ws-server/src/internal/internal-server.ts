@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
-import type { AddressInfo } from "node:net";
 import {
   INTERNAL_MAX_BODY_BYTES,
   INTERNAL_PATHS,
@@ -9,6 +8,7 @@ import {
   internalMembersChangedSchema,
 } from "@repo/common";
 import type { Logger } from "pino";
+import { listenOnPort } from "../listen.js";
 import { errorForLog } from "../logger.js";
 import type { RoomManager } from "../rooms/room-manager.js";
 import { secretsEqual } from "./secret.js";
@@ -172,10 +172,7 @@ export function createInternalServer({
           "The internal listener is not bound to loopback: keep its port off the public network",
         );
       }
-      return new Promise((resolve, reject) => {
-        http.once("error", reject);
-        http.listen(port, host, () => resolve((http.address() as AddressInfo).port));
-      });
+      return listenOnPort(http, port, host);
     },
     close(): Promise<void> {
       http.closeAllConnections();

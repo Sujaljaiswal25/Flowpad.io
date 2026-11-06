@@ -27,6 +27,9 @@ const make = (input: Record<string, unknown>) =>
     ...input,
   } as never) as CanvasElement;
 
+/** A PNG signature plus the start of an IHDR chunk: passes checkImageDataUri. */
+const PNG_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+
 const LINE = 20 * TEXT_LINE_HEIGHT;
 /** Baseline below the line center at 20 px with the fake metrics: (16 - 4) / 2. */
 const BASE = 6;
@@ -247,8 +250,28 @@ describe("elementsToSvg: document", () => {
     expect(fills).toEqual(["#000001", "#000003", "#000002"]);
   });
 
-  it("skips images (not supported yet) and elements with non-finite numbers", () => {
+  it("image: <image> stretched to the box, inside the rotated group", () => {
+    expect(body([make({ type: "image", src: PNG_SRC, angle: Math.PI / 2 })])).toBe(
+      `<g transform="translate(10 20) rotate(90 50 25)"><image href="${PNG_SRC}" width="100" height="50" preserveAspectRatio="none"/></g>`,
+    );
+  });
+
+  it("image: opacity on the <image> element, not fill/stroke-opacity on the group", () => {
+    const out = body([make({ type: "image", src: PNG_SRC, opacity: 40 })]);
+    expect(out).toContain('<image href="data:image/png;base64,');
+    expect(out).toContain(' opacity="0.4"');
+    expect(out).not.toContain("fill-opacity");
+    expect(out).not.toContain("stroke-opacity");
+  });
+
+  it("image: counts in the bounds", () => {
+    const image = make({ type: "image", src: PNG_SRC, x: -30, y: -40 });
+    expect(svg([image])).toContain('viewBox="-30 -40 100 50"');
+  });
+
+  it("skips images without a valid src and elements with non-finite numbers", () => {
     const image = make({ type: "image", src: "data:image/png;base64,AAAA" });
+    const noSrc = make({ type: "image", id: "no-src" });
     const broken = make({ type: "rectangle", id: "nan", width: Number.NaN });
     const brokenPoint = make({
       type: "line",
@@ -258,7 +281,7 @@ describe("elementsToSvg: document", () => {
         [Infinity, 1],
       ],
     });
-    expect(body([image, broken, brokenPoint])).toBe("");
+    expect(body([image, noSrc, broken, brokenPoint])).toBe("");
     const ok = make({ type: "rectangle" });
     expect(svg([ok, broken])).toBe(svg([ok]));
   });
@@ -273,6 +296,29 @@ describe("elementsToSvg: document", () => {
 });
 
 describe("elementsToSvg: untrusted input", () => {
+  it("never writes an image src that fails the full check (URLs, SVG, injected quotes)", () => {
+    const evil = [
+      "https://example.com/track.png",
+      "javascript:alert(1)",
+      "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+",
+      // A valid head (passes the schema), then attribute injection.
+      `${PNG_SRC.slice(0, -2)}" onload="alert(1)`,
+      `${PNG_SRC}<script>`,
+    ];
+    const out = body(evil.map((src, i) => make({ type: "image", id: `i${i}`, src })));
+    expect(out).toBe("");
+  });
+
+  it("escapes the image href attribute", () => {
+    const out = body([make({ type: "image", src: PNG_SRC })]);
+    const href = /href="([^"]*)"/.exec(out)?.[1];
+    expect(href).toBe(PNG_SRC);
+    // Only the expected attributes, each value free of quotes and markup.
+    expect(out).toMatch(
+      /^<g transform="[^"<>&]*"><image href="[^"<>&]*" width="100" height="50" preserveAspectRatio="none"\/><\/g>$/,
+    );
+  });
+
   it("escapes text", () => {
     const out = body([make({ type: "text", text: "</text><script>alert(1)</script> & \"'" })]);
     expect(out).not.toContain("<script");

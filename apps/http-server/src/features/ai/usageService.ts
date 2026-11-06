@@ -2,7 +2,7 @@ import { AI_MESSAGES, type AiUsageResponse } from "@repo/common";
 import type { PrismaClient } from "@repo/db";
 import type { Logger } from "pino";
 import { AppError } from "../../platform/app-error.js";
-import { prismaErrorCode } from "../../platform/prisma-error.js";
+import { isForeignKeyError, prismaErrorCode } from "../../platform/prisma-error.js";
 import { unauthenticated } from "../../platform/auth/require-auth.js";
 
 /** The UTC calendar day of `at` as YYYY-MM-DD (never the server's local day). */
@@ -28,20 +28,6 @@ type UsageServiceOptions = {
   now: () => Date;
   logger: Logger;
 };
-
-/**
- * A foreign key violation: P2003 from the Prisma API, or P2010 from a raw query, where the
- * pg driver adapter puts the PostgreSQL code (23503) under `meta.driverAdapterError.cause`.
- */
-function isForeignKeyError(error: unknown): boolean {
-  const code = prismaErrorCode(error);
-  if (code === "P2003") return true;
-  if (code !== "P2010") return false;
-  const { meta } = error as {
-    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
-  };
-  return meta?.driverAdapterError?.cause?.originalCode === "23503";
-}
 
 /** The AI daily prompt counter, one row per user and UTC day (LLD 4, 5.5 step 2). */
 export function createUsageService(

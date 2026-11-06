@@ -1,6 +1,7 @@
 import type { Bounds } from "../../geometry/bounds.js";
 import type { CanvasElement } from "../../elements/element.js";
 import { fontSizeOf, fontStackOf, TEXT_LINE_HEIGHT } from "../../elements/fonts.js";
+import { checkImageDataUri } from "../../elements/image.js";
 import { getArrowheadPoints, getDiamondPoints } from "../../geometry/geometry.js";
 import { exportPixelSize, getExportBounds } from "../../geometry/render-bounds.js";
 import {
@@ -263,8 +264,16 @@ function elementBody(el: CanvasElement, options: SvgOptions, deps: SvgDeps): str
       );
     }
     case "image":
-      // TODO(images): image elements are not rendered yet (canvas or export).
-      return "";
+      // Like Konva.Image at width x height (stretched, no aspect fitting). fill-opacity and
+      // stroke-opacity do not apply to images, so opacity sits on the <image> itself. Only
+      // a src that passes the full check is written (drawable() filtered the rest out).
+      return tag("image", {
+        href: el.src,
+        width: el.width,
+        height: el.height,
+        preserveAspectRatio: "none",
+        opacity: el.opacity < 100 ? el.opacity / 100 : null,
+      });
   }
 }
 
@@ -278,13 +287,23 @@ function elementSvg(el: CanvasElement, options: SvgOptions, deps: SvgDeps): stri
   // Konva applies group opacity per fill and per stroke (globalAlpha, perfectDrawEnabled
   // off), which is what inherited fill-opacity and stroke-opacity do; `opacity` on the group
   // would composite it as one layer instead.
-  const alpha = el.opacity < 100 ? el.opacity / 100 : null;
+  const alpha = el.opacity < 100 && el.type !== "image" ? el.opacity / 100 : null;
   const open = attrs({
     transform: `translate(${num(el.x)} ${num(el.y)})${rotate}`,
     "fill-opacity": alpha,
     "stroke-opacity": alpha,
   });
   return `<g${open}>${content}</g>`;
+}
+
+/**
+ * Live, finite elements; an image only with a src that passes checkImageDataUri (untrusted
+ * input: no URLs, no SVG, strict base64), so a broken image takes no room in the bounds.
+ */
+function drawable(el: CanvasElement): boolean {
+  if (el.isDeleted || !allFinite(el)) return false;
+  if (el.type === "image") return !!el.src && checkImageDataUri(el.src).ok;
+  return true;
 }
 
 function svgOpen(bounds: Bounds | null, scale: number): string {
@@ -300,7 +319,7 @@ function svgOpen(bounds: Bounds | null, scale: number): string {
 }
 
 /**
- * The elements as a standalone SVG document: live, finite elements in zIndex (then id) order,
+ * The elements as a standalone SVG document: live, finite elements (images only with a valid src) in zIndex (then id) order,
  * viewBox from getExportBounds (render bounds plus padding, rounded up to whole pixels like
  * the PNG), width and height times `scale`, and an optional background rect.
  */
@@ -310,7 +329,7 @@ export function elementsToSvg(
   deps: SvgDeps,
 ): string {
   const drawn = [...elements]
-    .filter((el) => !el.isDeleted && el.type !== "image" && allFinite(el))
+    .filter(drawable)
     .sort((a, b) => a.zIndex - b.zIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const bounds = getExportBounds(drawn, options.padding, deps.measureText);
   let out = svgOpen(bounds, options.scale);
