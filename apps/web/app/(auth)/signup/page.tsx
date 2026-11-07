@@ -3,7 +3,7 @@ import { SignupForm } from "@/features/auth/components/SignupForm";
 import { safeNextPath } from "@/features/auth/lib/safe-next-path";
 
 export const metadata: Metadata = {
-  title: "Sign up | Excalidraw Clone",
+  title: "Sign up",
 };
 
 export default async function SignupPage({

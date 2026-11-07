@@ -3,7 +3,7 @@ import { AiSignInHint } from "@/features/ai/components/AiSignInHint";
 import { EditorLoader } from "@/features/workspace/EditorLoader";
 
 export const metadata: Metadata = {
-  title: "Draw | Excalidraw Clone",
+  title: "Draw",
 };
 
 export default function DrawPage() {

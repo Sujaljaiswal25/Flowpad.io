@@ -41,43 +41,57 @@ apps/
                           (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only,
                           Referrer-Policy no-referrer on /join, /signin, /signup
-    components/auth/      SessionProvider (useSession, rejectSession for any 401), SessionGate,
+    features/auth/        components/: SessionProvider (useSession, rejectSession for any 401), SessionGate,
                           SigninForm, SignupForm,
-                          TextField, use-auth-form.ts (validation, double-submit guard, focus)
-    components/dashboard/ Dashboard, CanvasCard (title Link, options: rename/delete),
-                          DeleteCanvasDialog (shared Modal), use-canvases.ts (list, refetch,
-                          optimistic rename, delete), use-now.ts
-    components/canvas/    CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
+                          TextField; hooks/use-auth-form.ts (validation, double-submit guard, focus);
+                          lib/: route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor), safe-next-path.ts,
+                          form-errors.ts, session-guard.ts (loop guard)
+    features/dashboard/   components/: Dashboard, CanvasCard (title Link, options: rename/delete),
+                          DeleteCanvasDialog (shared Modal); hooks/: use-canvases.ts (list, refetch,
+                          optimistic rename, delete), use-now.ts;
+                          lib/: relative-time.ts (formatEdited), rename.ts (createRenameSession)
+    features/collaboration/  components/: CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
                           (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
                           CanvasHeader (back, title, status label, PresenceList: avatars,
                           current user first, max 5 then +N; Share button for the OWNER ->
                           ShareDialog (shared Modal, one switch per role, then MembersList: role select,
                           Remove with confirm); MembersDialog for non-owners (read-only list, Leave)) + ThumbnailUploader
-                          (local commits -> PUT thumbnail) ; CanvasProblem (panels)
-    components/join/      JoinPage (replaceState to /join before the call, router.replace)
-    components/editor/    EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
+                          (local commits -> PUT thumbnail) ; CanvasProblem (panels);
+                          JoinPage (replaceState to /join before the call, router.replace);
+                          lib/: members.ts (sortMembers, optimistic, memberName, createLeaveGuard,
+                          fatalOutcome), share-links.ts (expiry choices, describeExpiry, copyText, error and
+                          join failure mapping, dialog texts);
+                          sync/: ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
+                          status-label.ts (labels, delayed "Saving…")
+    features/workspace/   EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
                           (client only; mounts the editable UI only after the first load) -> Canvas
-                          (Stage + 3 Layers, dot grid) + ZoomControls; hooks: use-container-size,
+    features/editor/      components/: Canvas
+                          (Stage + 3 Layers, dot grid) + ZoomControls; TextEditor (textarea);
+                          RemoteCursors (overlay layer);
+                          SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
+                          or EndpointHandles, edit preview, draft); ReadOnlyHint (viewer "View only" hint); Toolbar +
+                          ToolIcon; StylePanel;
+                          hooks/: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
                           use-eraser-tool, use-select-tool,
-                          use-text-tool (text tool, double-click, saving); TextEditor (textarea);
-                          RemoteCursors (overlay layer), use-cursor-broadcast;
-                          SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
-                          or EndpointHandles, edit preview, draft); handle-guard.ts; ReadOnlyHint (viewer "View only" hint); Toolbar +
-                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O, Insert image...,
-                          Export image..., Copy as PNG) + StatusMessage (role=status toast),
+                          use-text-tool (text tool, double-click, saving); use-cursor-broadcast;
+                          handle-guard.ts; use-visible-ids (culled scene ids)
+    features/export/components/  MainMenu (save/open JSON, Ctrl/Cmd+S/O, Insert image...,
+                          Export image..., Copy as PNG),
                           ImportDialog, ExportDialog + ExportPreview (PNG
-                          or SVG, live SVG preview), Modal (shared focus trap, Escape,
-                          scrolling body, footer); ExportStage (off-screen export stage); DevTools (IS_DEV only: insert 1,000 elements
-                          dense/spread, clear scene); use-visible-ids (culled scene ids)
+                          or SVG, live SVG preview); ExportStage (off-screen export stage)
+    shared/ui/            StatusMessage (role=status toast), Modal (shared focus trap, Escape,
+                          scrolling body, footer)
+    features/devtools/components/  DevTools (IS_DEV only: insert 1,000 elements
+                          dense/spread, clear scene)
     features/editor/lib/images/  image insert (LLD 8.10): load-image.ts (loadImageFile: signature,
                           createImageBitmap, downscale/re-encode to ~300,000 chars), image-cache.ts
                           (imageCache: decoded bitmaps keyed by src), insert-images.ts (placement,
                           messages, filesFrom), insert-image-files.ts (insertImageFiles), encode-plan.ts;
-                          hooks/use-image-drop.ts, components/elements/ImageShape.tsx
-    components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
+                          features/editor/hooks/use-image-drop.ts, features/editor/components/elements/ImageShape.tsx
+    features/editor/components/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
-    lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed),
+    features/editor/lib/  pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed),
                           read-only-ui.ts (viewer UI rules: effectiveRole, toolbarTools,
                           handlesShown, canvasCursor),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
@@ -91,47 +105,40 @@ apps/
                           eraser.ts (eraserSamples, erasableAlong), culling.ts (viewBounds,
                           createCuller; renderBounds is in common), scene-selectors.ts (per-element store
                           selectors, sceneOrder, selectHasContent), frame-coalescer.ts, stress-scene.ts (dev),
-                          selection.ts (topmostHit, idsInBox, click rules), throttle.ts,
+                          selection.ts (topmostHit, idsInBox, click rules),
                           transform.ts (elementFromNodeTransform, transformer settings),
                           style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
                           (palette, widths, sizes, fonts: the only place for these choices),
                           presence-view.ts (presenceView, initials by grapheme, MAX_AVATARS),
                           cursor-expiry.ts (sweepCursors, clampCursorPoint), cursor-sweeper.ts,
-                          cursor-label.ts, measure-cursors.ts (dev),
-                          element-props.ts (element -> Konva props, z-order, memo compare)
-    lib/export/           download.ts (exportFileName, downloadBlob), import-scene.ts
-                          (readSceneFile, addOffset, replaceViewport), png.ts (exportPng), svg.ts
+                          cursor-label.ts,
+                          element-props.ts (element -> Konva props, z-order, memo compare),
+                          import-scene.ts (readSceneFile, addOffset, replaceViewport)
+    features/devtools/lib/  measure-cursors.ts (dev)
+    features/export/lib/  download.ts (exportFileName, downloadBlob), png.ts (exportPng), svg.ts
                           (exportSvg),
                           limits.ts (canvas size limits, fitExportScale), export-elements.ts
                           (elementsToExport), export-options.ts (dialog options, session
                           memory, outputSize, PREVIEW_MAX_ELEMENTS), copy-png.ts (Copy as PNG:
-                          clipboard support, gesture-safe write order, TypeError retry),
-                          after-paint.ts
-    lib/config.ts         NEXT_PUBLIC_* env
-    lib/api.ts            typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
-                          lib/api-client.ts is the app instance
-    lib/dashboard/        relative-time.ts (formatEdited), rename.ts (createRenameSession)
-    lib/share/            members.ts (sortMembers, optimistic, memberName, createLeaveGuard,
-                          fatalOutcome), share-links.ts (expiry choices, describeExpiry, copyText, error and
-                          join failure mapping, dialog texts)
-    lib/thumbnail/        thumbnail-scheduler.ts (10 s idle, 30 s interval), signature.ts
+                          clipboard support, gesture-safe write order, TypeError retry)
+    shared/lib/           throttle.ts, after-paint.ts
+    shared/config.ts      NEXT_PUBLIC_* env
+    shared/api/api.ts     typed API client (createApi, ApiError, NETWORK_ERROR_MESSAGE);
+                          shared/api/api-client.ts is the app instance
+    features/thumbnail/lib/  thumbnail-scheduler.ts (10 s idle, 30 s interval), signature.ts
                           (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
                           editor-idle.ts, measure-thumbnails.ts (dev)
-    lib/auth/             route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor), safe-next-path.ts,
-                          form-errors.ts, session-guard.ts (loop guard)
-    lib/env-mode.ts       IS_DEV (NODE_ENV only)
-    lib/theme.ts          theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
+    shared/env-mode.ts    IS_DEV (NODE_ENV only)
+    shared/theme.ts       theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
                           SELECTION_COLOR, SELECTION_BOX_FILL)
-    lib/store/            editor-store.ts (Zustand + commit + tool lock + draft, selection,
+    features/editor/store/  editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
                           insertGenerated (AI insert, viewSize from EditorBody),
                           editor-store-context.tsx, tools.ts (TOOLS, TOOLBAR_TOOLS,
                           VIEWER_TOOLS); canEdit / canEditRole: viewers are read-only (LLD 7.3)
-    lib/sync/             sync-adapter.ts (interface, SyncSink), local-adapter.ts (guest
-                          localStorage), ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
-                          sync-sink.ts (createSyncSink), status-label.ts (labels, delayed
-                          "Saving…"), frame-batcher.ts (remote/batch updates once per frame),
-                          cursor-batcher.ts (remote cursors once per frame)
+    shared/sync/          sync-adapter.ts (interface, SyncSink), frame-batcher.ts (remote/batch
+                          updates once per frame), cursor-batcher.ts (remote cursors once per frame)
+    features/editor/sync/ local-adapter.ts (guest localStorage), sync-sink.ts (createSyncSink)
     scripts/              measure-commit.ts (dev: times commit() in the 1,000-element scene),
                           measure-svg.ts (dev: times elementsToSvg), svg-parity.ts (dev: PNG
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx),
@@ -286,23 +293,23 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Load the editor with `dynamic(..., { ssr: false })` from a Client Component (`EditorLoader`). No `canvas` alias is needed: with Konva 10, `canvas` is an optional peer and the Node backends are separate entry points (`konva/canvas-backend`, `konva/skia-backend`) that the browser build never imports (verified: `next build` passes and no Node canvas code is bundled). Never add a `webpack` config: Next 16 builds with Turbopack and fails on it; use `turbopack.resolveAlias` if an alias is ever needed.
 - Pointer positions for zoom and pan are **container-relative** (`toContainerPoint(event, container.getBoundingClientRect())`), never page or window coordinates.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
-- Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
+- Tool names live only in `TOOLS` (`apps/web/features/editor/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
 - Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `features/editor/lib/clipboard.ts`); our JSON wins, otherwise pasted image files are inserted; a copy over 5 MB shows "Selection is too large to copy" (and a cut deletes nothing); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events. They are ignored while an overlay control has focus, so a press on the canvas takes focus back from overlay controls (`use-canvas-focus.ts`). Copy as PNG uses the Async Clipboard API with a fixed order inside the click (save text, start `exportPng`, `write()` with a Promise of the blob) for Safari; see LLD 9.
 - Images (LLD 8.10): see the image rules 29 to 32 below. PNG export awaits `ensureDecoded`. Animated GIFs keep the first frame only.
-- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
+- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/features/editor/lib/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
 - Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates are never recomputed: they arrive with their arrows already moved by the sender (rule 18; a shape and its arrow moved by two people at once can leave the arrow detached until the next move, `TODO(hardening)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
-- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `elements/fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
+- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `shared/test/fake-measure.ts`). Font stacks and the line height come only from `elements/fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).
 - Performance (LLD 8.8): the scene layer is `listening={false}` and culled (`renderBounds` includes stroke, arrowheads and overflowing text; selected, moving and edited elements are always rendered). Scene elements subscribe per id through `scene-selectors.ts`; selectors must return primitives or stable references. Culled nodes are recreated, so expensive per-element state (decoded images, measurements) lives in module caches, never in component state; exports render everything. Moves and pans reach the store once per animation frame (`frame-coalescer.ts`); remote/batch updates go through `FrameBatcher` -> `applyRemoteElements`. Never `findOne` per id for many nodes. Measure fps on the production build.
-- Theme colors used from code live in `apps/web/lib/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.
+- Theme colors used from code live in `apps/web/shared/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.
 - Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
 - Target: 60 fps with 1,000 elements.
 - PNG export uses an off-screen Konva stage. SVG export uses our own serializer in `packages/common`, with shared geometry helpers so it matches the canvas.
@@ -312,7 +319,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
 - Small files and small functions. Pure logic goes in `packages/common` with tests.
 - No top-level side effects in features/ or shared/. If one is needed, add it to sideEffects.
-- Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`), and `apps/web/lib/env-mode.ts` (only `process.env.NODE_ENV`, exported as `IS_DEV` for development-only UI). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
+- Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/shared/config.ts` (only `NEXT_PUBLIC_*`), and `apps/web/shared/env-mode.ts` (only `process.env.NODE_ENV`, exported as `IS_DEV` for development-only UI). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
 - No secrets in the repo. Keep `.env.example` up to date.
 - Logging with `pino`. Never log passwords, tokens or prompt text.
 
@@ -338,10 +345,13 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 1.14b image insert, paste and export (finished in I.7: end-to-end sync test, malicious `src` tests, caps checked), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 1.14b image insert, paste and export (finished in I.7: end-to-end sync test, malicious `src` tests, caps checked), 5.1 Gemini client, 5.2 layout and conversion.
+- Committed: 5.3 daily counter and 5.4 generate endpoint (`3fecfd5`), 5.5 prompt panel (`7edc984`), 5.6 insert as one undo step (`69d6b11`).
 - Skipped for now: the other 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI; image insert is done as 1.14b), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
-- Now: 5.5 prompt panel, 5.7 prompt test set.
+- Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
+
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 in progress. U0.1 audit done (`docs/UI-AUDIT.md`, decisions D1 to D10). U0.2 in progress: design tokens (`apps/web/shared/styles/tokens.css`), base styles, Inter, `APP_NAME` (`shared/brand.ts`), token contrast test and colour-literal guards (ESLint for TS/TSX, a ratchet test for CSS whose baseline U1.3 removes). Next: U0.3 screenshot script, then U1.
 
 Patterns every change must follow:
 
@@ -349,7 +359,7 @@ Patterns every change must follow:
 2. Continuous gestures (move, slider drag, Alt-drag duplicate) wrap their commits in `beginHistoryGroup` / `endHistoryGroup`, so they are one undo step and a cancelled gesture records nothing.
 3. Every element being dragged, transformed or edited (plus the arrows bound to it) is in `activeIds` until the gesture ends; `busy()` blocks undo, paste and other actions meanwhile.
 4. During a move only the not-yet-committed `moveOffset` is rendered (commits every 50 ms, final position = start + total distance); previews (draft, endpoint edit, bound arrows, text) are drawn from local state, never committed.
-5. Pure logic goes in `packages/common` (or `apps/web/lib/canvas`) with tests written first, including rotated cases; break the code on purpose to prove the tests catch it.
+5. Pure logic goes in `packages/common` (or `apps/web/features/editor/lib`) with tests written first, including rotated cases; break the code on purpose to prove the tests catch it.
 
 Export rules (phase 2):
 
@@ -392,3 +402,11 @@ Image rules (task 1.14b, LLD 3.1 and 8.10):
 30. Caps count live images only: 20 signed in, 5 for guests (`maxImages`). Insert re-encodes to at most 300,000 characters (`IMAGE_SRC_TARGET_LENGTH`). The schema allows 500,000. 20 images stay under the 20 MB canvas cap and the 10 MB scene file (6.0 MB at the target, 10.0 MB at the maximum). The server relies on its byte and element caps.
 31. A `src` is untrusted. The schema checks only the prefix, the length and the signature in the first 24 base64 chars. It is the server's only check, so a bad `src` fails the WS message and is dropped on room load. Anything that inserts (insert, JSON import), decodes or serializes a `src` must also run `checkImageDataUri`. Never fetch a URL from a `src`.
 32. Decoded bitmaps live only in `imageCache` (a module cache keyed by `src`), never in component state. One image element can be bigger than `MAX_MESSAGE_BYTES`, so `chunkElements` sends it alone, still under 512 KB (`convergence/images.e2e.test.ts`).
+
+UI rules (UI track, `docs/UI-PLAN.md` section 3):
+
+U1. Colors in UI come only from CSS variables in `apps/web/shared/styles/tokens.css` or from `getCanvasTheme()` (`shared/theme.ts`). No hex or rgb literals in components (a lint guard enforces it, with an allow-list for the token, palette and theme files; CSS is guarded by `shared/styles/no-color-literals.test.ts`).
+U2. Element colors are data. A theme only maps them at draw time with `themeColor(color, theme)`. Exports, SVG, thumbnails and JSON never go through it.
+U3. Element renderers get the theme from `RenderThemeContext` (default `light`). They never read the DOM. Export and thumbnail code always provides `light`.
+U4. The theme preference is the cookie `theme`. Never localStorage.
+U5. Use the primitives in `shared/ui/`. Every icon-only button has an `aria-label`.

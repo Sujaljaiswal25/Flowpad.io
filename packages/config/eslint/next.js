@@ -5,6 +5,17 @@ import pluginNext from "@next/eslint-plugin-next";
 import { config as baseConfig } from "./base.js";
 
 /**
+ * The NEXT_PUBLIC_* restriction below. Exported so an app config that adds more
+ * no-restricted-syntax selectors for some files can keep it (flat config replaces the
+ * whole selector list per rule).
+ */
+export const nextPublicEnvSelector = {
+  selector:
+    "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!=/^NEXT_PUBLIC_/]",
+  message: "Only NEXT_PUBLIC_* variables may be used in the web app.",
+};
+
+/**
  * A custom ESLint configuration for libraries that use Next.js.
  *
  * @type {import("eslint").Linter.Config[]}
@@ -47,14 +58,7 @@ export const nextJsConfig = [
     // Only NEXT_PUBLIC_* variables may be used in the web app, read as
     // process.env.NEXT_PUBLIC_X so Next.js can inline them.
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!=/^NEXT_PUBLIC_/]",
-          message: "Only NEXT_PUBLIC_* variables may be used in the web app.",
-        },
-      ],
+      "no-restricted-syntax": ["error", nextPublicEnvSelector],
     },
   },
   {

@@ -31,7 +31,7 @@ Defaults are my recommendation. Say "go with defaults" or change any row. The ag
 
 | #   | Question                                                | Recommended default                                                                                                                                          | Why                                                                                                                             |
 | --- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Product name and logo                                   | **Flowpad**, one constant `APP_NAME` in `apps/web/lib/brand.ts`, a simple SVG wordmark plus icon                                                             | Renaming later is one line                                                                                                      |
+| D1  | Product name and logo                                   | **Flowpad**, one constant `APP_NAME` in `apps/web/shared/brand.ts`, a simple SVG wordmark plus icon                                                          | Renaming later is one line                                                                                                      |
 | D2  | Styling approach                                        | Keep whatever the repo uses today (the audit finds out). CSS variables are the contract either way. If nothing is set up yet: CSS Modules plus CSS variables | Zero runtime cost, works with SSR and Next 16                                                                                   |
 | D3  | Where the theme preference is stored                    | A plain cookie `theme` (`light`, `dark` or `system`), not localStorage                                                                                       | `CLAUDE.md` forbids localStorage except guest canvas data; a cookie also avoids a flash on load                                 |
 | D4  | Default theme                                           | `system` (follows the OS)                                                                                                                                    | Least surprise                                                                                                                  |
@@ -50,13 +50,13 @@ These already exist in `CLAUDE.md` and the LLD. Every prompt below repeats the k
 
 - All element changes go through `commit(changed, { history: true })`. UI never edits elements any other way.
 - UI floating over the canvas carries `data-ui-overlay`, sits outside the canvas container, and overlay buttons do not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
-- Keyboard shortcuts are defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`). Nothing fires while typing or while a modal is open (`isModalOpen`).
+- Keyboard shortcuts are defined only in `SHORTCUTS` (`apps/web/features/editor/lib/shortcuts.ts`). Nothing fires while typing or while a modal is open (`isModalOpen`).
 - Tool names only in `TOOLS`. Style changes only through `applyStyle` (via `applyStylePatch`). Panel choices only in `style-options.ts`.
-- Theme colors used from code live in `apps/web/lib/theme.ts`. No hard-coded colors in components.
+- Theme colors used from code live in `apps/web/shared/theme.ts`. No hard-coded colors in components.
 - Exports (PNG, SVG, JSON) and thumbnails always use the light theme.
 - Never put tokens or user data in localStorage.
 - `/` and `/draw` never load the session. `/` must not load Konva or the editor.
-- Route protection lives in `lib/auth/route-rules.ts`; a new protected page must be added there with tests.
+- Route protection lives in `features/auth/lib/route-rules.ts`; a new protected page must be added there with tests.
 - Names are rendered as text only (`sanitizeDisplayName`). Never log prompts, tokens or tickets.
 - Performance target stays 60 fps with 1,000 elements. Measure on the production build after any change that touches rendering.
 - Strict TypeScript, no `any` without a comment, no default exports except Next pages and layouts, unit tests next to the code, `pnpm typecheck && pnpm lint && pnpm test` before done.
@@ -67,7 +67,7 @@ U1. Colors in UI come only from CSS variables in `tokens.css` or from `getCanvas
 U2. Element colors are data. A theme only maps them at draw time with `themeColor(color, theme)`. Exports, SVG, thumbnails and JSON never go through it.
 U3. Element renderers get the theme from `RenderThemeContext` (default `light`). They never read the DOM. Export and thumbnail code always provides `light`.
 U4. The theme preference is the cookie `theme`. Never localStorage.
-U5. Use the primitives in `components/ui/`. Every icon-only button has an `aria-label`.
+U5. Use the primitives in `shared/ui/`. Every icon-only button has an `aria-label`.
 
 ---
 
@@ -115,7 +115,7 @@ The agent finalizes these in U0.2. The contrast unit test decides if a value is 
 
 ### 4.3 How the canvas gets dark mode
 
-- `getCanvasTheme(theme)` in `lib/theme.ts` returns: canvas background, grid dot color, selection color, selection box fill, binding highlight, transformer anchor colors, eraser preview, cursor outline, arrow-label background.
+- `getCanvasTheme(theme)` in `shared/theme.ts` returns: canvas background, grid dot color, selection color, selection box fill, binding highlight, transformer anchor colors, eraser preview, cursor outline, arrow-label background.
 - `themeColor(color, theme)` is a pure function. Light returns the color unchanged. Dark applies the CSS filter math `invert(93%) hue-rotate(180deg)` to the color (so `#1e1e1e` becomes about `#e2e2e2`, `#ffffff` about `#121212`). `transparent` stays `transparent`. Opacity is not touched. Unparseable input is returned as is. Results are cached in a small map.
 - `RenderThemeContext` tells the renderers which theme to draw. `Canvas` provides the user's resolved theme. `ExportStage`, the thumbnail maker and the SVG export always provide `light`.
 - Gotcha already in the code: `CANVAS_BACKGROUND` is used behind arrow labels by both the canvas and export. In dark mode the canvas label background is the dark canvas color, in export it stays white. This is why export must provide `light` explicitly.
@@ -199,12 +199,12 @@ Task U0.1: UI audit. Do NOT change code.
 
 Audit apps/web and write docs/UI-AUDIT.md (max 120 lines):
 1. How is the UI styled today (Tailwind, CSS modules, global CSS, inline styles)? Which packages are used for icons and fonts?
-2. A table of every component under components/ and app/ pages: file, what it is, how it is styled, number of hard-coded color literals, what it needs for the new design (restyle, rebuild, keep).
-3. Every place that uses constants from lib/theme.ts (CANVAS_BACKGROUND, SELECTION_COLOR, SELECTION_BOX_FILL, ERASE_PREVIEW_OPACITY) and every other color literal in Konva code (transformer, handles, cursors, binding highlight, grid, text editor overlay).
+2. A table of every component under features/, shared/ui/ and app/ pages: file, what it is, how it is styled, number of hard-coded color literals, what it needs for the new design (restyle, rebuild, keep).
+3. Every place that uses constants from shared/theme.ts (CANVAS_BACKGROUND, SELECTION_COLOR, SELECTION_BOX_FILL, ERASE_PREVIEW_OPACITY) and every other color literal in Konva code (transformer, handles, cursors, binding highlight, grid, text editor overlay).
 4. List duplicated button/input/dialog styles that should become shared primitives.
 5. Check which parts of the editor chrome exist today and where they sit (toolbar, style panel, zoom controls, undo/redo buttons, main menu, header). Say if undo/redo buttons exist.
 6. Does the repo have eslint-plugin-jsx-a11y?
-7. List every purple-family color in the app today (violet, indigo, lavender, purple-ish blues): in CSS, in lib/theme.ts (SELECTION_COLOR and friends), in the Konva handles and highlights, in the presence palette (colorForUser) and in the style palette. For the style palette (colors users DRAW with) and the presence palette (collaborator colors), do not change them yet; just list them so I can decide.
+7. List every purple-family color in the app today (violet, indigo, lavender, purple-ish blues): in CSS, in shared/theme.ts (SELECTION_COLOR and friends), in the Konva handles and highlights, in the presence palette (colorForUser) and in the style palette. For the style palette (colors users DRAW with) and the presence palette (collaborator colors), do not change them yet; just list them so I can decide.
 8. Propose answers to decisions D1 to D10 in docs/UI-PLAN.md section 2 based on what you find (keep my defaults unless the repo says otherwise).
 
 No code changes in this task. Show me the plan first. Final report under 20 lines.
@@ -218,12 +218,12 @@ No code changes in this task. Show me the plan first. Final report under 20 line
 ```
 Task U0.2: design tokens and foundation. Use docs/UI-PLAN.md sections 3 and 4 and the answers to D1 to D10 in docs/UI-AUDIT.md.
 
-1. Create the token file (apps/web/styles/tokens.css or the place the audit chose) with CSS variables for the color tokens in UI-PLAN 4.1, plus type scale, spacing, radius, shadow, motion durations, z-index layers (4.2). Light values under [data-theme="light"], dark values under [data-theme="dark"], and color-scheme set for each. Light is the fallback when no data-theme is set.
+1. Create the token file (apps/web/shared/styles/tokens.css or the place the audit chose) with CSS variables for the color tokens in UI-PLAN 4.1, plus type scale, spacing, radius, shadow, motion durations, z-index layers (4.2). Light values under [data-theme="light"], dark values under [data-theme="dark"], and color-scheme set for each. Light is the fallback when no data-theme is set.
 2. Base styles: reset, body background and text from tokens, :focus-visible ring using --focus-ring, ::selection color, subtle scrollbars, a prefers-reduced-motion rule that removes transitions and animations.
 3. Load Inter with next/font (self-hosted) for UI text. Do NOT change the canvas font stacks (fonts.ts).
-4. apps/web/lib/brand.ts: export const APP_NAME = "Flowpad" (and tagline constant). Replace hard-coded product names in titles and metadata with it, nothing else.
-5. Unit test (Vitest, in apps/web/lib/ui/): read tokens.css from disk, parse the variables for both themes, and assert with contrastRatio from common: text, text-muted, text-faint on bg-surface and bg-subtle >= 4.5; accent-text on accent >= 4.5; danger, success and warning on bg-surface >= 4.5; border-input on bg-surface >= 3; focus-ring on bg-surface and bg-app >= 3. If a value in UI-PLAN 4.1 fails, fix the value and tell me. Also assert the palette rule: parse the hue of --accent, --accent-hover, --accent-subtle and --focus-ring in both themes and fail if any hue falls between 235 and 335 degrees (blue-violet to magenta, the purple family); grays with very low saturation are exempt. Break one token on purpose to prove each test fails, then restore it.
-6. Lint guard: add an ESLint rule (no-restricted-syntax on string literals matching hex or rgb/hsl colors) for apps/web/components and apps/web/app, with an allow-list for tokens, lib/theme.ts, style-options.ts palette and the dev-only files. Existing violations: do NOT fix them now; list them in a warning-free way (for example an eslint override file with the current offenders, to be removed in U1.3). The guard must fail on a NEW violation.
+4. apps/web/shared/brand.ts: export const APP_NAME = "Flowpad" (and tagline constant). Replace hard-coded product names in titles and metadata with it, nothing else.
+5. Unit test (Vitest, in apps/web/shared/ui/lib/): read tokens.css from disk, parse the variables for both themes, and assert with contrastRatio from common: text, text-muted, text-faint on bg-surface and bg-subtle >= 4.5; accent-text on accent >= 4.5; danger, success and warning on bg-surface >= 4.5; border-input on bg-surface >= 3; focus-ring on bg-surface and bg-app >= 3. If a value in UI-PLAN 4.1 fails, fix the value and tell me. Also assert the palette rule: parse the hue of --accent, --accent-hover, --accent-subtle and --focus-ring in both themes and fail if any hue falls between 235 and 335 degrees (blue-violet to magenta, the purple family); grays with very low saturation are exempt. Break one token on purpose to prove each test fails, then restore it.
+6. Lint guard: add an ESLint rule (no-restricted-syntax on string literals matching hex or rgb/hsl colors) for apps/web/features/**/components, apps/web/shared/ui and apps/web/app, with an allow-list for tokens, shared/theme.ts, style-options.ts palette and the dev-only files. Existing violations: do NOT fix them now; list them in a warning-free way (for example an eslint override file with the current offenders, to be removed in U1.3). The guard must fail on a NEW violation.
 7. Add the new rules U1 to U5 from UI-PLAN section 3 to CLAUDE.md, and a "UI track" paragraph under "Current phase" (U0 in progress).
 
 Do not restyle any component yet. Show me the plan first. Final report under 25 lines.
@@ -260,7 +260,7 @@ Run it once now to produce the BEFORE shots. Show me the plan first. Final repor
 ```
 Task U1.1: theme preference, provider and toggle. Rules: UI-PLAN 3 (U4: cookie, never localStorage).
 
-1. apps/web/lib/ui/theme-cookie.ts (pure, tested): Theme = "light" | "dark" | "system"; parseThemeCookie(string | undefined) falls back to "system" for anything invalid; serializeThemeCookie (name "theme", path "/", SameSite=Lax, max-age 1 year, Secure in production, NOT httpOnly); resolveTheme(preference, systemPrefersDark).
+1. apps/web/shared/ui/lib/theme-cookie.ts (pure, tested): Theme = "light" | "dark" | "system"; parseThemeCookie(string | undefined) falls back to "system" for anything invalid; serializeThemeCookie (name "theme", path "/", SameSite=Lax, max-age 1 year, Secure in production, NOT httpOnly); resolveTheme(preference, systemPrefersDark).
 2. No flash on load: a tiny static inline script in the <head> of app/layout.tsx that reads document.cookie, resolves the theme (with matchMedia for "system") and sets data-theme on <html> BEFORE paint. suppressHydrationWarning on <html>. Do not read cookies() on the server for this (it would make every page dynamic). Tell me if you see a reason that does not work. Note for later: if a Content-Security-Policy is added in Phase 6, this script needs a nonce.
 3. ThemeProvider + useTheme() returning { preference, resolved, setPreference }. "system" listens to the matchMedia change event and cleans up. setPreference writes the cookie, updates data-theme and updates <meta name="theme-color">.
 4. ThemeToggle component with two variants: "segmented" (Light, System, Dark as a radio group with icons) and "icon" (a button that opens a small menu or cycles; keyboard accessible, aria-label). Put the provider in the root layout so it also works on /, /draw, /signin, /signup. Do not place the toggle anywhere yet except a temporary one in the editor main menu so I can test.
@@ -277,10 +277,10 @@ Tests first for the pure parts. Show me the plan first. Final report under 20 li
 ```
 Task U1.2: dark mode for the canvas. Read UI-PLAN 4.3 and LLD 8.2, 8.4, 8.7 first. Rules U2 and U3.
 
-1. apps/web/lib/theme.ts: add getCanvasTheme(theme) per UI-PLAN 4.3. Keep CANVAS_BACKGROUND as the LIGHT constant used by export (consider renaming to EXPORT_BACKGROUND if cleaner, update all users).
-2. themeColor(color, theme) as a pure function in apps/web/lib/canvas/theme-color.ts: light = identity; dark = invert(93%) then hue-rotate(180deg) done as matrix math on RGB; transparent stays transparent; supports hex (3, 4, 6, 8 digits), rgb() and rgba() as the schema allows; unknown input returned unchanged; small cache. Tests FIRST: #1e1e1e becomes a light gray (about #e2e2e2), #ffffff a very dark gray, transparent unchanged, a pure red stays red-ish (hue within a tolerance), alpha preserved, idempotence is NOT expected, invalid input unchanged. Break the math on purpose to prove the tests fail.
-3. RenderThemeContext (default "light"). Canvas provides the resolved theme from useTheme(). ExportStage, the thumbnail maker (lib/thumbnail) and the SVG export call provide "light" explicitly, and the SVG labelBackground option gets the light constant. No renderer reads the DOM.
-4. Renderers (lib/canvas/element-props.ts, shapes.tsx, ShapeText, ArrowLabel) draw stroke, fill and text through themeColor. Arrow label background comes from the render theme. elementNodePropsEqual includes the theme so a theme change re-renders the scene once.
+1. apps/web/shared/theme.ts: add getCanvasTheme(theme) per UI-PLAN 4.3. Keep CANVAS_BACKGROUND as the LIGHT constant used by export (consider renaming to EXPORT_BACKGROUND if cleaner, update all users).
+2. themeColor(color, theme) as a pure function in apps/web/features/editor/lib/theme-color.ts: light = identity; dark = invert(93%) then hue-rotate(180deg) done as matrix math on RGB; transparent stays transparent; supports hex (3, 4, 6, 8 digits), rgb() and rgba() as the schema allows; unknown input returned unchanged; small cache. Tests FIRST: #1e1e1e becomes a light gray (about #e2e2e2), #ffffff a very dark gray, transparent unchanged, a pure red stays red-ish (hue within a tolerance), alpha preserved, idempotence is NOT expected, invalid input unchanged. Break the math on purpose to prove the tests fail.
+3. RenderThemeContext (default "light"). Canvas provides the resolved theme from useTheme(). ExportStage, the thumbnail maker (features/thumbnail/lib) and the SVG export call provide "light" explicitly, and the SVG labelBackground option gets the light constant. No renderer reads the DOM.
+4. Renderers (features/editor/lib/element-props.ts, shapes.tsx, ShapeText, ArrowLabel) draw stroke, fill and text through themeColor. Arrow label background comes from the render theme. elementNodePropsEqual includes the theme so a theme change re-renders the scene once.
 5. Canvas chrome: container background and the CSS dot grid use tokens; selection outline, selection box fill, Transformer anchors and border, endpoint handles, binding highlight, eraser preview and remote cursor outlines use getCanvasTheme. The text editing textarea uses the mapped text color and the arrow-label background where it had one.
 6. Style panel swatches display the mapped color (what the user will see) while the stored value stays the original; the "selected" check compares stored values.
 7. Guest /draw and signed-in canvas both work. Remote presence colors are unchanged.
@@ -313,12 +313,12 @@ Show me the plan first. Final report under 20 lines.
 ## 9. U2: UI Primitives (2 days)
 
 ```
-Task U2: shared UI primitives in apps/web/components/ui/. Rules: UI-PLAN 3 (U1, U5), tokens only, no hex.
+Task U2: shared UI primitives in apps/web/shared/ui/. Rules: UI-PLAN 3 (U1, U5), tokens only, no hex.
 
 Build these, each small, typed, accessible, themed by tokens:
 - Button (variants: primary, secondary, ghost, danger; sizes sm, md, lg; loading state with spinner and disabled; full-width option; renders as button or Link via asChild-like prop kept simple).
 - IconButton (aria-label REQUIRED by the type; optional tooltip; sizes; pressed state with aria-pressed).
-- TextField (restyle the existing components/auth/TextField and keep its API so auth forms keep working; label, hint, error with aria-describedby, optional trailing slot for the password toggle).
+- TextField (restyle the existing features/auth/components/TextField and keep its API so auth forms keep working; label, hint, error with aria-describedby, optional trailing slot for the password toggle).
 - Switch (role="switch"), SegmentedControl (radiogroup semantics, arrow keys), Select (a styled native <select>, no custom listbox).
 - Menu (button plus menu with role="menu", arrow keys, Home/End, Escape closes and returns focus, click outside closes, items can be links, buttons, separators, danger items; used by user menu, main menu, card options).
 - Tooltip (500 ms delay, shows shortcut hints with Kbd, hidden on touch, aria-describedby, never traps focus).
@@ -328,7 +328,7 @@ Build these, each small, typed, accessible, themed by tokens:
 - Overlay-capable components (Tooltip trigger, IconButton, Menu button) accept a keepCanvasFocus prop that adds onMouseDown preventDefault and data-ui-overlay for use over the canvas.
 - A dev-only gallery page /dev/ui (404 in production, guarded by IS_DEV) showing every component in all states with the ThemeToggle on top.
 
-Pure logic (menu keyboard navigation, toast queue) goes in lib/ui/ with tests first. Do not replace usages in screens yet, except Modal. Show me the plan first. Final report under 25 lines.
+Pure logic (menu keyboard navigation, toast queue) goes in shared/ui/lib/ with tests first. Do not replace usages in screens yet, except Modal. Show me the plan first. Final report under 25 lines.
 ```
 
 **Check by hand:** open `/dev/ui` in both themes. Keyboard through Menu (arrows, Escape, focus returns). Open every existing dialog: same behavior, new look. Tab order and focus ring on all primitives.
@@ -416,7 +416,7 @@ Task U5.1: app shell for signed-in pages in app/(app)/layout.tsx (SessionProvide
 - Sign out: call POST /auth/signout through the typed api client, clear the in-memory session, then router.replace("/signin"). Guard against double clicks. If the request fails with a network error, show an error toast and stay (do not pretend you are signed out). A 401 or expired session just goes to /signin through the existing loop guard rules.
 - Reuse the same menu in the editor header later (U6.4): export it as a component UserMenu that takes no props except an optional "beforeSignOut" check.
 - Unsaved changes: when used inside the editor, if the sync status is "saving" or "offline" with unconfirmed changes, Sign out first asks for confirmation ("You have changes that are not saved yet. Sign out anyway?"). Wire only the hook now (beforeSignOut), U6.4 uses it.
-- Add the /settings route to the protected routes in lib/auth/route-rules.ts and PROXY_MATCHER with tests.
+- Add the /settings route to the protected routes in features/auth/lib/route-rules.ts and PROXY_MATCHER with tests.
 
 Show me the plan first. Final report under 20 lines.
 ```
@@ -474,7 +474,7 @@ Show me the plan first. Final report under 10 lines.
 
 - Everything floating is `data-ui-overlay`, outside the canvas container.
 - Tablet and phone (under 768 px): toolbar moves to the bottom and scrolls sideways; the style panel becomes a bottom sheet opened by one button; header shrinks (title truncates, presence collapses to "+N"); zoom and undo/redo sit above the toolbar. Hit targets 44 px.
-- Viewers only get Select and Hand, no style panel, no undo/redo (existing rules in `lib/canvas/read-only-ui.ts` stay the single source).
+- Viewers only get Select and Hand, no style panel, no undo/redo (existing rules in `features/editor/lib/read-only-ui.ts` stay the single source).
 - Guests (`/draw`) get the same chrome with "Sign in" in place of Share and presence, and a "Saved in this browser" status.
 
 ### U6.1 Layout shell, toolbar, tooltips, zoom, undo and redo
@@ -555,7 +555,7 @@ Show me the plan first. Final report under 20 lines.
 ### U6.5 Shortcuts help dialog (PRD ED-20; moved here from Phase 6.8)
 
 ```
-Task U6.5: keyboard shortcuts help dialog. Read apps/web/lib/canvas/shortcuts.ts and LLD 8.5 (shortcuts).
+Task U6.5: keyboard shortcuts help dialog. Read apps/web/features/editor/lib/shortcuts.ts and LLD 8.5 (shortcuts).
 
 - Build the dialog (Modal primitive) from the SHORTCUTS map, grouped: Tools, Edit (undo, redo, copy, paste, duplicate, delete, group...), View (zoom, pan, Space), File (save, open). Show Cmd and Option symbols on Mac and Ctrl and Alt elsewhere. Use Kbd.
 - Viewers see only the shortcuts that shortcutAllowed lets them use.
@@ -659,7 +659,7 @@ Task U9: accessibility and QA pass for the whole UI track.
 6. Run Lighthouse on the production build for /, /signin, /dashboard (report performance and accessibility).
 7. Run scripts/ui-shots.ts for both themes and both sizes, and give me the folder path for final review.
 8. Re-measure editor fps on the dense 1,000-element scene in production, both themes (target stays about 60 fps).
-9. Docs sync: update LLD (7.x theme and chrome, 8.2 per-theme canvas values, 9 export is always light, 3.1 style fields now 11, image notes), CLAUDE.md (folder layout for components/ui and lib/ui, UI rules U1 to U5, "Current phase"), PRD status for ED-3, ED-17, ED-20, ED-22 (mark done), and add a UI section to PLAN.md or link UI-PLAN.md from it. Remove obsolete TODO(images) notes.
+9. Docs sync: update LLD (7.x theme and chrome, 8.2 per-theme canvas values, 9 export is always light, 3.1 style fields now 11, image notes), CLAUDE.md (folder layout for shared/ui and shared/ui/lib, UI rules U1 to U5, "Current phase"), PRD status for ED-3, ED-17, ED-20, ED-22 (mark done), and add a UI section to PLAN.md or link UI-PLAN.md from it. Remove obsolete TODO(images) notes.
 
 Show me the plan first. Final report under 30 lines.
 ```

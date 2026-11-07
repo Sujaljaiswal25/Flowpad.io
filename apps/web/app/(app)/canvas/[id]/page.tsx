@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { CanvasEditorPage } from "@/features/collaboration/components/CanvasEditorPage";
 
 export const metadata: Metadata = {
-  title: "Canvas | Excalidraw Clone",
+  title: "Canvas",
 };
 
 export default async function CanvasPage({ params }: PageProps<"/canvas/[id]">) {
