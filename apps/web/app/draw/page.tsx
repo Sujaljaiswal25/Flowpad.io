@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { AiSignInHint } from "../../components/editor/AiSignInHint";
-import { EditorLoader } from "../../components/editor/EditorLoader";
+import { AiSignInHint } from "@/features/ai/components/AiSignInHint";
+import { EditorLoader } from "@/features/workspace/EditorLoader";
 
 export const metadata: Metadata = {
   title: "Draw | Excalidraw Clone",

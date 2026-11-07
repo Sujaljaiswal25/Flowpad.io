@@ -5,7 +5,10 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2023", "DOM"],
     "types": ["node"],
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@/*": ["../../web/*"]
+    }
   },
   "include": ["./*.ts"]
 }

@@ -1,5 +1,5 @@
-import { SessionGate } from "../../components/auth/SessionGate";
-import { SessionProvider } from "../../components/auth/SessionProvider";
+import { SessionGate } from "@/features/auth/components/SessionGate";
+import { SessionProvider } from "@/features/auth/components/SessionProvider";
 
 // Signed-in routes only. The session is never loaded on / or /draw (guests).
 export default function SignedInLayout({ children }: { children: React.ReactNode }) {

@@ -1,7 +1,7 @@
 import v8 from "node:v8";
 import vm from "node:vm";
-import { ApiError } from "../../web/lib/api";
-import { MAX_OFFLINE_PENDING } from "../../web/lib/sync/ws-adapter";
+import { ApiError } from "../../web/shared/api/api";
+import { MAX_OFFLINE_PENDING } from "../../web/features/collaboration/sync/ws-adapter";
 import { DEFAULT_FLUSH_TIMINGS } from "../src/rooms/flush-scheduler.js";
 import { createChaosProxy } from "./chaos-proxy.js";
 import { type Scenario, type ScenarioContext } from "./scenario.js";

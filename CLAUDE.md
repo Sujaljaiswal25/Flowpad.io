@@ -25,7 +25,7 @@ If code and docs disagree, stop and ask. If a decision changes, update the doc a
 
 ## Folder layout
 
-Tests sit next to the code as `*.test.ts`.
+Tests sit next to the code as `*.test.ts` in `apps/web` and `packages/`. In `apps/http-server` and `apps/ws-server` they live in `tests/` beside `src/`: `tests/unit/` mirrors the `src/` path (`src/rooms/room.ts` -> `tests/unit/rooms/room.*.test.ts`), `tests/integration/` holds `*.int.test.ts` (http-server), `tests/fixtures/` holds shared test helpers. Only `src/` is built (`tsconfig.build.json`); `tsconfig.json` type-checks `src` and `tests`. A feature's tests import only their own `src/features/<name>/` (ESLint).
 
 ```
 .env.example              every env variable (copy to .env at the root)
@@ -64,12 +64,17 @@ apps/
                           RemoteCursors (overlay layer), use-cursor-broadcast;
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); handle-guard.ts; ReadOnlyHint (viewer "View only" hint); Toolbar +
-                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O,
+                          ToolIcon; StylePanel; MainMenu (save/open JSON, Ctrl/Cmd+S/O, Insert image...,
                           Export image..., Copy as PNG) + StatusMessage (role=status toast),
                           ImportDialog, ExportDialog + ExportPreview (PNG
                           or SVG, live SVG preview), Modal (shared focus trap, Escape,
                           scrolling body, footer); ExportStage (off-screen export stage); DevTools (IS_DEV only: insert 1,000 elements
                           dense/spread, clear scene); use-visible-ids (culled scene ids)
+    features/editor/lib/images/  image insert (LLD 8.10): load-image.ts (loadImageFile: signature,
+                          createImageBitmap, downscale/re-encode to ~300,000 chars), image-cache.ts
+                          (imageCache: decoded bitmaps keyed by src), insert-images.ts (placement,
+                          messages, filesFrom), insert-image-files.ts (insertImageFiles), encode-plan.ts;
+                          hooks/use-image-drop.ts, components/elements/ImageShape.tsx
     components/editor/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     lib/canvas/           pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed),
@@ -132,69 +137,86 @@ apps/
                           vs SVG pixel parity; needs pnpm dev and Chrome; run with npx tsx),
                           measure-thumbnail.ts (dev: thumbnail time and leaks, needs pnpm dev),
                           measure-cursors.ts (dev: fps with 20 simulated cursors, needs pnpm dev)
-  http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env),
-                          config.ts (env); lib/ (app-error.ts, logger.ts with REDACT_PATHS and
-                          redactRequest (share token URLs), prisma-error.ts, share-token.ts,
-                          password.ts (argon2id), jwt.ts (session + ws ticket), session-cookie.ts,
-                          ws-notifier.ts (internal calls to the WS server, 2 s, never fails a request));
-                          middleware/ (error-handler, not-found, validate, origin-check,
-                          rate-limit (IP auth limit, IP share join limit, per-user limit), no-store, require-auth,
-                          require-role); lib/thumbnail.ts (checkThumbnailDataUrl); routes/ (health.ts,
-                          auth.ts, canvases.ts, members.ts, shareLinks.ts (owner routes), share.ts (join),
-                          ai.ts (GET /ai/usage), aiGenerate.ts (POST /canvases/:id/ai/generate));
-                          services/canvasService.ts, services/membersService.ts, services/shareLinkService.ts,
-                          services/usageService.ts (reserve, refund, getUsage), services/aiService.ts
-                          (reserve -> Gemini -> layout -> response schema, one refund in finally);
-                          ai/ (geminiClient.ts: prompt -> validated DiagramSpec, 20 s shared deadline,
-                          one retry, AI_* errors; systemInstruction.ts: the only system prompt);
-                          test/test-app.ts (buildTestApp), test/integration/ (test DB guard,
-                          setup, context; test-env.ts reads TEST_DATABASE_URL)
+  http-server/src/        index.ts (listen, SIGTERM/SIGINT), app.ts (createApp(options), no env, wires
+                          services and routers), config.ts (env);
+                          features/ (one folder per feature; a route file is path, middleware and a
+                          thin handler; logic and Prisma calls are in the *Service; features never
+                          import each other): health/; auth/ (auth.ts routes, authService.ts:
+                          signup, signin with the dummy verify, findUser; password.ts argon2id);
+                          canvases/ (canvases.ts, canvasService.ts, thumbnail.ts
+                          checkThumbnailDataUrl); members/ (members.ts, membersService.ts: list,
+                          changeRole, remove, WS notify after the commit); sharing/ (shareLinks.ts
+                          owner routes, share.ts join, shareLinkService.ts, share-token.ts);
+                          ai/ (ai.ts GET /ai/usage, aiGenerate.ts POST /canvases/:id/ai/generate,
+                          usageService.ts (reserve, refund, getUsage), aiService.ts (reserve ->
+                          Gemini -> layout -> response schema, one refund in finally),
+                          geminiClient.ts (prompt -> validated DiagramSpec, 20 s shared deadline,
+                          one retry, AI_* errors), systemInstruction.ts (the only system prompt));
+                          platform/ (shared, never imports features/): app-error.ts, logger.ts
+                          (REDACT_PATHS, redactRequest for share token URLs), prisma-error.ts
+                          (prismaErrorCode, isEmailTakenError, isForeignKeyError), ws-notifier.ts
+                          (internal calls to the WS server, 2 s, never fails a request); auth/
+                          (jwt.ts session + ws ticket, session-cookie.ts, require-auth.ts,
+                          require-role.ts, membership.ts: createFindRole, the one role query);
+                          http/ (error-handler, not-found, validate, origin-check, rate-limit (IP
+                          auth limit, IP share join limit, per-user limit), no-store)
+  http-server/tests/      unit/ (mirrors src/), integration/ (*.int.test.ts, one database, files
+                          run one at a time), fixtures/ (test-app.ts buildTestApp; integration/:
+                          test DB guard, global-setup, setup, context; test-env.ts reads
+                          TEST_DATABASE_URL)
   ws-server/src/          index.ts (wiring, SIGTERM/SIGINT), server.ts (createWsServer: noServer upgrade,
                           Origin 403, ticket, heartbeat), connection.ts (per-socket queue, join,
                           limits), shutdown.ts (createShutdown), clock.ts (injected Clock),
+                          listen.ts (listenOnPort: bound port for both listeners),
                           logger.ts (redactQuery, errorForLog), socket-sender.ts (bufferedAmount
                           check), auth/ticket.ts (verifier + one-time jti), limits/rate-limiter.ts
                           (token bucket, violations), rooms/ (scene.ts: applyElementsUpdate, caps,
                           pruneExpiredTombstones; flush-scheduler.ts; room.ts (clients, presence:
                           users once per user, user_joined / user_left, cursor relay); room-manager.ts: changeRole, removeUser, deleteCanvas,
                           startMembershipRecheck), internal/ (internal-server.ts: the internal listener,
-                          secret.ts: secretsEqual), store/ (types.ts RoomStore, prisma-store.ts), test/
-                          (fakes, tickets, elements); scripts/smoke.ts (dev only, needs pnpm dev);
+                          secret.ts: secretsEqual), store/ (types.ts RoomStore, prisma-store.ts)
+  ws-server/              tests/unit/ (mirrors src/), tests/fixtures/ (fakes, tickets, elements);
+                          scripts/smoke.ts (dev only, needs pnpm dev);
                           convergence/ (pnpm test:convergence: real store + WsAdapter clients
-                          behind chaos proxies, invariants, traces; LLD 12)
+                          behind chaos proxies, invariants, traces; LLD 12; its *.test.ts files,
+                          e.g. images.e2e.test.ts, run in pnpm test)
 packages/
-  common/src/             members.ts (member schemas, checkRoleChange, checkRemoval, internal
-                          bodies), element.ts (schema, ELEMENT_LIMITS), element-factory.ts (createElement, bumpElement,
-                          nextZIndex), merge.ts (shouldAccept, mergeElements), conflict.ts (classifyRemote, keepHeld, bumpBase, changedBySomeoneElse), bounds.ts
-                          (getElementBounds, boxesIntersect, getSelectionBounds), hit-test.ts
-                          (pointInElement), history.ts (pushEntry, undo, redo, groups),
-                          paste.ts (pasteElements), scene-file.ts (serializeScene,
-                          parseScene), fonts.ts (FONT_STACKS, TEXT_LINE_HEIGHT), text-layout.ts
-                          (MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields),
-                          render-bounds.ts (renderBounds, getExportBounds, exportPixelSize),
-                          svg/ (elements-to-svg.ts; escape.ts: escapeXml, sanitizeColor,
-                          sanitizeFontFamily; tension-path.ts: Konva tension), fake-measure.ts
-                          (fakeMeasure, fakeWrapText, fakeFontMetrics for tests), z-order.ts (front/back/forward/backward),
-                          groups.ts (group, ungroup, expandToGroups with includeLocked),
-                          linear-edit.ts (moveLinearPoint, withScenePoints), style.ts
-                          (applyStyle, styleFieldApplies, MIN_FONT_SIZE), draw.ts (boxFromDrag,
-                          snapAngle, linearFromPoints, isTooSmall), freedraw.ts (simplifyPoints,
-                          normalizeFreedraw, shouldAddFreedrawPoint), geometry.ts (getElementCenter,
-                          getDiamondPoints, getContainerTextBox, getPolylineMidpoint,
-                          getArrowheadPoints), binding.ts (nearestOutlinePoint, anchors,
-                          findBindingTarget, recomputeBoundArrows, unbindMovedArrows),
-                          viewport.ts (screenToScene,
-                          sceneToScreen, zoomAtPoint, stepZoom), diagram-spec.ts,
-                          diagram-layout.ts (specToElements with dagre, estimateTextSize; imported
-                          as @repo/common/diagram-layout, not from the index), env.ts,
-                          api-schemas.ts (ERROR_STATUS, apiErrorSchema, toValidationDetails,
-                          roles and hasRole, canvas request/response schemas, isCanvasId,
-                          share link schemas, isShareToken), share-links.ts (decideJoin,
-                          isLinkExpired, checkShareExpiry),
-                          ws-messages.ts (client/server message unions, parseClientMessage,
-                          WS_CLOSE, canvas caps, WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT), presence.ts
-                          (PRESENCE_COLORS, colorForUser, contrastRatio, readableTextColor,
-                          sanitizeDisplayName), jwt-claims.ts (claim names, HS256, tolerance)
+  common/src/             index.ts (barrel; not diagram-layout), env.ts, fake-measure.ts (fakeMeasure,
+                          fakeWrapText, fakeFontMetrics for tests);
+                          elements/ (element.ts: schema, ELEMENT_LIMITS; element-factory.ts:
+                          createElement, bumpElement, nextZIndex; style.ts: applyStyle,
+                          styleFieldApplies, MIN_FONT_SIZE; fonts.ts: FONT_STACKS, TEXT_LINE_HEIGHT;
+                          text-layout.ts: MeasureText, shapeTextLayout, arrowLabelLayout, hasTextFields;
+                          image.ts: imageSrcHeadValid (schema), checkImageDataUri, placeImage(s), image caps);
+                          geometry/ (geometry.ts: getElementCenter, getDiamondPoints,
+                          getContainerTextBox, getPolylineMidpoint, getArrowheadPoints; bounds.ts:
+                          getElementBounds, boxesIntersect, getSelectionBounds; hit-test.ts:
+                          pointInElement; render-bounds.ts: renderBounds, getExportBounds,
+                          exportPixelSize; viewport.ts: screenToScene, sceneToScreen, zoomAtPoint,
+                          stepZoom; binding.ts: nearestOutlinePoint, anchors, findBindingTarget,
+                          recomputeBoundArrows, unbindMovedArrows);
+                          editing/ (draw.ts: boxFromDrag, snapAngle, linearFromPoints, isTooSmall;
+                          freedraw.ts: simplifyPoints, normalizeFreedraw, shouldAddFreedrawPoint;
+                          linear-edit.ts: moveLinearPoint, withScenePoints; groups.ts: group,
+                          ungroup, expandToGroups with includeLocked; z-order.ts:
+                          front/back/forward/backward; paste.ts: pasteElements; history.ts:
+                          pushEntry, undo, redo, groups);
+                          sync/ (merge.ts: shouldAccept, mergeElements; conflict.ts: classifyRemote,
+                          keepHeld, bumpBase, changedBySomeoneElse; ws-messages.ts: client/server
+                          message unions, parseClientMessage, WS_CLOSE, canvas caps,
+                          WS_MAX_ROOM_USERS, CURSOR_COORD_LIMIT; presence.ts: PRESENCE_COLORS,
+                          colorForUser, contrastRatio, readableTextColor, sanitizeDisplayName);
+                          io/ (scene-file.ts: serializeScene, parseScene; svg/: elements-to-svg.ts,
+                          escape.ts: escapeXml, sanitizeColor, sanitizeFontFamily; tension-path.ts:
+                          Konva tension);
+                          ai/ (diagram-spec.ts; diagram-layout.ts: specToElements with dagre,
+                          estimateTextSize; imported as @repo/common/diagram-layout, not from the
+                          index);
+                          api/ (api-schemas.ts: ERROR_STATUS, apiErrorSchema, toValidationDetails,
+                          roles and hasRole, canvas request/response schemas, isCanvasId, share link
+                          schemas, isShareToken; members.ts: member schemas, checkRoleChange,
+                          checkRemoval, internal bodies; share-links.ts: decideJoin, isLinkExpired,
+                          checkShareExpiry; jwt-claims.ts: claim names, HS256, tolerance)
   db/                     prisma/schema.prisma, prisma/migrations/, prisma7.config.ts,
                           src/client.ts (getPrisma), src/generated/ (gitignored)
   config/                 tsconfig/, eslint/ (base, node, next), prettier.config.js
@@ -266,13 +288,14 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Konva versions: `konva` 10.8.0, `react-konva` 19.2.7 (react-konva 19.3 needs React 19.3).
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
-- Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `lib/canvas/clipboard.ts`); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events. They are ignored while an overlay control has focus, so a press on the canvas takes focus back from overlay controls (`use-canvas-focus.ts`). Copy as PNG uses the Async Clipboard API with a fixed order inside the click (save text, start `exportPng`, `write()` with a Promise of the blob) for Safari; see LLD 9.
+- Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `features/editor/lib/clipboard.ts`); our JSON wins, otherwise pasted image files are inserted; a copy over 5 MB shows "Selection is too large to copy" (and a cut deletes nothing); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events. They are ignored while an overlay control has focus, so a press on the canvas takes focus back from overlay controls (`use-canvas-focus.ts`). Copy as PNG uses the Async Clipboard API with a fixed order inside the click (save text, start `exportPng`, `write()` with a Promise of the blob) for Safari; see LLD 9.
+- Images (LLD 8.10): see the image rules 29 to 32 below. PNG export awaits `ensureDecoded`. Animated GIFs keep the first frame only.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
 - Arrow binding (LLD 8.6): bound arrows follow their shapes only through `commit` (`recomputeBoundArrows`, same commit, same undo step, versions bumped once); never move bound arrows anywhere else. Remote updates are never recomputed: they arrive with their arrows already moved by the sender (rule 18; a shape and its arrow moved by two people at once can leave the arrow detached until the next move, `TODO(hardening)`). Arrows moved or transformed without their shapes lose those bindings (`unbindMovedArrows`). Ctrl/Cmd disables binding while dragging an arrow end; never use Alt for it. Previews use `binding-preview.ts` with the same recompute.
-- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
+- Text editing (LLD 8.7): open with the store's `editText(id)` / `createText(point)`, save only with `endTextEdit()` (one undo step; a second call is a no-op; new blank text is discarded). Text is measured only in `text-measure.ts` (Konva); pure code takes a `MeasureText` parameter and unit tests pass `fakeMeasure` (`common`, re-exported by `lib/test/fake-measure.ts`). Font stacks and the line height come only from `elements/fonts.ts` in `common` (re-exported by the web `fonts.ts`), for Konva, measurement, the textarea, PNG and SVG export alike; if web fonts are ever added, re-measure after `document.fonts.ready`. Shape text is never clipped (no fixed Konva height, no SVG clip).
 - Style changes go only through `applyStyle` (via the store's `applyStylePatch`): it touches only the 8 style fields and only where they apply (LLD 3.1). Panel choices (palette, widths, sizes, fonts) live only in `style-options.ts` (font values come from `fonts.ts`).
 - Resize and rotate (LLD 8.5 item 5): Konva nodes never keep scale. On transformend convert with `elementFromNodeTransform`, reset scale to 1 and commit in the same tick. Single lines and arrows use endpoint handles, not the Transformer. Pointer events over Transformer anchors or handles belong to Konva (`isOverHandle`).
 - Selection uses geometry hit-testing (`pointInElement`, `topmostHit`), not Konva hit detection. Moves keep a local `move` state; committed positions are always start + total distance, throttled to 50 ms; the scene layer draws the uncommitted part as an offset (LLD 8.5 item 4).
@@ -288,6 +311,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 - Strict TypeScript. No `any` unless commented why. No default exports except Next.js pages and layouts.
 - Small files and small functions. Pure logic goes in `packages/common` with tests.
+- No top-level side effects in features/ or shared/. If one is needed, add it to sideEffects.
 - Validate env vars with zod at server start. Never read `process.env` outside a config module: `apps/http-server/src/config.ts`, `apps/ws-server/src/config.ts`, `apps/web/lib/config.ts` (only `NEXT_PUBLIC_*`), and `apps/web/lib/env-mode.ts` (only `process.env.NODE_ENV`, exported as `IS_DEV` for development-only UI). Use `parseEnv` and `envFields` from `common`. Packages get values passed in (e.g. `getPrisma(config.DATABASE_URL)`). One `.env` at the repo root; ESLint enforces all of this. New variable: add it to the config schema, `.env.example`, LLD section 11 and `turbo.json` `dev.passThroughEnv`.
 - No secrets in the repo. Keep `.env.example` up to date.
 - Logging with `pino`. Never log passwords, tokens or prompt text.
@@ -314,8 +338,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
-- Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI, image insert), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 1.14b image insert, paste and export (finished in I.7: end-to-end sync test, malicious `src` tests, caps checked), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
+- Skipped for now: the other 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI; image insert is done as 1.14b), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
 - Now: 5.5 prompt panel, 5.7 prompt test set.
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
@@ -347,7 +371,7 @@ Auth and persistence rules (phase 3):
 Collaboration rules (phase 4):
 
 17. The server is the source of truth for roles. The client `canEdit` flag is UX plus defense in depth (`commit()` refuses to change anything for a VIEWER). Never rely on hidden buttons.
-18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back: the store keeps the latest held copy (the merge winner) per id, and every local commit of that id bumps above it, so the release wins deterministically. When the gesture lets go of an id without committing it (cancel, a no-op release, an arrow that only followed a moving shape), the held copy goes through the normal merge; a cancel whose throttled commits already beat it restores the held content as a new version. Held copies are cleared after the release, on `replaceElements`, on a downgrade to viewer and on `dispose`. A remote deletion wins over a local gesture: the tombstone applies at once, the gesture lets go of the element (never resurrected by its release), a text edit is discarded, one notice per gesture. Undo and redo skip every element whose current version/nonce differs from `lastLocal` (the copy this user's last local commit produced, updated by every `commit` including undo, redo and import, never by remote applies), except when both are tombstones; skipped elements get the notice "Some changes could not be undone because someone else changed them", and an entry with nothing left is dropped. Pure logic: `conflict.ts` in `common`.
+18. Remote updates never call `commit()`, never bump versions and never go back into the outgoing queue. While an element is in `activeIds`, remote changes to it are held back: the store keeps the latest held copy (the merge winner) per id, and every local commit of that id bumps above it, so the release wins deterministically. When the gesture lets go of an id without committing it (cancel, a no-op release, an arrow that only followed a moving shape), the held copy goes through the normal merge; a cancel whose throttled commits already beat it restores the held content as a new version. Held copies are cleared after the release, on `replaceElements`, on a downgrade to viewer and on `dispose`. A remote deletion wins over a local gesture: the tombstone applies at once, the gesture lets go of the element (never resurrected by its release), a text edit is discarded, one notice per gesture. Undo and redo skip every element whose current version/nonce differs from `lastLocal` (the copy this user's last local commit produced, updated by every `commit` including undo, redo and import, never by remote applies), except when both are tombstones; skipped elements get the notice "Some changes could not be undone because someone else changed them", and an entry with nothing left is dropped. Pure logic: `sync/conflict.ts` in `common`.
 19. Secrets in URLs (share tokens, the WS ticket) are never logged and never sent in a Referer header. The join page removes the token from the URL after use.
 20. The internal listener on the WS server needs the shared secret, binds to loopback by default, and its failures never fail the HTTP request that triggered them.
 21. Presence colors come only from `colorForUser` (`common`); the client draws only palette colors. Presence lives in the store's `collaborators`, never in `elements`, and is not a live region (only the group label changes). Names are rendered as text only.
@@ -361,3 +385,10 @@ AI rules (phase 5):
 26. The daily-limit slot is reserved BEFORE the Gemini call and refunded on EVERY failure path (invalid output twice, timeout, 502, 503, any thrown error).
 27. AI output always passes `DiagramSpec` validation before layout. Never trust model coordinates.
 28. Generated elements enter the scene only through `commit(..., { history: true })` as ONE history entry, never through `applyRemoteElements`: the store's `insertGenerated` (re-validates, caps at 1,000, `placeDiagram` via `pasteElements`, selects them, view change outside history). A refused insert keeps the diagram in the panel (`createGeneratedHolder`) for the Insert button, so no prompt is spent twice.
+
+Image rules (task 1.14b, LLD 3.1 and 8.10):
+
+29. Every image insert (menu, drop, paste; one or many files) goes through `insertImageFiles` -> store `insertImages`. That re-checks read-only, busy, loaded and the cap at commit time and makes ONE `commit(…, { history: true })`. Never create image elements anywhere else.
+30. Caps count live images only: 20 signed in, 5 for guests (`maxImages`). Insert re-encodes to at most 300,000 characters (`IMAGE_SRC_TARGET_LENGTH`). The schema allows 500,000. 20 images stay under the 20 MB canvas cap and the 10 MB scene file (6.0 MB at the target, 10.0 MB at the maximum). The server relies on its byte and element caps.
+31. A `src` is untrusted. The schema checks only the prefix, the length and the signature in the first 24 base64 chars. It is the server's only check, so a bad `src` fails the WS message and is dropped on room load. Anything that inserts (insert, JSON import), decodes or serializes a `src` must also run `checkImageDataUri`. Never fetch a URL from a `src`.
+32. Decoded bitmaps live only in `imageCache` (a module cache keyed by `src`), never in component state. One image element can be bigger than `MAX_MESSAGE_BYTES`, so `chunkElements` sends it alone, still under 512 KB (`convergence/images.e2e.test.ts`).

@@ -1,10 +1,10 @@
 // Times commit() in the 1,000-element stress scene (LLD 8.8, target under ~5 ms), including the
 // bound-arrow recompute. Development only. Run from apps/web: npx tsx scripts/measure-commit.ts
 import type { CanvasElement } from "@repo/common";
-import { generateStressScene } from "../lib/canvas/stress-scene";
-import { createEditorStore } from "../lib/store/editor-store";
-import type { SyncAdapter } from "../lib/sync/sync-adapter";
-import { fakeMeasure } from "../lib/test/fake-measure";
+import { generateStressScene } from "@/features/editor/lib/stress-scene";
+import { createEditorStore } from "@/features/editor/store/editor-store";
+import type { SyncAdapter } from "@/shared/sync/sync-adapter";
+import { fakeMeasure } from "@/shared/test/fake-measure";
 
 const adapter: SyncAdapter = {
   status: "saved",

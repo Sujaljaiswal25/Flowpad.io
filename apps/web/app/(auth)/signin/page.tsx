@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { SigninForm } from "../../../components/auth/SigninForm";
-import { safeNextPath } from "../../../lib/auth/safe-next-path";
+import { SigninForm } from "@/features/auth/components/SigninForm";
+import { safeNextPath } from "@/features/auth/lib/safe-next-path";
 
 export const metadata: Metadata = {
   title: "Sign in | Excalidraw Clone",

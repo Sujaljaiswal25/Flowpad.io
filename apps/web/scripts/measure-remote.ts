@@ -3,10 +3,10 @@
 // ~5 ms, like commit). Store only: rendering is not measured here. Development only. Run from
 // apps/web: npx tsx scripts/measure-remote.ts
 import type { CanvasElement } from "@repo/common";
-import { generateStressScene } from "../lib/canvas/stress-scene";
-import { createEditorStore } from "../lib/store/editor-store";
-import type { SyncAdapter } from "../lib/sync/sync-adapter";
-import { fakeMeasure } from "../lib/test/fake-measure";
+import { generateStressScene } from "@/features/editor/lib/stress-scene";
+import { createEditorStore } from "@/features/editor/store/editor-store";
+import type { SyncAdapter } from "@/shared/sync/sync-adapter";
+import { fakeMeasure } from "@/shared/test/fake-measure";
 
 const adapter: SyncAdapter = {
   status: "saved",

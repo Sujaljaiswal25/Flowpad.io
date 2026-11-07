@@ -1,0 +1,39 @@
+export { Canvas } from "./components/Canvas";
+export { ConflictNotice } from "./components/ConflictNotice";
+export { ReadOnlyHint } from "./components/ReadOnlyHint";
+export { StylePanel } from "./components/StylePanel";
+export { Toolbar } from "./components/Toolbar";
+export { ZoomControls } from "./components/ZoomControls";
+export { ElementShape } from "./components/elements/ElementNode";
+export { useContainerSize } from "./hooks/use-container-size";
+export type { Size } from "./hooks/use-container-size";
+export { visibleInZOrder } from "./lib/element-props";
+export { DEFAULT_FONT_STACK } from "./lib/fonts";
+export { imageCache } from "./lib/images/image-cache";
+export { insertImageFiles } from "./lib/images/insert-image-files";
+export { addOffset, readSceneFile, replaceViewport } from "./lib/import-scene";
+export { initials, presenceView } from "./lib/presence-view";
+export type { PresenceEntry } from "./lib/presence-view";
+export { effectiveRole } from "./lib/read-only-ui";
+export { selectHasContent } from "./lib/scene-selectors";
+export { isModalOpen, isTypingTarget, shortcutAction } from "./lib/shortcuts";
+export { generateStressScene } from "./lib/stress-scene";
+export type { StressLayout } from "./lib/stress-scene";
+export { fontMetrics, measureText, wrapText } from "./lib/text-measure";
+export type { MeasureText } from "./lib/text-measure";
+export {
+  EditorStoreProvider,
+  useEditorStore,
+  useEditorStoreApi,
+} from "./store/editor-store-context";
+export { createEditorStore } from "./store/editor-store";
+export type {
+  EditorState,
+  EditorStoreApi,
+  ImportMode,
+  ImportResult,
+  InsertGeneratedResult,
+  InsertImagesResult,
+} from "./store/editor-store";
+export { LocalAdapter } from "./sync/local-adapter";
+export { createSyncSink } from "./sync/sync-sink";

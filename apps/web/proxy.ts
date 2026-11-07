@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { proxyRedirect, referrerPolicyFor, SESSION_COOKIE } from "./lib/auth/route-rules";
+import { proxyRedirect, referrerPolicyFor, SESSION_COOKIE } from "@/features/auth/lib/route-rules";
 
 /**
  * Route protection for UX only (LLD 7.1): checks that the session cookie exists, never
@@ -20,7 +20,7 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-// Must equal PROXY_MATCHER in lib/auth/route-rules.ts (tested); Next.js needs a literal.
+// Must equal PROXY_MATCHER in features/auth/lib/route-rules.ts (tested); Next.js needs a literal.
 export const config = {
   matcher: ["/dashboard/:path*", "/canvas/:path*", "/join/:path*", "/signin", "/signup"],
 };

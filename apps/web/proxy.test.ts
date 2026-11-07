@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { PROXY_MATCHER } from "./lib/auth/route-rules";
+import { PROXY_MATCHER } from "@/features/auth/lib/route-rules";
 import { config, proxy } from "./proxy";
 
 const request = (path: string, cookie?: string) =>

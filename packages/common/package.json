@@ -9,8 +9,8 @@
       "default": "./dist/index.js"
     },
     "./diagram-layout": {
-      "types": "./dist/diagram-layout.d.ts",
-      "default": "./dist/diagram-layout.js"
+      "types": "./dist/ai/diagram-layout.d.ts",
+      "default": "./dist/ai/diagram-layout.js"
     }
   },
   "scripts": {

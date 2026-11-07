@@ -1,5 +1,5 @@
-import { TEXT_LINE_HEIGHT } from "./fonts.js";
-import type { FontMetrics, MeasureText, WrapText } from "./text-layout.js";
+import { TEXT_LINE_HEIGHT } from "./elements/fonts.js";
+import type { FontMetrics, MeasureText, WrapText } from "./elements/text-layout.js";
 
 const charWidthOf = (fontSize: number, fontFamily: string) =>
   fontSize * (fontFamily.includes("monospace") ? 0.6 : 0.5);

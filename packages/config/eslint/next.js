@@ -59,14 +59,14 @@ export const nextJsConfig = [
   },
   {
     // The web config module is the only place that reads process.env.
-    files: ["lib/config.ts"],
+    files: ["shared/config.ts"],
     rules: {
       "no-restricted-properties": "off",
     },
   },
   {
-    // lib/env-mode.ts may read process.env.NODE_ENV (inlined by Next.js), and nothing else.
-    files: ["lib/env-mode.ts"],
+    // shared/env-mode.ts may read process.env.NODE_ENV (inlined by Next.js), and nothing else.
+    files: ["shared/env-mode.ts"],
     rules: {
       "no-restricted-properties": "off",
       "no-restricted-syntax": [
@@ -74,7 +74,7 @@ export const nextJsConfig = [
         {
           selector:
             "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']",
-          message: "lib/env-mode.ts may only read process.env.NODE_ENV.",
+          message: "shared/env-mode.ts may only read process.env.NODE_ENV.",
         },
       ],
     },
