@@ -120,6 +120,28 @@ describe("parseScene", () => {
     expect(fine.elements).toHaveLength(1);
   });
 
+  it("drops images with a malicious or broken src like any invalid element (task I.7)", () => {
+    // "iVBORw0KGgoA" is the PNG signature plus one zero byte (whole base64 quads).
+    const png = (body: string) => `data:image/png;base64,iVBORw0KGgoA${body}`;
+    const image = (id: string, src: string) =>
+      createElement({ type: "image", id, width: 10, height: 10, src } as never) as CanvasElement;
+    const bad = [
+      "javascript:alert(1)",
+      "https://evil.example/tracker.png",
+      "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+", // <svg onload="alert(1)"/>
+      "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==", // <script>alert(1)</script>
+      "data:image/png;base64,/9j/4CBhIEpQRUc=", // JPEG bytes declared as PNG
+      png(`AAAAAAAAAAAA"><script>alert(1)</script>`), // valid 24-char head, then not base64
+      png("AAAA".repeat(125_000)), // over the 500,000 character limit
+    ];
+    const result = parseScene(
+      fileText([image("ok", png("AAAA")), ...bad.map((src, i) => image(`bad${i}`, src))]),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.elements.map((el) => el.id)).toEqual(["ok"]);
+    expect(result.dropped).toBe(bad.length);
+  });
+
   it("skips tombstones without counting them as dropped", () => {
     const result = parseScene(fileText([rect("a"), rect("b", { isDeleted: true })]));
     expect(result.elements.map((el) => el.id)).toEqual(["a"]);

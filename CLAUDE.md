@@ -178,7 +178,8 @@ apps/
   ws-server/              tests/unit/ (mirrors src/), tests/fixtures/ (fakes, tickets, elements);
                           scripts/smoke.ts (dev only, needs pnpm dev);
                           convergence/ (pnpm test:convergence: real store + WsAdapter clients
-                          behind chaos proxies, invariants, traces; LLD 12)
+                          behind chaos proxies, invariants, traces; LLD 12; its *.test.ts files,
+                          e.g. images.e2e.test.ts, run in pnpm test)
 packages/
   common/src/             index.ts (barrel; not diagram-layout), env.ts, fake-measure.ts (fakeMeasure,
                           fakeWrapText, fakeFontMetrics for tests);
@@ -288,7 +289,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Tool names live only in `TOOLS` (`apps/web/lib/store/tools.ts`); the toolbar order is `TOOLBAR_TOOLS`.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
 - Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `features/editor/lib/clipboard.ts`); our JSON wins, otherwise pasted image files are inserted; a copy over 5 MB shows "Selection is too large to copy" (and a cut deletes nothing); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events. They are ignored while an overlay control has focus, so a press on the canvas takes focus back from overlay controls (`use-canvas-focus.ts`). Copy as PNG uses the Async Clipboard API with a fixed order inside the click (save text, start `exportPng`, `write()` with a Promise of the blob) for Safari; see LLD 9.
-- Images (LLD 8.10): every insert (menu, drop, paste; one or many files) goes through `insertImageFiles` -> store `insertImages`, which re-checks read-only, busy, loaded and the cap at commit time and is ONE `commit(…, { history: true })`. Caps count live images only: 20 signed in, 5 for guests (`maxImages`). The schema checks only prefix, length and the signature in the first 24 base64 chars; anything that inserts, decodes or serializes a `src` must use `checkImageDataUri`. Decoded bitmaps live only in `imageCache`; PNG export awaits `ensureDecoded`. Animated GIFs keep the first frame only.
+- Images (LLD 8.10): see the image rules 29 to 32 below. PNG export awaits `ensureDecoded`. Animated GIFs keep the first frame only.
 - Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/lib/canvas/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
@@ -337,8 +338,8 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 
 Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section as tasks finish.
 
-- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 1.14b image insert, paste and export, 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
-- Skipped for now: 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
+- Done: Phase 0, Phase 1 (tasks 1.1 to 1.13, plus Alt-drag duplicate), Phase 2 (2.1 to 2.5), Phase 3 (3.1 to 3.7), Phase 4 (4.1 to 4.8), 1.14b image insert, paste and export (finished in I.7: end-to-end sync test, malicious `src` tests, caps checked), 5.1 Gemini client, 5.2 layout and conversion, 5.3 daily counter, 5.4 generate endpoint, 5.6 insert as one undo step.
+- Skipped for now: the other 1.14 optional P1 extras (dark theme, lock, align, snapping, rounded corners and arrowheads UI; image insert is done as 1.14b), 2.6 embed scene data in PNG and SVG, 3.8 OAuth and password reset, 3.9 moving a guest canvas into the account.
 - Now: 5.5 prompt panel, 5.7 prompt test set.
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
@@ -384,3 +385,10 @@ AI rules (phase 5):
 26. The daily-limit slot is reserved BEFORE the Gemini call and refunded on EVERY failure path (invalid output twice, timeout, 502, 503, any thrown error).
 27. AI output always passes `DiagramSpec` validation before layout. Never trust model coordinates.
 28. Generated elements enter the scene only through `commit(..., { history: true })` as ONE history entry, never through `applyRemoteElements`: the store's `insertGenerated` (re-validates, caps at 1,000, `placeDiagram` via `pasteElements`, selects them, view change outside history). A refused insert keeps the diagram in the panel (`createGeneratedHolder`) for the Insert button, so no prompt is spent twice.
+
+Image rules (task 1.14b, LLD 3.1 and 8.10):
+
+29. Every image insert (menu, drop, paste; one or many files) goes through `insertImageFiles` -> store `insertImages`. That re-checks read-only, busy, loaded and the cap at commit time and makes ONE `commit(…, { history: true })`. Never create image elements anywhere else.
+30. Caps count live images only: 20 signed in, 5 for guests (`maxImages`). Insert re-encodes to at most 300,000 characters (`IMAGE_SRC_TARGET_LENGTH`). The schema allows 500,000. 20 images stay under the 20 MB canvas cap and the 10 MB scene file (6.0 MB at the target, 10.0 MB at the maximum). The server relies on its byte and element caps.
+31. A `src` is untrusted. The schema checks only the prefix, the length and the signature in the first 24 base64 chars. It is the server's only check, so a bad `src` fails the WS message and is dropped on room load. Anything that inserts (insert, JSON import), decodes or serializes a `src` must also run `checkImageDataUri`. Never fetch a URL from a `src`.
+32. Decoded bitmaps live only in `imageCache` (a module cache keyed by `src`), never in component state. One image element can be bigger than `MAX_MESSAGE_BYTES`, so `chunkElements` sends it alone, still under 512 KB (`convergence/images.e2e.test.ts`).

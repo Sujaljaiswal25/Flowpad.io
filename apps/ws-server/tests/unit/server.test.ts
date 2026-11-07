@@ -6,7 +6,7 @@ import { createTicketVerifier } from "../../src/auth/ticket.js";
 import { systemClock, type Clock } from "../../src/clock.js";
 import { createLogger } from "../../src/logger.js";
 import { createWsServer, type WsServer } from "../../src/server.js";
-import { rect } from "../fixtures/elements.js";
+import { image, MALICIOUS_SRCS, rect } from "../fixtures/elements.js";
 import { createFakeStore, type FakeStore } from "../fixtures/fakes.js";
 import { signTicket, TEST_SECRET } from "../fixtures/tickets.js";
 
@@ -396,6 +396,39 @@ describe("ws server (integration, fake store)", () => {
     expect(client.messages.filter((m) => m.type === "error").map((m) => m.payload.code)).toEqual(
       Array(4).fill("VALIDATION_ERROR"),
     );
+  });
+
+  it("refuses an image with a malicious src (VALIDATION_ERROR), stores and relays nothing", async () => {
+    const editor = connect(await signTicket("editor"));
+    const other = connect(await signTicket("viewer"));
+    join(editor);
+    join(other);
+    await editor.next("room_state");
+    await other.next("room_state");
+
+    // Three violations at most (a fourth closes with 4429); every bad src is in one of them.
+    update(editor, [image("bad0", MALICIOUS_SRCS[0])]);
+    update(editor, [
+      rect("ok-but-same-message"),
+      ...MALICIOUS_SRCS.slice(1, 3).map((src, i) => image(`bad${i + 1}`, src)),
+    ]);
+    update(
+      editor,
+      MALICIOUS_SRCS.slice(3).map((src, i) => image(`bad${i + 3}`, src)),
+    );
+    update(editor, [image("good")]);
+    const saved = await editor.next("saved");
+
+    expect(editor.messages.filter((m) => m.type === "error").map((m) => m.payload.code)).toEqual(
+      Array(3).fill("VALIDATION_ERROR"),
+    );
+    expect(saved.payload.ack).toBe(1);
+    const stored = (store.canvases.get(CANVAS) as { id: string }[]).map((e) => e.id);
+    expect(stored).toEqual(["a", "good"]);
+    const relayed = other.messages.flatMap((m) =>
+      m.type === "elements_update" ? m.payload.elements : [],
+    );
+    expect(relayed.map((e) => e.id)).toEqual(["good"]);
   });
 
   it("never logs the ticket", async () => {

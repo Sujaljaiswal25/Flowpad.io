@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "./element-factory.js";
 import type { CanvasElement } from "./element.js";
 import { ELEMENT_LIMITS } from "./element.js";
+import { MAX_SCENE_FILE_BYTES, parseScene, serializeScene } from "../io/scene-file.js";
+import { MAX_CANVAS_BYTES } from "../sync/ws-messages.js";
 import {
   IMAGE_HEAD_CHARS,
+  IMAGE_SRC_TARGET_LENGTH,
+  MAX_IMAGES_PER_CANVAS,
   checkImageDataUri,
   imageSlotsLeft,
   imageSrcHeadValid,
@@ -224,5 +228,47 @@ describe("image count", () => {
     expect(imageSlotsLeft(scene, 5)).toBe(3);
     expect(imageSlotsLeft(scene, 2)).toBe(0);
     expect(imageSlotsLeft(scene, 1)).toBe(0);
+  });
+});
+
+describe("image caps fit the canvas and scene file limits (task I.7, LLD 8.10)", () => {
+  const PREFIX = "data:image/png;base64,";
+  // Exactly `length` characters: the PNG signature (plus a byte, whole quads), then "A"s.
+  const src = (length: number) =>
+    `${PREFIX}iVBORw0KGgoA${"A".repeat(Math.floor((length - PREFIX.length - 12) / 4) * 4)}`;
+  const images = (srcLength: number) =>
+    Array.from({ length: MAX_IMAGES_PER_CANVAS }, (_, i) =>
+      createElement({
+        type: "image",
+        id: `img${i}`,
+        width: 800,
+        height: 600,
+        strokeWidth: 0,
+        src: src(srcLength),
+        zIndex: i,
+      } as never),
+    );
+  // What the WS server counts (JSON of the elements array) and what Save writes (indented file).
+  const canvasBytes = (elements: CanvasElement[]) => JSON.stringify(elements).length;
+  const fileBytes = (elements: CanvasElement[]) =>
+    JSON.stringify(serializeScene(elements), null, 2).length;
+
+  it("20 images at the insert target (300,000 chars) stay well under both caps", () => {
+    const scene = images(IMAGE_SRC_TARGET_LENGTH);
+    expect(scene.every((el) => el.type === "image" && checkImageDataUri(el.src ?? "").ok)).toBe(
+      true,
+    );
+    expect(canvasBytes(scene)).toBeLessThan(6.1e6);
+    expect(canvasBytes(scene)).toBeLessThan(MAX_CANVAS_BYTES);
+    expect(fileBytes(scene)).toBeLessThan(MAX_SCENE_FILE_BYTES);
+    expect(parseScene(JSON.stringify(serializeScene(scene), null, 2)).elements).toHaveLength(20);
+  });
+
+  it("even 20 images at the schema maximum (500,000 chars) still fit, with little room", () => {
+    const scene = images(ELEMENT_LIMITS.maxImageSrcLength);
+    expect(canvasBytes(scene)).toBeLessThan(MAX_CANVAS_BYTES);
+    expect(fileBytes(scene)).toBeLessThan(MAX_SCENE_FILE_BYTES);
+    // About 10.0 MB of the 10.49 MB (10 MiB) file limit: images leave ~470 KB for the rest.
+    expect(MAX_SCENE_FILE_BYTES - fileBytes(scene)).toBeLessThan(500_000);
   });
 });

@@ -109,7 +109,7 @@ export const canvasElementSchema = z.discriminatedUnion("type", [
     type: z.literal("image"),
     ...baseFields,
     // A PNG, JPEG, WebP or GIF base64 data URI. Cheap check only (prefix, length, the
-    // signature in the first base64 characters); insert and render run checkImageDataUri.
+    // signature in the first base64 characters); insert, import and render run checkImageDataUri.
     src: z
       .string()
       .max(ELEMENT_LIMITS.maxImageSrcLength)

@@ -1,7 +1,7 @@
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { systemClock } from "../../../src/clock.js";
-import { rect, rects } from "../../fixtures/elements.js";
+import { image, MALICIOUS_SRCS, rect, rects } from "../../fixtures/elements.js";
 import { createFakeClient, createFakeStore, type FakeStore } from "../../fixtures/fakes.js";
 import { createRoomManager } from "../../../src/rooms/room-manager.js";
 import type { Room } from "../../../src/rooms/room.js";
@@ -76,6 +76,14 @@ describe("room manager: joining", () => {
     const alice = createFakeClient("alice");
     await manager().join(alice, CANVAS);
     expect(alice.ofType("room_state")[0]?.payload.elements).toEqual([rect("good")]);
+  });
+
+  it("drops stored images with a malicious src (task I.7)", async () => {
+    const bad = MALICIOUS_SRCS.map((src, i) => image(`bad${i}`, src));
+    store.canvases.set(CANVAS, [image("good"), ...bad]);
+    const alice = createFakeClient("alice");
+    await manager().join(alice, CANVAS);
+    expect(alice.ofType("room_state")[0]?.payload.elements).toEqual([image("good")]);
   });
 });
 

@@ -12,7 +12,10 @@ export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
 
 /** Insert re-encodes images until their src is at most this long (the schema allows more). */
 export const IMAGE_SRC_TARGET_LENGTH = 300_000;
-/** Live images per canvas: signed-in canvases (about 20 x 500 KB, under the 20 MB canvas cap). */
+/**
+ * Live images per canvas: signed-in canvases. 20 images take 6.0 MB at the insert target and
+ * 10.0 MB at the schema maximum, under the 20 MB canvas cap and the 10 MB scene file (LLD 8.10).
+ */
 export const MAX_IMAGES_PER_CANVAS = 20;
 /** Live images on a guest canvas (localStorage holds about 5 MB). */
 export const MAX_IMAGES_PER_GUEST_CANVAS = 5;
@@ -81,7 +84,7 @@ function headType(src: string): { mimeType: ImageMimeType; payloadStart: number 
 /**
  * The cheap check the element schema runs on every `src`: an allowed prefix, and the first
  * IMAGE_HEAD_CHARS base64 characters decode to that type's signature. The schema caps the
- * length; the rest of the payload is checked by checkImageDataUri (insert and render).
+ * length; the rest of the payload is checked by checkImageDataUri (insert, import, render).
  */
 export function imageSrcHeadValid(src: string): boolean {
   return headType(src) !== null;
