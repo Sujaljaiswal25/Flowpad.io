@@ -4,6 +4,7 @@ import type { CanvasElement } from "@repo/common";
 import { memo, useMemo } from "react";
 import { Group, Layer } from "react-konva";
 import { handlesShown } from "../lib/read-only-ui";
+import { useRenderTheme } from "../lib/render-theme";
 import { useEditorStore } from "../store/editor-store-context";
 import { ElementShape } from "./elements/ElementNode";
 import { BindingHighlight } from "./BindingHighlight";
@@ -27,6 +28,7 @@ export const InteractionLayer = memo(function InteractionLayer() {
   const pointEdit = useEditorStore((state) => state.pointEdit);
   const editingText = useEditorStore((state) => state.textEdit !== null);
   const canEdit = useEditorStore((state) => state.canEdit);
+  const theme = useRenderTheme();
 
   const selected = useMemo(() => {
     const list: CanvasElement[] = [];
@@ -57,8 +59,8 @@ export const InteractionLayer = memo(function InteractionLayer() {
       {showHandles && singleLinear && <EndpointHandles element={singleLinear} />}
       <BindingHighlight />
       <Group listening={false}>
-        {pointEdit && <ElementShape element={pointEdit.preview} />}
-        {draft && <ElementShape element={draft} />}
+        {pointEdit && <ElementShape element={pointEdit.preview} theme={theme} />}
+        {draft && <ElementShape element={draft} theme={theme} />}
       </Group>
     </Layer>
   );

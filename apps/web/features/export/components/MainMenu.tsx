@@ -27,6 +27,7 @@ import type { ImportState } from "./ImportDialog";
 import styles from "./MainMenu.module.css";
 import { StatusMessage } from "@/shared/ui/StatusMessage";
 import type { Status } from "@/shared/ui/StatusMessage";
+import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 
 const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
   busy: "Finish the current action on the canvas first, then try again.",
@@ -222,59 +223,67 @@ export function MainMenu({ size }: { size: Size }) {
           </svg>
         </button>
         {open && (
-          <div className={styles.menu} role="menu" aria-label="Main menu">
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.item}
-              onMouseDown={noFocus}
-              onClick={save}
-            >
-              Save to file (JSON)
-              <span className={styles.key}>Ctrl/Cmd+S</span>
-            </button>
-            {canEdit && (
+          <div className={styles.menu}>
+            <div className={styles.items} role="menu" aria-label="Main menu">
               <button
                 type="button"
                 role="menuitem"
                 className={styles.item}
                 onMouseDown={noFocus}
-                onClick={pickFile}
+                onClick={save}
               >
-                Open file...
-                <span className={styles.key}>Ctrl/Cmd+O</span>
+                Save to file (JSON)
+                <span className={styles.key}>Ctrl/Cmd+S</span>
               </button>
-            )}
-            {canEdit && (
+              {canEdit && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.item}
+                  onMouseDown={noFocus}
+                  onClick={pickFile}
+                >
+                  Open file...
+                  <span className={styles.key}>Ctrl/Cmd+O</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.item}
+                  onMouseDown={noFocus}
+                  onClick={pickImages}
+                >
+                  Insert image...
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
                 className={styles.item}
                 onMouseDown={noFocus}
-                onClick={pickImages}
+                onClick={openExport}
               >
-                Insert image...
+                Export image...
               </button>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.item}
-              onMouseDown={noFocus}
-              onClick={openExport}
-            >
-              Export image...
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.item}
-              onMouseDown={noFocus}
-              onClick={() => void copyAsPng()}
-              disabled={!hasContent}
-            >
-              Copy as PNG
-            </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.item}
+                onMouseDown={noFocus}
+                onClick={() => void copyAsPng()}
+                disabled={!hasContent}
+              >
+                Copy as PNG
+              </button>
+            </div>
+            {/* TODO(U6.4): remove. Temporary theme toggles for testing U1.1; outside
+              role="menu" because radios are not menu items. */}
+            <div className={styles.themeRow}>
+              <ThemeToggle variant="segmented" overlay />
+              <ThemeToggle variant="icon" overlay />
+            </div>
           </div>
         )}
         <input

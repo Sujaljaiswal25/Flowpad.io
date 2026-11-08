@@ -1,10 +1,13 @@
 import { getElementCenter, hasTextFields } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { ERASE_PREVIEW_OPACITY } from "@/shared/theme";
+import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 import { TEXT_LINE_HEIGHT, fontSizeOf, fontStackOf } from "./fonts";
+import { themeColor } from "./theme-color";
 
 // Pure mapping from element data to Konva props (LLD 8.4). Konva nodes are derived from
-// element data and never hold state.
+// element data and never hold state. Colors are data: they are mapped for the render theme
+// here, at draw time only (rule U2); exports always draw "light" (rule U3).
 
 export { TEXT_LINE_HEIGHT, hasTextFields };
 
@@ -41,11 +44,11 @@ export function groupProps(element: CanvasElement, offset?: MoveOffset, faded = 
 }
 
 /** Stroke and fill. A transparent fill draws no fill, so only the outline is hit. */
-export function strokeProps(element: CanvasElement) {
+export function strokeProps(element: CanvasElement, theme: ResolvedTheme) {
   return {
-    stroke: element.strokeColor,
+    stroke: themeColor(element.strokeColor, theme),
     strokeWidth: element.strokeWidth,
-    fill: element.fillColor === "transparent" ? undefined : element.fillColor,
+    fill: element.fillColor === "transparent" ? undefined : themeColor(element.fillColor, theme),
     dash: DASH[element.strokeStyle],
   };
 }
@@ -53,12 +56,12 @@ export function strokeProps(element: CanvasElement) {
 type TextAlign = "left" | "center" | "right";
 
 /** Font props for text, shape text and arrow labels. Text uses the stroke color. */
-export function textProps(element: CanvasElement, defaultAlign: TextAlign) {
+export function textProps(element: CanvasElement, defaultAlign: TextAlign, theme: ResolvedTheme) {
   const text = hasTextFields(element) ? element : undefined;
   return {
     fontSize: fontSizeOf(text?.fontSize),
     fontFamily: fontStackOf(text?.fontFamily),
-    fill: element.strokeColor,
+    fill: themeColor(element.strokeColor, theme),
     lineHeight: TEXT_LINE_HEIGHT,
     align: text?.textAlign ?? defaultAlign,
   };
@@ -76,13 +79,19 @@ export function visibleInZOrder(elements: ReadonlyMap<string, CanvasElement>): C
  * and two clients can produce the same version with different nonces, so all three count.
  * The move offset counts too, so only the elements being dragged redraw on pointer move, and
  * so does hideText (the shape or arrow whose text is being edited in the textarea) and faded
- * (the eraser preview).
+ * (the eraser preview). The render theme counts too: a theme change re-renders every node once.
  */
-export function elementNodePropsEqual(
-  prev: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean; faded?: boolean },
-  next: { element: CanvasElement; offset?: MoveOffset; hideText?: boolean; faded?: boolean },
-): boolean {
+export interface ElementNodeProps {
+  element: CanvasElement;
+  theme: ResolvedTheme;
+  offset?: MoveOffset;
+  hideText?: boolean;
+  faded?: boolean;
+}
+
+export function elementNodePropsEqual(prev: ElementNodeProps, next: ElementNodeProps): boolean {
   return (
+    prev.theme === next.theme &&
     prev.element.id === next.element.id &&
     prev.element.version === next.element.version &&
     prev.element.versionNonce === next.element.versionNonce &&

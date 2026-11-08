@@ -11,6 +11,9 @@ import {
   textProps,
   visibleInZOrder,
 } from "./element-props";
+import { themeColor } from "./theme-color";
+
+const LIGHT = "light" as const;
 
 describe("groupProps", () => {
   it("places the group at the box center with offset and rotation in degrees", () => {
@@ -47,7 +50,7 @@ describe("strokeProps", () => {
       strokeWidth: 4,
       fillColor: "#ffc9c9",
     });
-    expect(strokeProps(el)).toEqual({
+    expect(strokeProps(el, LIGHT)).toEqual({
       stroke: "#e03131",
       strokeWidth: 4,
       fill: "#ffc9c9",
@@ -56,18 +59,20 @@ describe("strokeProps", () => {
   });
 
   it("maps dashed to [8, 6] and dotted to [2, 6]", () => {
-    expect(strokeProps(createElement({ type: "line", strokeStyle: "dashed" })).dash).toEqual([
-      8, 6,
-    ]);
-    expect(strokeProps(createElement({ type: "line", strokeStyle: "dotted" })).dash).toEqual([
-      2, 6,
-    ]);
-    expect(strokeProps(createElement({ type: "line", strokeStyle: "solid" })).dash).toBeUndefined();
+    expect(strokeProps(createElement({ type: "line", strokeStyle: "dashed" }), LIGHT).dash).toEqual(
+      [8, 6],
+    );
+    expect(strokeProps(createElement({ type: "line", strokeStyle: "dotted" }), LIGHT).dash).toEqual(
+      [2, 6],
+    );
+    expect(
+      strokeProps(createElement({ type: "line", strokeStyle: "solid" }), LIGHT).dash,
+    ).toBeUndefined();
   });
 
   it("draws no fill for a transparent fill", () => {
     expect(
-      strokeProps(createElement({ type: "rectangle", fillColor: "transparent" })).fill,
+      strokeProps(createElement({ type: "rectangle", fillColor: "transparent" }), LIGHT).fill,
     ).toBeUndefined();
   });
 });
@@ -80,7 +85,7 @@ describe("textProps", () => {
       fontFamily: "Georgia",
       strokeColor: "#1971c2",
     });
-    expect(textProps(el, "right")).toEqual({
+    expect(textProps(el, "right", LIGHT)).toEqual({
       fontSize: 32,
       fontFamily: "Georgia",
       fill: "#1971c2",
@@ -91,7 +96,7 @@ describe("textProps", () => {
 
   it("falls back to the default font and the given alignment", () => {
     const el = createElement({ type: "rectangle" });
-    expect(textProps(el, "center")).toMatchObject({
+    expect(textProps(el, "center", LIGHT)).toMatchObject({
       fontSize: DEFAULT_STYLE.fontSize,
       fontFamily: DEFAULT_STYLE.fontFamily,
       align: "center",
@@ -99,9 +104,9 @@ describe("textProps", () => {
   });
 
   it("prefers the element's own textAlign", () => {
-    expect(textProps(createElement({ type: "rectangle", textAlign: "left" }), "center").align).toBe(
-      "left",
-    );
+    expect(
+      textProps(createElement({ type: "rectangle", textAlign: "left" }), "center", LIGHT).align,
+    ).toBe("left");
   });
 });
 
@@ -120,28 +125,48 @@ describe("elementNodePropsEqual", () => {
   const el = createElement({ type: "rectangle", version: 3, versionNonce: 10 });
 
   it("is equal when id, version and versionNonce match", () => {
-    expect(elementNodePropsEqual({ element: el }, { element: { ...el } })).toBe(true);
+    expect(
+      elementNodePropsEqual({ theme: LIGHT, element: el }, { theme: LIGHT, element: { ...el } }),
+    ).toBe(true);
   });
 
   it("is not equal when any of id, version or versionNonce differ", () => {
-    expect(elementNodePropsEqual({ element: el }, { element: { ...el, id: "other" } })).toBe(false);
-    expect(elementNodePropsEqual({ element: el }, { element: { ...el, version: 4 } })).toBe(false);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: { ...el, id: "other" } },
+      ),
+    ).toBe(false);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: { ...el, version: 4 } },
+      ),
+    ).toBe(false);
     // Same version from another client with a different nonce (merge tie-break).
-    expect(elementNodePropsEqual({ element: el }, { element: { ...el, versionNonce: 11 } })).toBe(
-      false,
-    );
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: { ...el, versionNonce: 11 } },
+      ),
+    ).toBe(false);
   });
 });
 
 describe("elementNodePropsEqual with a move offset", () => {
   const el = createElement({ type: "rectangle", version: 3, versionNonce: 10 });
-  const at = (dx: number, dy: number) => ({ element: el, offset: { dx, dy } });
+  const at = (dx: number, dy: number) => ({ theme: LIGHT, element: el, offset: { dx, dy } });
 
   it("re-renders when the move offset changes, not when it stays the same", () => {
     expect(elementNodePropsEqual(at(1, 2), at(1, 2))).toBe(true);
-    expect(elementNodePropsEqual({ element: el }, { element: el, offset: undefined })).toBe(true);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: el, offset: undefined },
+      ),
+    ).toBe(true);
     expect(elementNodePropsEqual(at(1, 2), at(1, 3))).toBe(false);
-    expect(elementNodePropsEqual({ element: el }, at(1, 0))).toBe(false);
+    expect(elementNodePropsEqual({ theme: LIGHT, element: el }, at(1, 0))).toBe(false);
   });
 });
 
@@ -157,11 +182,29 @@ describe("elementNodePropsEqual while its text is edited", () => {
 
   it("re-renders when the text is hidden or shown again (the textarea replaces it)", () => {
     expect(
-      elementNodePropsEqual({ element: el, hideText: true }, { element: el, hideText: true }),
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el, hideText: true },
+        { theme: LIGHT, element: el, hideText: true },
+      ),
     ).toBe(true);
-    expect(elementNodePropsEqual({ element: el }, { element: el, hideText: false })).toBe(true);
-    expect(elementNodePropsEqual({ element: el }, { element: el, hideText: true })).toBe(false);
-    expect(elementNodePropsEqual({ element: el, hideText: true }, { element: el })).toBe(false);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: el, hideText: false },
+      ),
+    ).toBe(true);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: el, hideText: true },
+      ),
+    ).toBe(false);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el, hideText: true },
+        { theme: LIGHT, element: el },
+      ),
+    ).toBe(false);
   });
 });
 
@@ -174,10 +217,65 @@ describe("eraser preview (faded)", () => {
   });
 
   it("re-renders only when faded changes", () => {
-    expect(elementNodePropsEqual({ element: el, faded: true }, { element: el, faded: true })).toBe(
-      true,
-    );
-    expect(elementNodePropsEqual({ element: el }, { element: el, faded: false })).toBe(true);
-    expect(elementNodePropsEqual({ element: el }, { element: el, faded: true })).toBe(false);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el, faded: true },
+        { theme: LIGHT, element: el, faded: true },
+      ),
+    ).toBe(true);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: el, faded: false },
+      ),
+    ).toBe(true);
+    expect(
+      elementNodePropsEqual(
+        { theme: LIGHT, element: el },
+        { theme: LIGHT, element: el, faded: true },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("render theme (rule U2: colors mapped at draw time only)", () => {
+  const el = createElement({
+    type: "rectangle",
+    strokeColor: "#1e1e1e",
+    fillColor: "#ffffff",
+    version: 3,
+    versionNonce: 10,
+  });
+
+  it("does not re-render for the same element and the same theme", () => {
+    expect(
+      elementNodePropsEqual({ element: el, theme: "dark" }, { element: el, theme: "dark" }),
+    ).toBe(true);
+    expect(
+      elementNodePropsEqual(
+        { element: el, theme: "light" },
+        { element: { ...el }, theme: "light" },
+      ),
+    ).toBe(true);
+  });
+
+  it("re-renders when only the theme changes", () => {
+    expect(
+      elementNodePropsEqual({ element: el, theme: "light" }, { element: el, theme: "dark" }),
+    ).toBe(false);
+    expect(
+      elementNodePropsEqual({ element: el, theme: "dark" }, { element: el, theme: "light" }),
+    ).toBe(false);
+  });
+
+  it("draws stored colors in light and mapped colors in dark, never changing the element", () => {
+    const before = structuredClone(el);
+    expect(strokeProps(el, "light")).toMatchObject({ stroke: "#1e1e1e", fill: "#ffffff" });
+    expect(strokeProps(el, "dark")).toMatchObject({
+      stroke: themeColor("#1e1e1e", "dark"),
+      fill: "#121212",
+    });
+    expect(textProps(el, "center", "dark").fill).toBe(themeColor("#1e1e1e", "dark"));
+    expect(el).toEqual(before);
   });
 });

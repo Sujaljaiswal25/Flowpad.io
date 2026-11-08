@@ -7,7 +7,9 @@ import type { KeyboardEvent } from "react";
 import { canHoldText, textEditorKey, textOverlayLayout } from "../lib/text-edit";
 import { measureText } from "../lib/text-measure";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
-import { CANVAS_BACKGROUND } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
+import { themeColor } from "../lib/theme-color";
 import styles from "./TextEditor.module.css";
 import { UI_OVERLAY_ATTRIBUTE } from "../hooks/use-draw-tool";
 import { TEXT_EDITOR_ATTRIBUTE } from "../hooks/use-text-tool";
@@ -42,6 +44,8 @@ function TextArea({
 }) {
   const store = useEditorStoreApi();
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Same colors as the Konva text it replaces while editing (rule U2: mapped, never stored).
+  const theme = useRenderTheme();
   const layout = useMemo(
     () => textOverlayLayout(element, text, viewport, measureText),
     [element, text, viewport],
@@ -65,6 +69,7 @@ function TextArea({
   };
 
   const attributes = { [UI_OVERLAY_ATTRIBUTE]: "", [TEXT_EDITOR_ATTRIBUTE]: "" };
+  const color = themeColor(layout.color, theme);
   return (
     <textarea
       ref={ref}
@@ -92,13 +97,13 @@ function TextArea({
         fontSize: layout.fontSize,
         fontFamily: layout.fontFamily,
         lineHeight: layout.lineHeight,
-        color: layout.color,
-        caretColor: layout.color,
+        color,
+        caretColor: color,
         opacity: layout.opacity,
         textAlign: layout.textAlign,
         whiteSpace: layout.wrap ? "pre-wrap" : "pre",
         overflowWrap: layout.wrap ? "break-word" : "normal",
-        background: layout.background ? CANVAS_BACKGROUND : "transparent",
+        background: layout.background ? getCanvasTheme(theme).arrowLabelBackground : "transparent",
       }}
     />
   );

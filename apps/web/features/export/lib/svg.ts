@@ -1,13 +1,14 @@
 import { elementsToSvg } from "@repo/common";
 import type { CanvasElement } from "@repo/common";
 import { fontMetrics, measureText, wrapText } from "@/features/editor";
-import { CANVAS_BACKGROUND } from "@/shared/theme";
+import { EXPORT_BACKGROUND } from "@/shared/theme";
 import { elementsToExport } from "./export-elements";
 import type { ExportScene } from "./png";
 
 // SVG export (PRD EXP-4, LLD 9): the pure serializer in common with the real (Konva) text
 // measurement, wrapping and font metrics, so text wraps and sits exactly as on the canvas.
-// Light theme colors.
+// Always light theme colors (rule U3): element colors are written as stored, never mapped,
+// and both backgrounds are EXPORT_BACKGROUND. svg.test.ts checks dark mode changes nothing.
 
 export interface SvgExportOptions {
   /** width/height multiplier (the dialog always uses 1; the parity script uses others). */
@@ -33,8 +34,8 @@ export function sceneSvg(
     {
       padding: options.padding,
       scale: options.scale,
-      background: options.background ? CANVAS_BACKGROUND : null,
-      labelBackground: CANVAS_BACKGROUND,
+      background: options.background ? EXPORT_BACKGROUND : null,
+      labelBackground: EXPORT_BACKGROUND,
     },
     { measureText, wrapText, fontMetrics },
   );

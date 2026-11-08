@@ -7,7 +7,8 @@ import type { RefObject } from "react";
 import { gridBackground } from "../lib/grid";
 import { canvasCursor } from "../lib/read-only-ui";
 import { useEditorStore } from "../store/editor-store-context";
-import { CANVAS_BACKGROUND } from "@/shared/theme";
+import { useTheme } from "@/shared/ui/ThemeProvider";
+import { RenderThemeContext } from "../lib/render-theme";
 import styles from "./Canvas.module.css";
 import { InteractionLayer } from "./InteractionLayer";
 import { RemoteCursors } from "./RemoteCursors";
@@ -28,7 +29,9 @@ import { useWheel } from "../hooks/use-wheel";
 
 /**
  * The Konva stage (LLD 8.2). Position and scale always come from the store viewport; the
- * stage is never draggable. The dot grid is a CSS background on the container.
+ * stage is never draggable. The dot grid is a CSS background on the container (tokens
+ * --bg-canvas and --canvas-grid-dot). Provides the render theme (rule U3) to the layers and
+ * the text editor: the user's resolved theme.
  */
 export function Canvas({
   containerRef,
@@ -38,6 +41,7 @@ export function Canvas({
   size: Size;
 }) {
   const viewport = useEditorStore((state) => state.viewport);
+  const { resolved: theme } = useTheme();
   const tool = useEditorStore((state) => state.tool);
   const canEdit = useEditorStore((state) => state.canEdit);
   const { spaceHeld } = useShortcuts();
@@ -70,26 +74,28 @@ export function Canvas({
     <div
       ref={containerRef}
       className={styles.container}
-      style={{ ...gridBackground(viewport), backgroundColor: CANVAS_BACKGROUND, cursor }}
+      style={{ ...gridBackground(viewport), cursor }}
       role="application"
       aria-label="Drawing canvas"
     >
-      {size.width > 0 && size.height > 0 && (
-        <Stage
-          ref={stageRef}
-          width={size.width}
-          height={size.height}
-          x={viewport.x}
-          y={viewport.y}
-          scaleX={viewport.scale}
-          scaleY={viewport.scale}
-        >
-          <SceneLayer size={size} />
-          <InteractionLayer />
-          <RemoteCursors size={size} />
-        </Stage>
-      )}
-      <TextEditor />
+      <RenderThemeContext.Provider value={theme}>
+        {size.width > 0 && size.height > 0 && (
+          <Stage
+            ref={stageRef}
+            width={size.width}
+            height={size.height}
+            x={viewport.x}
+            y={viewport.y}
+            scaleX={viewport.scale}
+            scaleY={viewport.scale}
+          >
+            <SceneLayer size={size} />
+            <InteractionLayer />
+            <RemoteCursors size={size} />
+          </Stage>
+        )}
+        <TextEditor />
+      </RenderThemeContext.Provider>
     </div>
   );
 }

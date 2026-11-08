@@ -3,6 +3,12 @@
   inset: 0;
   overflow: hidden;
   touch-action: none;
+  background-color: var(--bg-canvas);
   /* One dot at the top-left of each tile, so tile origins line up with scene grid points. */
-  background-image: radial-gradient(circle at 1px 1px, #d0d4dc 1px, transparent 0);
+  background-image: radial-gradient(circle at 1px 1px, var(--canvas-grid-dot) 1px, transparent 0);
+}
+
+/* The canvas switches theme in one step with the Konva drawing on it (no 150 ms fade). */
+:global(html[data-theme-switching]) .container {
+  transition: none !important;
 }

@@ -4,8 +4,8 @@
   place-items: center;
   padding: 24px;
   font-family: system-ui, sans-serif;
-  background: #f8f9fa;
-  color: #1e1e1e;
+  background: var(--bg-app);
+  color: var(--text);
 }
 
 .card {
@@ -15,8 +15,8 @@
   flex-direction: column;
   gap: 16px;
   padding: 32px;
-  background: #fff;
-  border: 1px solid #e3e3e8;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 
@@ -38,48 +38,48 @@
 .field input {
   padding: 10px 12px;
   font: inherit;
-  border: 1px solid #c4c4cc;
+  border: 1px solid var(--border-input);
   border-radius: 8px;
 }
 
 .field input:focus-visible {
-  outline: 2px solid #6965db;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
 .field input[aria-invalid="true"] {
-  border-color: #c92a2a;
+  border-color: var(--danger);
 }
 
 .hint {
   font-size: 0.8125rem;
-  color: #5c5c66;
+  color: var(--text-muted);
 }
 
 .error {
   font-size: 0.8125rem;
-  color: #c92a2a;
+  color: var(--danger);
 }
 
 .summary {
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fff5f5;
-  border: 1px solid #ffc9c9;
-  color: #a51d1d;
+  background: var(--danger-subtle);
+  border: 1px solid var(--danger-border);
+  color: var(--text);
   font-size: 0.875rem;
 }
 
 .summary:focus-visible {
-  outline: 2px solid #6965db;
+  outline: 2px solid var(--focus-ring);
 }
 
 .primary {
   padding: 10px 16px;
   font: inherit;
   font-weight: 600;
-  color: #fff;
-  background: #6965db;
+  color: var(--accent-text);
+  background: var(--accent);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -91,7 +91,7 @@
 }
 
 .primary:focus-visible {
-  outline: 2px solid #1e1e1e;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -101,5 +101,5 @@
 }
 
 .switch a {
-  color: #6965db;
+  color: var(--accent);
 }

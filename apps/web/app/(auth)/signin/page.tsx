@@ -3,7 +3,7 @@ import { SigninForm } from "@/features/auth/components/SigninForm";
 import { safeNextPath } from "@/features/auth/lib/safe-next-path";
 
 export const metadata: Metadata = {
-  title: "Sign in | Excalidraw Clone",
+  title: "Sign in",
 };
 
 export default async function SigninPage({

@@ -18,6 +18,8 @@ import type { StyleOption } from "../lib/style-options";
 import { createThrottle } from "@/shared/lib/throttle";
 import type { Throttle } from "@/shared/lib/throttle";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
+import { themeColor } from "../lib/theme-color";
+import { useTheme } from "@/shared/ui/ThemeProvider";
 import styles from "./StylePanel.module.css";
 
 /**
@@ -205,11 +207,16 @@ function Choices<T extends string | number>({
   );
 }
 
+/**
+ * Shows the color as it will be DRAWN in the current theme (rule U2); the option value, the
+ * stored color and the "checked" comparison stay the original.
+ */
 function Swatch({ color }: { color: string }) {
+  const { resolved } = useTheme();
   return (
     <span
       className={color === "transparent" ? `${styles.swatch} ${styles.transparent}` : styles.swatch}
-      style={color === "transparent" ? undefined : { background: color }}
+      style={color === "transparent" ? undefined : { background: themeColor(color, resolved) }}
     />
   );
 }

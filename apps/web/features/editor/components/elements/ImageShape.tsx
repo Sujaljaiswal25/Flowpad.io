@@ -3,7 +3,8 @@
 import type { CanvasElement } from "@repo/common";
 import { useCallback, useSyncExternalStore } from "react";
 import { Image, Rect } from "react-konva";
-import { IMAGE_PLACEHOLDER_FILL, IMAGE_PLACEHOLDER_STROKE } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 import { imageCache } from "../../lib/images/image-cache";
 
 /**
@@ -12,8 +13,16 @@ import { imageCache } from "../../lib/images/image-cache";
  * While decoding, or when the src is invalid or broken, a placeholder box. The decode state
  * is in the cache, not in this component; ElementNode's memo (id, version, versionNonce)
  * is unaffected because only this component re-renders when the decode finishes.
+ * Theme (rule U2): image PIXELS are never recolored, in any theme; only the placeholder box
+ * follows the render theme. TODO(U7): revisit if images get a dark-mode treatment.
  */
-export function ImageShape({ element }: { element: Extract<CanvasElement, { type: "image" }> }) {
+export function ImageShape({
+  element,
+  theme,
+}: {
+  element: Extract<CanvasElement, { type: "image" }>;
+  theme: ResolvedTheme;
+}) {
   const src = element.src ?? "";
   const subscribe = useCallback(
     (listener: () => void) => imageCache.subscribe(src, listener),
@@ -35,8 +44,8 @@ export function ImageShape({ element }: { element: Extract<CanvasElement, { type
     <Rect
       width={element.width}
       height={element.height}
-      fill={IMAGE_PLACEHOLDER_FILL}
-      stroke={IMAGE_PLACEHOLDER_STROKE}
+      fill={getCanvasTheme(theme).imagePlaceholderFill}
+      stroke={getCanvasTheme(theme).imagePlaceholderStroke}
       strokeWidth={1}
       strokeScaleEnabled={false}
       perfectDrawEnabled={false}

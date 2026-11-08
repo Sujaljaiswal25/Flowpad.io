@@ -1,8 +1,8 @@
 .page {
   min-height: 100%;
   font-family: system-ui, sans-serif;
-  background: #f8f9fa;
-  color: #1e1e1e;
+  background: var(--bg-app);
+  color: var(--text);
 }
 
 .header {
@@ -11,8 +11,8 @@
   justify-content: space-between;
   gap: 16px;
   padding: 12px 24px;
-  background: #fff;
-  border-bottom: 1px solid #e3e3e8;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .brand {
@@ -54,15 +54,15 @@
 }
 
 .button {
-  color: #1e1e1e;
-  background: #fff;
-  border: 1px solid #c4c4cc;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-input);
 }
 
 .primary {
-  color: #fff;
-  background: #6965db;
-  border: 1px solid #6965db;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
 }
 
 .button:disabled,
@@ -77,7 +77,7 @@
 .menuItem:focus-visible,
 .cardLink:focus-visible,
 .titleInput:focus-visible {
-  outline: 2px solid #6965db;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -89,9 +89,9 @@
   margin-bottom: 16px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fff5f5;
-  border: 1px solid #ffc9c9;
-  color: #a51d1d;
+  background: var(--danger-subtle);
+  border: 1px solid var(--danger-border);
+  color: var(--text);
   font-size: 0.875rem;
 }
 
@@ -102,12 +102,12 @@
   gap: 12px;
   padding: 64px 16px;
   text-align: center;
-  color: #5c5c66;
+  color: var(--text-muted);
 }
 
 .state h2 {
   font-size: 1.125rem;
-  color: #1e1e1e;
+  color: var(--text);
 }
 
 .grid {
@@ -124,21 +124,21 @@
   flex-direction: column;
   height: 100%;
   overflow: visible;
-  background: #fff;
-  border: 1px solid #e3e3e8;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 
 .card:hover {
-  border-color: #c4c4cc;
+  border-color: var(--border-input);
 }
 
 .thumbnail {
   aspect-ratio: 16 / 10;
   border-radius: 12px 12px 0 0;
   background:
-    radial-gradient(circle, #dee2e6 1px, transparent 1px) 0 0 / 16px 16px,
-    #f1f3f5;
+    radial-gradient(circle, var(--paper-border) 1px, transparent 1px) 0 0 / 16px 16px,
+    var(--paper-alt);
 }
 
 .thumbnailImage {
@@ -146,7 +146,7 @@
   width: 100%;
   height: auto;
   object-fit: contain;
-  background: #ffffff;
+  background: var(--paper);
 }
 
 .cardBody {
@@ -179,7 +179,7 @@
   padding: 4px 6px;
   font: inherit;
   font-weight: 600;
-  border: 1px solid #c4c4cc;
+  border: 1px solid var(--border-input);
   border-radius: 6px;
 }
 
@@ -189,7 +189,7 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 0.8125rem;
-  color: #5c5c66;
+  color: var(--text-muted);
 }
 
 .badge {
@@ -197,18 +197,18 @@
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  background: #e7f5ff;
-  color: #1864ab;
+  background: var(--bg-subtle);
+  color: var(--text);
 }
 
 .badge[data-role="OWNER"] {
-  background: #f3f0ff;
-  color: #5f3dc4;
+  background: var(--accent-subtle);
+  color: var(--accent);
 }
 
 .badge[data-role="VIEWER"] {
-  background: #f1f3f5;
-  color: #495057;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
 }
 
 .options {
@@ -223,9 +223,9 @@
   height: 32px;
   font-size: 1.125rem;
   line-height: 1;
-  color: #1e1e1e;
-  background: #fff;
-  border: 1px solid #dee2e6;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -238,10 +238,10 @@
   flex-direction: column;
   min-width: 120px;
   padding: 4px;
-  background: #fff;
-  border: 1px solid #dee2e6;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-lg);
 }
 
 .menuItem {
@@ -249,7 +249,7 @@
   font: inherit;
   font-size: 0.875rem;
   text-align: left;
-  color: #1e1e1e;
+  color: var(--text);
   background: none;
   border: none;
   border-radius: 6px;
@@ -257,21 +257,21 @@
 }
 
 .menuItem:hover {
-  background: #f1f3f5;
+  background: var(--bg-subtle);
 }
 
 .danger {
-  color: #c92a2a;
+  color: var(--danger);
 }
 
 .dangerButton {
-  border-color: #e03131;
-  background: #e03131;
-  color: #fff;
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--bg-surface);
 }
 
 .dangerButton:hover {
-  background: #c92a2a;
+  background: var(--danger-hover);
 }
 
 .dialogLayer {
