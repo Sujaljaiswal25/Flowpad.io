@@ -129,8 +129,10 @@ apps/
                           (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
                           editor-idle.ts, measure-thumbnails.ts (dev)
     shared/env-mode.ts    IS_DEV (NODE_ENV only)
-    shared/theme.ts       theme colors and ERASE_PREVIEW_OPACITY (CANVAS_BACKGROUND,
-                          SELECTION_COLOR, SELECTION_BOX_FILL)
+    shared/theme.ts       canvas colors: getCanvasTheme(theme) (background, grid dot, selection,
+                          handles, binding highlight, cursor outline, arrow-label box, image
+                          placeholder), EXPORT_BACKGROUND (always light), JPEG_MATTE (data),
+                          ERASE_PREVIEW_OPACITY
     features/editor/store/  editor-store.ts (Zustand + commit + tool lock + draft, selection,
                           move, transform, endpoint edit, eraser and delete actions),
                           insertGenerated (AI insert, viewSize from EditorBody),
@@ -309,7 +311,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Three layers: scene (committed elements), interaction (draft, transformer, selection box), overlay (remote cursors, guides, `listening={false}`).
 - Memoize each element component (`React.memo` with `elementNodePropsEqual`) on `id`, `version` **and** `versionNonce`: two clients can produce the same version with different nonces. Render only elements inside the viewport (culling).
 - Performance (LLD 8.8): the scene layer is `listening={false}` and culled (`renderBounds` includes stroke, arrowheads and overflowing text; selected, moving and edited elements are always rendered). Scene elements subscribe per id through `scene-selectors.ts`; selectors must return primitives or stable references. Culled nodes are recreated, so expensive per-element state (decoded images, measurements) lives in module caches, never in component state; exports render everything. Moves and pans reach the store once per animation frame (`frame-coalescer.ts`); remote/batch updates go through `FrameBatcher` -> `applyRemoteElements`. Never `findOne` per id for many nodes. Measure fps on the production build.
-- Theme colors used from code live in `apps/web/shared/theme.ts` (e.g. `CANVAS_BACKGROUND`, also behind arrow labels). Never hard-code them in components.
+- Theme colors used from code live in `apps/web/shared/theme.ts`: `getCanvasTheme(theme)` for the canvas (also the arrow-label box), `EXPORT_BACKGROUND` for PNG, SVG and thumbnails (always light), `JPEG_MATTE` for image re-encoding (data, never themed). Element colors are mapped only at draw time with `themeColor`; image pixels are never recolored. Never hard-code colors in components.
 - Elements being dragged or edited locally (`activeIds`) ignore remote updates until released.
 - Target: 60 fps with 1,000 elements.
 - PNG export uses an off-screen Konva stage. SVG export uses our own serializer in `packages/common`, with shared geometry helpers so it matches the canvas.

@@ -6,7 +6,8 @@ import type Konva from "konva";
 import { useEffect, useRef } from "react";
 import { Circle } from "react-konva";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
-import { SELECTION_COLOR } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
 
 const HANDLE_RADIUS_PX = 6;
 
@@ -25,6 +26,7 @@ export function EndpointHandles({ element }: { element: LinearElement }) {
   const store = useEditorStoreApi();
   const pointEdit = useEditorStore((state) => state.pointEdit);
   const scale = useEditorStore((state) => state.viewport.scale);
+  const colors = getCanvasTheme(useRenderTheme());
   const handles = useRef<(Konva.Circle | null)[]>([]);
 
   const shown = pointEdit?.id === element.id ? pointEdit.preview : element;
@@ -58,8 +60,8 @@ export function EndpointHandles({ element }: { element: LinearElement }) {
             x={point.x}
             y={point.y}
             radius={HANDLE_RADIUS_PX / scale}
-            fill="#ffffff"
-            stroke={SELECTION_COLOR}
+            fill={colors.handleFill}
+            stroke={colors.handleStroke}
             strokeWidth={1}
             strokeScaleEnabled={false}
             perfectDrawEnabled={false}

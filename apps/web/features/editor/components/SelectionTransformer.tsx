@@ -13,7 +13,8 @@ import {
   transformerSettings,
 } from "../lib/transform";
 import { useEditorStoreApi } from "../store/editor-store-context";
-import { SELECTION_COLOR } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
 
 const ANCHOR_SIZE_PX = 9;
 
@@ -37,6 +38,7 @@ const ROTATE_ANCHOR_OFFSET_PX = 24;
  */
 export function SelectionTransformer({ selected }: { selected: readonly CanvasElement[] }) {
   const store = useEditorStoreApi();
+  const colors = getCanvasTheme(useRenderTheme());
   const transformerRef = useRef<Konva.Transformer>(null);
   const cancelling = useRef(false);
   /** transformend fired from an effect cleanup, where flushSync is not allowed. */
@@ -173,10 +175,10 @@ export function SelectionTransformer({ selected }: { selected: readonly CanvasEl
       boundBoxFunc={limitBoxSize}
       anchorSize={ANCHOR_SIZE_PX}
       anchorCornerRadius={2}
-      anchorStroke={SELECTION_COLOR}
+      anchorStroke={colors.anchorStroke}
       anchorStrokeWidth={1}
-      anchorFill="#ffffff"
-      borderStroke={SELECTION_COLOR}
+      anchorFill={colors.anchorFill}
+      borderStroke={colors.selection}
       borderStrokeWidth={1}
       rotateAnchorOffset={ROTATE_ANCHOR_OFFSET_PX}
       onTransformStart={onTransformStart}

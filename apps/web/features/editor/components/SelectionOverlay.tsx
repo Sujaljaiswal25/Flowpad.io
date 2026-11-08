@@ -8,7 +8,8 @@ import { groupProps } from "../lib/element-props";
 import type { MoveOffset } from "../lib/element-props";
 import { moveOffset } from "../store/editor-store";
 import { useEditorStore } from "../store/editor-store-context";
-import { SELECTION_BOX_FILL, SELECTION_COLOR } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
 
 /** Outline padding on screen. */
 const OUTLINE_PADDING_PX = 4;
@@ -24,6 +25,7 @@ export function SelectionOverlay({ handlesShown }: { handlesShown: boolean }) {
   const box = useEditorStore((state) => state.selectionBox);
   const scale = useEditorStore((state) => state.viewport.scale);
   const transforming = useEditorStore((state) => state.transform !== null);
+  const colors = getCanvasTheme(useRenderTheme());
 
   const selected = useMemo(() => {
     const list: CanvasElement[] = [];
@@ -60,7 +62,7 @@ export function SelectionOverlay({ handlesShown }: { handlesShown: boolean }) {
             y={-pad}
             width={element.width + pad * 2}
             height={element.height + pad * 2}
-            stroke={SELECTION_COLOR}
+            stroke={colors.selection}
             strokeWidth={1}
             strokeScaleEnabled={false}
             perfectDrawEnabled={false}
@@ -74,7 +76,7 @@ export function SelectionOverlay({ handlesShown }: { handlesShown: boolean }) {
           y={all.minY - pad * 2 + allOffset.dy}
           width={all.maxX - all.minX + pad * 4}
           height={all.maxY - all.minY + pad * 4}
-          stroke={SELECTION_COLOR}
+          stroke={colors.selection}
           strokeWidth={1}
           dash={[4, 4]}
           listening={false}
@@ -89,9 +91,9 @@ export function SelectionOverlay({ handlesShown }: { handlesShown: boolean }) {
           y={box.minY}
           width={box.maxX - box.minX}
           height={box.maxY - box.minY}
-          fill={SELECTION_BOX_FILL}
+          fill={colors.selectionBoxFill}
           listening={false}
-          stroke={SELECTION_COLOR}
+          stroke={colors.selection}
           strokeWidth={1}
           strokeScaleEnabled={false}
           perfectDrawEnabled={false}

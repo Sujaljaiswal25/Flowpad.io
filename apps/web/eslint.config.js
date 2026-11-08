@@ -29,15 +29,4 @@ export default [
       "no-restricted-syntax": ["error", nextPublicEnvSelector, ...colorSelectors],
     },
   },
-  {
-    // TEMPORARY (remove in U1.3): files that had colour literals when the guard was added.
-    // They keep only the env rule; U1.3 moves their colours to getCanvasTheme.
-    files: [
-      "features/editor/components/EndpointHandles.tsx",
-      "features/editor/components/SelectionTransformer.tsx",
-    ],
-    rules: {
-      "no-restricted-syntax": ["error", nextPublicEnvSelector],
-    },
-  },
 ];

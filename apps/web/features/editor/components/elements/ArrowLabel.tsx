@@ -6,14 +6,20 @@ import { Rect, Text } from "react-konva";
 import { textProps } from "../../lib/element-props";
 import { ARROW_LABEL_PADDING as LABEL_PADDING, arrowLabelLayout } from "../../lib/text-edit";
 import { measureText } from "../../lib/text-measure";
-import { CANVAS_BACKGROUND } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 
-/** Arrow label centered on the arrow's midpoint, over a background that hides the line. */
+/**
+ * Arrow label centered on the arrow's midpoint, over a box in the canvas background of the
+ * render theme that hides the line (export renders "light", so the box stays white there).
+ */
 export function ArrowLabel({
   element,
+  theme,
   text,
 }: {
   element: Extract<CanvasElement, { type: "arrow" }>;
+  theme: ResolvedTheme;
   text: string | undefined;
 }) {
   const layout = useMemo(
@@ -29,12 +35,12 @@ export function ArrowLabel({
         y={layout.y - LABEL_PADDING}
         width={layout.width + LABEL_PADDING * 2}
         height={layout.height + LABEL_PADDING * 2}
-        fill={CANVAS_BACKGROUND}
+        fill={getCanvasTheme(theme).arrowLabelBackground}
         listening={false}
         perfectDrawEnabled={false}
       />
       <Text
-        {...textProps(element, "center")}
+        {...textProps(element, "center", theme)}
         text={text}
         x={layout.x}
         y={layout.y}

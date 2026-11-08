@@ -600,7 +600,7 @@ Show me the plan first. Final report under 15 lines.
 
 ## 14. U7: Images (2 to 3 days)
 
-This revives the image part of skipped task 1.14 (PRD ED-3, P1). You want: copy an image, import an image, paste an image. `src` already exists in the schema, but images are not rendered or exported yet.
+This revives the image part of skipped task 1.14 (PRD ED-3, P1). You want: copy an image, import an image, paste an image. Images are already inserted, rendered and exported since task 1.14b (LLD 8.10); in dark mode their pixels are never recolored, only the placeholder box follows the theme (U1.2).
 
 ```
 Task U7: image support on the canvas (PRD ED-3). Read LLD 3.1 (image src limit 500,000 characters), 8.4 (image row), 8.8 (culled nodes are recreated: decoded images must live in a module cache keyed by src), 9 (export), 6.7 (WS message and chunk sizes), 5.2/9 (untrusted input). Tests first for pure logic.

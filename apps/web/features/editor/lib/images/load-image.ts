@@ -1,5 +1,5 @@
 import { IMAGE_SRC_TARGET_LENGTH, checkImageDataUri, imageTypeFromBytes } from "@repo/common";
-import { CANVAS_BACKGROUND } from "@/shared/theme";
+import { JPEG_MATTE } from "@/shared/theme";
 import {
   MAX_IMAGE_FILE_BYTES,
   MAX_IMAGE_PIXELS,
@@ -131,7 +131,7 @@ export function createBrowserCodec(): ImageCodec<ImageBitmap> {
         if (!context) return "";
         context.imageSmoothingQuality = "high";
         if (flatten) {
-          context.fillStyle = CANVAS_BACKGROUND;
+          context.fillStyle = JPEG_MATTE;
           context.fillRect(0, 0, width, height);
         }
         context.drawImage(image, 0, 0, width, height);

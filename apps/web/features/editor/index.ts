@@ -8,6 +8,7 @@ export { ElementShape } from "./components/elements/ElementNode";
 export { useContainerSize } from "./hooks/use-container-size";
 export type { Size } from "./hooks/use-container-size";
 export { visibleInZOrder } from "./lib/element-props";
+export { RenderThemeContext } from "./lib/render-theme";
 export { DEFAULT_FONT_STACK } from "./lib/fonts";
 export { imageCache } from "./lib/images/image-cache";
 export { insertImageFiles } from "./lib/images/insert-image-files";

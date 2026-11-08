@@ -9,7 +9,8 @@ import { cursorLabel } from "../lib/cursor-label";
 import { createCursorSweeper } from "../lib/cursor-sweeper";
 import { viewBounds } from "../lib/culling";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
-import { CURSOR_OUTLINE } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
 import type { Size } from "../hooks/use-container-size";
 
 /** The arrow, tip at (0, 0), in screen px. */
@@ -30,6 +31,7 @@ export function RemoteCursors({ size }: { size: Size }) {
   const cursors = useEditorStore((state) => state.remoteCursors);
   const collaborators = useEditorStore((state) => state.collaborators);
   const viewport = useEditorStore((state) => state.viewport);
+  const outline = getCanvasTheme(useRenderTheme()).cursorOutline;
 
   // Fades and removes silent cursors; the interval runs only while cursors exist.
   useEffect(() => createCursorSweeper(store).dispose, [store]);
@@ -53,6 +55,7 @@ export function RemoteCursors({ size }: { size: Size }) {
             color={user.color}
             name={user.name}
             stale={cursor.stale}
+            outline={outline}
           />
         );
       })}
@@ -67,6 +70,8 @@ interface RemoteCursorProps {
   color: string;
   name: string;
   stale: boolean;
+  /** Outline from the render theme; the user's color itself is never mapped. */
+  outline: string;
 }
 
 /** No smoothing: the cursor jumps to each received point. */
@@ -77,6 +82,7 @@ const RemoteCursor = memo(function RemoteCursor({
   color,
   name,
   stale,
+  outline,
 }: RemoteCursorProps) {
   const ref = useRef<Konva.Group>(null);
   const label = useMemo(() => cursorLabel(name), [name]);
@@ -104,7 +110,7 @@ const RemoteCursor = memo(function RemoteCursor({
         points={ARROW_POINTS}
         closed
         fill={color}
-        stroke={CURSOR_OUTLINE}
+        stroke={outline}
         strokeWidth={1.5}
         lineJoin="round"
         perfectDrawEnabled={false}

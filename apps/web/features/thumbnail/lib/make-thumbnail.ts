@@ -3,6 +3,8 @@ import { exportPng, type ThumbnailOptions } from "@/features/export";
 
 // The dashboard thumbnail of a scene: at most 320 px on the longer side, light theme, white
 // background, small padding. PNG first; JPEG when the PNG data URL is over 100 KB.
+// Light is forced, not chosen: exportPng renders through ExportStage, which always draws
+// "light" with EXPORT_BACKGROUND and has no theme option (rule U3).
 
 export const THUMBNAIL_MAX_SIDE = 320;
 const THUMBNAIL_PADDING = 8;

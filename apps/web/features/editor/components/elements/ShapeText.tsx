@@ -3,6 +3,7 @@
 import type { CanvasElement } from "@repo/common";
 import { useMemo } from "react";
 import { Text } from "react-konva";
+import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 import { textProps } from "../../lib/element-props";
 import { shapeTextLayout } from "../../lib/text-edit";
 import { measureText } from "../../lib/text-measure";
@@ -12,7 +13,15 @@ import { measureText } from "../../lib/text-measure";
  * centered vertically. Text taller than the shape overflows above and below; it is never
  * clipped (no fixed height: Konva would drop the lines that do not fit).
  */
-export function ShapeText({ element, text }: { element: CanvasElement; text: string | undefined }) {
+export function ShapeText({
+  element,
+  theme,
+  text,
+}: {
+  element: CanvasElement;
+  theme: ResolvedTheme;
+  text: string | undefined;
+}) {
   const layout = useMemo(
     () => (text ? shapeTextLayout(element, text, measureText) : null),
     [element, text],
@@ -20,7 +29,7 @@ export function ShapeText({ element, text }: { element: CanvasElement; text: str
   if (!text || !layout) return null;
   return (
     <Text
-      {...textProps(element, "center")}
+      {...textProps(element, "center", theme)}
       text={text}
       x={layout.x}
       y={layout.y}

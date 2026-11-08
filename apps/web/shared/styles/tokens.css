@@ -14,6 +14,7 @@
   --bg-elevated: #ffffff;
   --bg-subtle: #f1f1f3;
   --bg-canvas: #ffffff;
+  --canvas-grid-dot: #d0d4dc;
   --border: #e4e4e7;
   --border-input: #8a8a93;
   --text: #18181b;
@@ -43,6 +44,7 @@
   --bg-elevated: #1f1f23;
   --bg-subtle: #27272a;
   --bg-canvas: #121212;
+  --canvas-grid-dot: #34343a;
   --border: #2e2e33;
   --border-input: #71717a;
   --text: #fafafa;
@@ -106,6 +108,8 @@
   /* Motion */
   --duration-fast: 120ms;
   --duration-base: 180ms;
+  /* Theme change (background and text colours only); keep equal to THEME_SWITCH_MS. */
+  --duration-theme: 150ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Z-index layers */

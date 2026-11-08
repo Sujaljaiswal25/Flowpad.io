@@ -43,6 +43,22 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
 
+.items {
+  display: flex;
+  flex-direction: column;
+}
+
+/* TODO(U6.4): remove with the temporary theme toggles. Tokens only. */
+.themeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-1) var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
 .item {
   display: flex;
   justify-content: space-between;

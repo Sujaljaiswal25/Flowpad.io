@@ -5,7 +5,8 @@ import type { CanvasElement } from "@repo/common";
 import { Ellipse, Group, Line, Rect } from "react-konva";
 import { groupProps } from "../lib/element-props";
 import { useEditorStore } from "../store/editor-store-context";
-import { SELECTION_COLOR } from "@/shared/theme";
+import { getCanvasTheme } from "@/shared/theme";
+import { useRenderTheme } from "../lib/render-theme";
 
 /** Highlight stroke width on screen. */
 const HIGHLIGHT_WIDTH_PX = 3;
@@ -32,9 +33,10 @@ function bindingTargetId(state: {
 export function BindingHighlight() {
   const targetId = useEditorStore(bindingTargetId);
   const target = useEditorStore((state) => (targetId ? state.elements.get(targetId) : undefined));
+  const highlight = getCanvasTheme(useRenderTheme()).bindingHighlight;
   if (!target || !isBindable(target)) return null;
   const stroke = {
-    stroke: SELECTION_COLOR,
+    stroke: highlight,
     strokeWidth: HIGHLIGHT_WIDTH_PX,
     strokeScaleEnabled: false,
     opacity: 0.6,

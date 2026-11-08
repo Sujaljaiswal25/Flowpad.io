@@ -184,7 +184,6 @@ const BASELINE: Record<string, number> = {
   "features/collaboration/components/ShareDialog.module.css": 16,
   "features/dashboard/components/Dashboard.module.css": 43,
   "features/devtools/components/DevTools.module.css": 7,
-  "features/editor/components/Canvas.module.css": 1,
   "features/editor/components/StylePanel.module.css": 20,
   "features/editor/components/Toolbar.module.css": 8,
   "features/editor/components/ZoomControls.module.css": 6,
