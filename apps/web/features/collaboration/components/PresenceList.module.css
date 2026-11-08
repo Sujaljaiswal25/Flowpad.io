@@ -12,9 +12,8 @@
   align-items: center;
   justify-content: center;
   margin-left: -6px;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  color: #ffffff;
   font:
     600 11px/1 system-ui,
     sans-serif;
@@ -29,13 +28,14 @@
 
 .avatar:focus-visible {
   z-index: 1;
-  outline: 2px solid #4dabf7;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
-/* "+N": dark gray keeps white text above 4.5:1. */
+/* "+N": muted gray with surface-colored text, above 4.5:1 in both themes. */
 .more {
-  background: #495057;
+  background: var(--text-muted);
+  color: var(--bg-surface);
 }
 
 .tooltip {
@@ -47,8 +47,8 @@
   overflow: hidden;
   padding: 4px 8px;
   border-radius: 6px;
-  background: #1e1e1e;
-  color: #ffffff;
+  background: var(--text);
+  color: var(--bg-surface);
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -4,14 +4,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Colour-literal guard for CSS (rule U1: UI colours only from tokens.css). ESLint does not
-// read CSS, so this test does. It is a ratchet: every file that still has literals has an
-// exact count in BASELINE; a count going up fails (new literal), a count going down fails
-// too until the baseline is lowered (locks the progress in). TEMPORARY: U1.3 tokenizes
-// these files and removes BASELINE entirely, so every file must then be at 0.
+// read CSS, so this test does: every CSS file must have zero colour literals. Exempt: the
+// token file itself and the development-only DevTools (also exempt from the ESLint guard).
 
 const webRoot = fileURLToPath(new URL("../../", import.meta.url));
 const SCANNED = ["app", "features", "shared"];
 const ALLOWED_FILES = new Set(["shared/styles/tokens.css"]);
+const ALLOWED_DIRS = ["features/devtools/"];
 
 // CSS named colours (CSS Color 4), minus transparent / currentColor / inherit and friends.
 const NAMED_COLORS = [
@@ -170,38 +169,13 @@ const LITERAL = new RegExp(
   "gi",
 );
 
-/**
- * Current offenders (relative to apps/web) and their exact literal counts.
- * TEMPORARY: remove in U1.3.
- */
-const BASELINE: Record<string, number> = {
-  "app/page.module.css": 7,
-  "features/ai/components/AiPanel.module.css": 24,
-  "features/ai/components/AiSignInHint.module.css": 4,
-  "features/collaboration/components/CanvasHeader.module.css": 20,
-  "features/collaboration/components/MembersList.module.css": 13,
-  "features/collaboration/components/PresenceList.module.css": 6,
-  "features/collaboration/components/ShareDialog.module.css": 16,
-  "features/dashboard/components/Dashboard.module.css": 43,
-  "features/devtools/components/DevTools.module.css": 7,
-  "features/editor/components/StylePanel.module.css": 20,
-  "features/editor/components/Toolbar.module.css": 8,
-  "features/editor/components/ZoomControls.module.css": 6,
-  "features/export/components/ExportDialog.module.css": 8,
-  "features/export/components/MainMenu.module.css": 11,
-  "features/workspace/Editor.module.css": 1,
-  "shared/ui/AuthForm.module.css": 17,
-  "shared/ui/Modal.module.css": 21,
-  "shared/ui/StatusMessage.module.css": 6,
-};
-
 function cssFiles(): string[] {
   return SCANNED.flatMap((dir) =>
     readdirSync(join(webRoot, dir), { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".css"))
       .map((file) => `${dir}/${file.replaceAll("\\", "/")}`),
   )
-    .filter((file) => !ALLOWED_FILES.has(file))
+    .filter((file) => !ALLOWED_FILES.has(file) && !ALLOWED_DIRS.some((dir) => file.startsWith(dir)))
     .sort();
 }
 
@@ -244,8 +218,13 @@ describe("countColorLiterals", () => {
   });
 });
 
-describe("CSS colour literals (ratchet)", () => {
-  it("match the baseline exactly (no new literals; lower the baseline after a fix)", () => {
-    expect(actualCounts()).toEqual(BASELINE);
+describe("CSS colour literals", () => {
+  it("are zero in every CSS file (use var(--token) from shared/styles/tokens.css)", () => {
+    expect(actualCounts()).toEqual({});
+  });
+
+  it("scans the app (the guard is not vacuous)", () => {
+    expect(cssFiles()).toContain("features/editor/components/StylePanel.module.css");
+    expect(cssFiles()).not.toContain("features/devtools/components/DevTools.module.css");
   });
 });

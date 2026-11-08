@@ -15,7 +15,7 @@
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px;
-  border: 1px solid #e9ecef;
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 
@@ -38,7 +38,7 @@
   padding: 0;
   border: none;
   border-radius: 15px;
-  background: #ced4da;
+  background: var(--border-input);
   cursor: pointer;
 }
 
@@ -50,12 +50,12 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--bg-surface);
   transition: transform 120ms;
 }
 
 .switch[aria-checked="true"] {
-  background: #4c6ef5;
+  background: var(--accent);
 }
 
 .switch[aria-checked="true"]::after {
@@ -68,7 +68,7 @@
 }
 
 .switch:focus-visible {
-  outline: 2px solid #4dabf7;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -84,7 +84,7 @@
 
 .warning {
   margin: 0;
-  color: #e67700;
+  color: var(--warning);
   font-size: 13px;
 }
 
@@ -111,17 +111,17 @@
   min-width: 0;
   min-height: 34px;
   padding: 4px 8px;
-  border: 1px solid #ced4da;
+  border: 1px solid var(--border-input);
   border-radius: 8px;
-  background: #f8f9fa;
-  color: #1e1e1e;
+  background: var(--bg-subtle);
+  color: var(--text);
   font:
     13px/1.3 ui-monospace,
     monospace;
 }
 
 .url:focus-visible {
-  outline: 2px solid #4dabf7;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -131,7 +131,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: #495057;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -139,32 +139,32 @@
   padding: 4px 0;
   border: none;
   background: none;
-  color: #4c6ef5;
+  color: var(--accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .reset:disabled {
-  color: #adb5bd;
+  color: var(--text-faint);
   cursor: default;
 }
 
 .reset:focus-visible {
-  outline: 2px solid #4dabf7;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 /* Stays in the layout (never display: none) so the live region keeps announcing. */
 .copied {
   margin: 0;
-  color: #2b8a3e;
+  color: var(--success);
   font-size: 13px;
 }
 
 .note {
   margin: 0;
-  color: #495057;
+  color: var(--text-muted);
   font-size: 13px;
 }
 

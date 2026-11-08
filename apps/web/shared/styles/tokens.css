@@ -25,9 +25,25 @@
   --accent-text: #ffffff;
   --accent-subtle: #f0fdfa;
   --danger: #dc2626;
+  --danger-hover: #b91c1c;
   --success: #15803d;
   --warning: #b45309;
   --focus-ring: #0f766e;
+
+  /* Status tints: message text on them is --text; --danger only for borders and icons. */
+  --danger-subtle: #fef2f2;
+  --danger-border: #fecaca;
+  --success-subtle: #f0fdf4;
+  --warning-subtle: #fffbeb;
+
+  /* Modal backdrop. */
+  --backdrop: rgba(0, 0, 0, 0.2);
+
+  /* Paper: content that is always drawn light (export preview, thumbnails). Same values in
+     both themes. */
+  --paper: #ffffff;
+  --paper-alt: #e9ecef;
+  --paper-border: #dee2e6;
 
   --scrollbar-thumb: #c4c4cc;
 
@@ -56,9 +72,22 @@
   --accent-text: #042f2e;
   --accent-subtle: #0d2e2b;
   --danger: #f87171;
+  --danger-hover: #fca5a5;
   --success: #4ade80;
   --warning: #fbbf24;
   --focus-ring: #5eead4;
+
+  --danger-subtle: #2a1517;
+  --danger-border: #5a2428;
+  --success-subtle: #0f2417;
+  --warning-subtle: #2a2008;
+
+  --backdrop: rgba(0, 0, 0, 0.55);
+
+  /* Paper stays light in dark mode (exports and thumbnails are always light). */
+  --paper: #ffffff;
+  --paper-alt: #e9ecef;
+  --paper-border: #dee2e6;
 
   --scrollbar-thumb: #3f3f46;
 

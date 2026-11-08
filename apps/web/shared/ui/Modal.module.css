@@ -3,7 +3,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--backdrop);
 }
 
 .dialog {
@@ -13,9 +13,9 @@
   max-height: calc(100% - 32px);
   padding: 20px;
   border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
-  color: #1e1e1e;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
   font:
     400 14px/1.4 system-ui,
     sans-serif;
@@ -39,11 +39,11 @@
 }
 
 .note {
-  color: #e67700;
+  color: var(--warning);
 }
 
 .error {
-  color: #c92a2a;
+  color: var(--danger);
 }
 
 /* Scrolls on short windows; the title and the actions stay visible. */
@@ -68,47 +68,47 @@
   justify-content: center;
   min-height: 34px;
   padding: 4px 12px;
-  border: 1px solid #dee2e6;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #ffffff;
-  color: #1e1e1e;
+  background: var(--bg-surface);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
 
 .button:hover {
-  background: #f1f3f5;
+  background: var(--bg-subtle);
 }
 
 .button:focus-visible {
-  outline: 2px solid #4dabf7;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
 .primary {
-  border-color: #4c6ef5;
-  background: #4c6ef5;
-  color: #ffffff;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .primary:hover {
-  background: #4263eb;
+  background: var(--accent-hover);
 }
 
 .hint {
-  color: #868e96;
+  color: var(--text-faint);
   font-size: 11px;
 }
 
 .button:disabled {
-  color: #adb5bd;
+  color: var(--text-faint);
   cursor: default;
 }
 
 .primary:disabled {
-  border-color: #bac8ff;
-  background: #bac8ff;
-  color: #ffffff;
+  border-color: var(--accent-subtle);
+  background: var(--accent-subtle);
+  color: var(--text-faint);
 }
 
 .field {
@@ -151,5 +151,5 @@
 }
 
 .check input:disabled + span {
-  color: #adb5bd;
+  color: var(--text-faint);
 }

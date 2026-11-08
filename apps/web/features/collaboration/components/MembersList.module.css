@@ -22,7 +22,7 @@
   align-items: center;
   gap: 10px;
   padding: 6px 0;
-  border-bottom: 1px solid #f1f3f5;
+  border-bottom: 1px solid var(--border);
 }
 
 .avatar {
@@ -46,7 +46,7 @@
 }
 
 .you {
-  color: #868e96;
+  color: var(--text-faint);
 }
 
 .role {
@@ -56,23 +56,23 @@
 
 .roleText {
   flex: none;
-  color: #495057;
+  color: var(--text-muted);
 }
 
 .remove {
   flex: none;
   min-height: 28px;
   padding: 2px 8px;
-  border: 1px solid #ffc9c9;
+  border: 1px solid var(--danger-border);
   border-radius: 6px;
-  background: #ffffff;
-  color: #c92a2a;
+  background: var(--bg-surface);
+  color: var(--danger);
   cursor: pointer;
 }
 
 .remove:focus-visible,
 .role:focus-visible {
-  outline: 2px solid #4c6ef5;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -84,9 +84,9 @@
 .confirm {
   margin: 10px 0 0;
   padding: 10px;
-  border: 1px solid #ffc9c9;
+  border: 1px solid var(--danger-border);
   border-radius: 8px;
-  background: #fff5f5;
+  background: var(--danger-subtle);
 }
 
 .confirmButtons {
@@ -95,9 +95,9 @@
 }
 
 .danger {
-  border-color: #c92a2a;
-  background: #c92a2a;
-  color: #ffffff;
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--bg-surface);
 }
 
 .leave {
@@ -113,7 +113,7 @@
 .status {
   min-height: 1em;
   margin: 8px 0 0;
-  color: #2b8a3e;
+  color: var(--success);
   font-size: 13px;
 }
 

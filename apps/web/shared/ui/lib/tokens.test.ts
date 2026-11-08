@@ -70,6 +70,15 @@ const PAIRS: [fg: string, bg: string, min: number][] = [
   ["border-input", "bg-surface", 3],
   ["focus-ring", "bg-surface", 3],
   ["focus-ring", "bg-app", 3],
+  // Status tints (U1.3): message text is --text; --danger only for borders and icons.
+  ["text", "danger-subtle", 4.5],
+  ["text", "success-subtle", 4.5],
+  ["text", "warning-subtle", 4.5],
+  // Selected states and the OWNER badge.
+  ["accent", "accent-subtle", 4.5],
+  // Text on filled danger buttons (and their hover).
+  ["bg-surface", "danger", 4.5],
+  ["bg-surface", "danger-hover", 4.5],
 ];
 
 const ACCENT_TOKENS = ["accent", "accent-hover", "accent-subtle", "focus-ring"];
@@ -88,5 +97,23 @@ describe.each(Object.keys(THEMES))("%s theme tokens", (theme) => {
     const purple =
       saturation >= GRAY_SATURATION && hue >= PURPLE_HUES.from && hue <= PURPLE_HUES.to;
     expect(purple, `--${name} hue ${hue.toFixed(0)}°`).toBe(false);
+  });
+});
+
+// Content that is always drawn light (exports, thumbnails) sits on "paper" that never
+// follows the theme: the same light values in both theme blocks.
+const PAPER_TOKENS = ["paper", "paper-alt", "paper-border"];
+
+describe("paper tokens", () => {
+  it.each(PAPER_TOKENS)("--%s is the same light value in both themes", (name) => {
+    const light = hex(THEMES.light!, name);
+    expect(hex(THEMES.dark!, name)).toBe(light);
+    expect(contrastRatio(light, "#000000")).toBeGreaterThan(10);
+  });
+});
+
+describe("--backdrop", () => {
+  it.each(Object.keys(THEMES))("is a translucent black in the %s theme", (theme) => {
+    expect(THEMES[theme]!.backdrop).toMatch(/^rgba\(0, 0, 0, 0?\.\d+\)$/);
   });
 });

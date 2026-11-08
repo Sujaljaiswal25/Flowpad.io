@@ -1,5 +1,6 @@
 "use client";
 
+import { readableTextColor } from "@repo/common";
 import { useMemo, type MouseEvent } from "react";
 import { presenceView, type PresenceEntry, useEditorStore } from "@/features/editor";
 import { useSession } from "@/features/auth";
@@ -57,7 +58,7 @@ function Avatar({ entry }: { entry: PresenceEntry }) {
   return (
     <span
       className={styles.avatar}
-      style={{ backgroundColor: entry.color }}
+      style={{ backgroundColor: entry.color, color: readableTextColor(entry.color) }}
       role="img"
       aria-label={tooltip}
       tabIndex={0}
