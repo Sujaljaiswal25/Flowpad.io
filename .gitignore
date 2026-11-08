@@ -36,3 +36,6 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+
+# UI screenshots (apps/web/scripts/ui-shots.ts; holds the dev account file)
+apps/web/ui-shots/
