@@ -1,0 +1,108 @@
+/* Tokens only (rule U1). Dev gallery layout. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4) var(--space-16);
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  background: var(--bg-app);
+}
+
+.title {
+  flex: 1;
+  font-size: var(--text-xl);
+  line-height: var(--leading-heading);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rowLabel {
+  width: 96px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.items {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.narrow {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 220px;
+}
+
+.accentText {
+  color: var(--accent);
+}
+
+.edgeRight {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* StatusMessage and Modal position themselves inside the nearest positioned box. */
+.toastStage {
+  position: relative;
+  height: 140px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+}
+
+.modalStage {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+}

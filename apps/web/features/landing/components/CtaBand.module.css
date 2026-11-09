@@ -1,0 +1,49 @@
+/* Tokens only (rule U1): no colour literals in this file. */
+
+.band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-block: var(--space-16);
+  padding: var(--space-12) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--accent-subtle);
+  text-align: center;
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-heading);
+}
+
+.text {
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-md);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 640px) {
+  .band {
+    margin-block: var(--space-12);
+    padding: var(--space-8) var(--space-4);
+  }
+
+  .title {
+    font-size: var(--text-xl);
+  }
+
+  .actions {
+    flex-direction: column;
+    align-self: stretch;
+  }
+}

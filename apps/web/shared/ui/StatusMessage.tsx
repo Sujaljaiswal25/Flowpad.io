@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
-import type { MouseEvent } from "react";
+import { CircleAlert, CircleCheck, X } from "lucide-react";
+import { useEffect, useId, useSyncExternalStore } from "react";
+import { sharedToastQueue, toastDuration } from "./lib/toast-queue";
+import { IconButton } from "./IconButton";
 import styles from "./StatusMessage.module.css";
 
 export interface Status {
@@ -9,43 +11,64 @@ export interface Status {
   error: boolean;
 }
 
-/** Success messages hide after this; errors stay longer (or until dismissed). */
-const SUCCESS_MS = 2500;
-const ERROR_MS = 6000;
+const noToast = () => null;
 
 /**
- * A short message at the bottom of the screen (e.g. "Copied"). The role="status" region is always
- * in the DOM, outside the menu, so it is announced and stays visible after the menu closes.
+ * A toast at the bottom of the screen (e.g. "Copied"). Every instance feeds the one shared
+ * queue (shared/ui/lib/toast-queue.ts), so two messages never overlap: a message waits
+ * until the one before it is gone, and its timer (success 2.5 s, error 6 s) starts when it
+ * shows. Errors can be dismissed. The role="status" region is always in the DOM, outside
+ * any menu, so it is announced and stays after the menu closes. Same API as before.
  */
 export function StatusMessage({ status, onDismiss }: { status: Status | null; onDismiss(): void }) {
+  const source = useId();
+  const queue = sharedToastQueue();
+
   useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(onDismiss, status.error ? ERROR_MS : SUCCESS_MS);
+    if (status) queue.push({ source, text: status.text, error: status.error });
+    else queue.dismissSource(source);
+  }, [status, source, queue]);
+  useEffect(() => () => queue.dismissSource(source), [source, queue]);
+
+  const current = useSyncExternalStore(queue.subscribe, queue.current, noToast);
+  const mine = current?.source === source ? current : null;
+
+  useEffect(() => {
+    if (!mine) return;
+    const timer = setTimeout(() => {
+      queue.dismiss(mine.id);
+      onDismiss();
+    }, toastDuration(mine));
     return () => clearTimeout(timer);
-  }, [status, onDismiss]);
+  }, [mine, onDismiss, queue]);
+
+  const dismiss = () => {
+    if (mine) queue.dismiss(mine.id);
+    onDismiss();
+  };
 
   return (
     <div className={styles.region} role="status" aria-live="polite" data-ui-overlay="">
-      {status && (
-        <div className={status.error ? `${styles.message} ${styles.error}` : styles.message}>
-          <span>{status.text}</span>
-          {status.error && (
-            <button
-              type="button"
-              className={styles.dismiss}
-              onMouseDown={noFocus}
-              onClick={onDismiss}
+      {mine && (
+        <div className={mine.error ? `${styles.message} ${styles.error}` : styles.message}>
+          {mine.error ? (
+            <CircleAlert className={styles.icon} size={16} aria-hidden="true" />
+          ) : (
+            <CircleCheck className={styles.icon} size={16} aria-hidden="true" />
+          )}
+          <span className={styles.text}>{mine.text}</span>
+          {mine.error && (
+            <IconButton
               aria-label="Dismiss"
-            >
-              ×
-            </button>
+              icon={<X size={14} />}
+              size="sm"
+              keepCanvasFocus
+              className={styles.dismiss}
+              onClick={dismiss}
+            />
           )}
         </div>
       )}
     </div>
   );
-}
-
-function noFocus(event: MouseEvent<HTMLButtonElement>) {
-  event.preventDefault();
 }

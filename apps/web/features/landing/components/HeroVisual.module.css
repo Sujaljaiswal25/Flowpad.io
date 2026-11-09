@@ -1,0 +1,29 @@
+/* Tokens only (rule U1): no colour literals in this file. */
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-md);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Same look as the canvas dark mode (UI-PLAN 4.3): the exported SVG stays light data.
+   The SVG's white background becomes about the dark --bg-canvas. */
+:global([data-theme="dark"]) .image {
+  filter: invert(0.93) hue-rotate(180deg);
+}
+
+/* Until public/landing/hero.svg exists: a dotted canvas of a typical hero shape. */
+.placeholder {
+  aspect-ratio: 16 / 10;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(circle, var(--canvas-grid-dot) 1px, transparent 1.5px);
+  background-size: 20px 20px;
+}

@@ -1,0 +1,124 @@
+/* Tokens only (rule U1). [data-preview] mirrors :hover for the dev gallery (/dev/ui). */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-heading);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.sm {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.md {
+  min-height: var(--hit-target);
+  padding: 0 var(--space-3);
+  font-size: var(--text-base);
+}
+
+.lg {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  font-size: var(--text-md);
+}
+
+.full {
+  display: flex;
+  width: 100%;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.primary:hover,
+.primary[data-preview="hover"] {
+  background: var(--accent-hover);
+}
+
+.secondary {
+  border-color: var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+.secondary:hover,
+.secondary[data-preview="hover"] {
+  background: var(--bg-subtle);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--text);
+}
+
+.ghost:hover,
+.ghost[data-preview="hover"] {
+  background: var(--bg-subtle);
+}
+
+/* No --danger-text token exists: --accent-text is white in light and near-black in dark,
+   which is the pairing the danger red needs too (contrastRatio: light 4.83, hover 6.47;
+   dark 5.23, hover 7.62). */
+.danger {
+  background: var(--danger);
+  color: var(--accent-text);
+}
+
+.danger:hover,
+.danger[data-preview="hover"] {
+  background: var(--danger-hover);
+}
+
+.button[data-preview="focus"] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.ghost:disabled,
+.ghost[aria-disabled="true"] {
+  border-color: transparent;
+  background: transparent;
+}
+
+.loading,
+.loading:disabled {
+  cursor: progress;
+}

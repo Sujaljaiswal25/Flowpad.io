@@ -2,7 +2,7 @@
 // the app, pnpm test or CI. Needs `pnpm dev` (web, HTTP and WS servers, database) and an
 // installed Chrome (playwright-core never downloads browsers). Run from apps/web:
 //
-//   npx tsx scripts/ui-shots.ts [--pages home,signin,signup,draw,dashboard,canvas,settings]
+//   npx tsx scripts/ui-shots.ts [--pages home,signin,signup,draw,dashboard,canvas,settings,gallery]
 //                               [--themes light,dark] [--fresh]
 //                               [--web http://localhost:3000] [--api http://localhost:4000/api/v1]
 //
@@ -12,6 +12,10 @@
 // uses a throwaway account instead. The account's canvas "UI shots" is reused and drawn only
 // while empty. Refuses to run against anything but localhost / 127.0.0.1. Never prints
 // passwords or cookies. Exit code 1 if any shot failed.
+//
+// "gallery" is the dev-only /dev/ui page (UI primitives, U2): gallery.png is the full page,
+// gallery-tooltip.png and gallery-menu.png are viewport shots with a Tooltip and an open Menu
+// (fixed-position popups are not reliable in full-page captures). Skipped when /dev/ui 404s.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +23,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "playwright-core";
 
-type PageName = "home" | "signin" | "signup" | "draw" | "dashboard" | "canvas" | "settings";
+type PageName =
+  "home" | "signin" | "signup" | "draw" | "dashboard" | "canvas" | "settings" | "gallery";
 type Theme = "light" | "dark";
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
@@ -31,6 +36,7 @@ const ALL_PAGES: PageName[] = [
   "dashboard",
   "canvas",
   "settings",
+  "gallery",
 ];
 const ALL_THEMES: Theme[] = ["light", "dark"];
 const SIZES = [
@@ -316,6 +322,12 @@ async function waitReady(page: Page, name: PageName, shot: string) {
     if (!shown) warn(`${shot}: no thumbnail on the card`);
     else await thumbnail.evaluate((img: HTMLImageElement) => img.decode().catch(() => undefined));
   }
+  if (name === "gallery") {
+    // Hydrated: the ThemeToggle drops its aria-hidden placeholder, and handlers are attached.
+    await page
+      .locator('[role="radiogroup"][aria-label="Theme"]:not([aria-hidden])')
+      .waitFor({ timeout: 30_000 });
+  }
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.waitForTimeout(300);
 }
@@ -323,7 +335,36 @@ async function waitReady(page: Page, name: PageName, shot: string) {
 function pathFor(name: PageName, canvasId: string | undefined): string {
   if (name === "home") return "/";
   if (name === "canvas") return `/canvas/${canvasId}`;
+  if (name === "gallery") return "/dev/ui";
   return `/${name}`;
+}
+
+/**
+ * Two viewport shots of the gallery's popups (a Menu closes on scroll, so each gets its own):
+ * gallery-tooltip.png (a Tooltip with its shortcut) and gallery-menu.png (a Menu opened by
+ * keyboard, first item focused, with disabled items, a link, separators and a danger item).
+ */
+async function shootGalleryOpen(page: Page, theme: Theme, size: (typeof SIZES)[number]) {
+  const dir = join(OUT, theme, String(size.width));
+  const options = { animations: "disabled", caret: "hide" } as const;
+
+  const tooltipTrigger = page.locator('[data-gallery="tooltip"] button');
+  await tooltipTrigger.scrollIntoViewIfNeeded();
+  await tooltipTrigger.hover();
+  // That tooltip only repeats the button's name, so it is aria-hidden: find it by CSS.
+  await page
+    .locator('[role="tooltip"]:not([hidden])', { hasText: "Rectangle" })
+    .waitFor({ timeout: 5000 });
+  await page.screenshot({ path: join(dir, "gallery-tooltip.png"), ...options });
+  await page.mouse.move(0, 0);
+
+  const menuTrigger = page.locator('[data-gallery="menu"] button');
+  await menuTrigger.scrollIntoViewIfNeeded();
+  await menuTrigger.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("menu").waitFor({ timeout: 5000 });
+  await page.screenshot({ path: join(dir, "gallery-menu.png"), ...options });
+  console.log(`ok   ${theme}/${size.width}/gallery-tooltip, gallery-menu`);
 }
 
 async function shoot(
@@ -344,7 +385,7 @@ async function shoot(
     await context.addCookies([{ name: "theme", value: theme, url: WEB }]);
     const page = await context.newPage();
     const response = await page.goto(`${WEB}${pathFor(name, canvasId)}`, { timeout: 60_000 });
-    if (name === "settings" && response?.status() === 404) {
+    if ((name === "settings" || name === "gallery") && response?.status() === 404) {
       skips.push(shot);
       console.log(`skip ${shot} (404)`);
       return false;
@@ -355,6 +396,7 @@ async function shoot(
     mkdirSync(join(OUT, theme, String(size.width)), { recursive: true });
     await page.screenshot({ path: file, fullPage: true, animations: "disabled", caret: "hide" });
     console.log(`ok   ${shot}`);
+    if (name === "gallery") await shootGalleryOpen(page, theme, size);
     return true;
   } catch (error) {
     failures.push(shot);

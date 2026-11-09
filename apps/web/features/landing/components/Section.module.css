@@ -1,0 +1,34 @@
+/* Tokens only (rule U1): no colour literals in this file. Shared by the landing sections. */
+
+.section {
+  padding-block: var(--space-16);
+  border-top: 1px solid var(--border);
+  /* Anchor targets land below the sticky nav. */
+  scroll-margin-top: 60px;
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-heading);
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+.intro {
+  max-width: 560px;
+  margin: var(--space-3) auto 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .section {
+    padding-block: var(--space-12);
+  }
+
+  .title {
+    font-size: var(--text-xl);
+  }
+}

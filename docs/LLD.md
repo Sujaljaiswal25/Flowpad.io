@@ -584,12 +584,14 @@ Replace with Redis pub/sub when scaling out.
 
 | Route                | Purpose                                                       | Access    |
 | -------------------- | ------------------------------------------------------------- | --------- |
-| `/`                  | Landing page with "Start drawing"                             | Public    |
+| `/`                  | Landing page (static; see below)                              | Public    |
 | `/draw`              | Guest canvas (local only, no AI)                              | Public    |
 | `/signin`, `/signup` | Auth screens                                                  | Public    |
 | `/dashboard`         | List, create, rename and delete canvases                      | Signed in |
 | `/canvas/[id]`       | Collaborative editor with AI panel                            | Signed in |
 | `/join/[token]`      | Calls `POST /share/:token/join`, then redirects to the canvas | Signed in |
+
+Landing page (`app/page.tsx`, `features/landing/`, UI task U3.1): statically prerendered; it never loads the session, the editor or Konva (only `LandingNav` is a client component: skip link, section anchor links that fold into a Menu under 720 px, ThemeToggle, Sign in, Start drawing). Sections: hero (the only h1, "Start drawing" -> `/draw`, "Create free account" -> `/signup`), hero diagram, six feature cards, three steps, a collaboration teaser with CSS-only cursors (presence colors, transform-only, static with reduced motion, `aria-hidden`), a call to action band and a footer. The hero diagram is `public/landing/hero.svg` (an SVG exported from the app, always light), read at build time for its size; dark theme applies the canvas look `invert(0.93) hue-rotate(180deg)` to the image; without the file a placeholder card keeps the layout. All text is in `features/landing/lib/copy.ts`. Metadata: title, description, Open Graph and Twitter (`summary`); no `og:image` until the public site URL is known (TODO(hosting)); `theme-color` is kept by `ThemeProvider` at runtime.
 
 Join page (`components/join/JoinPage.tsx`, task 4.3): before any network call it calls `history.replaceState` to `/join`, keeping the token only in memory (never `localStorage` or `sessionStorage`); on success `router.replace('/canvas/<id>')` replaces that same history entry, so Back never returns to a page that retries the token. `/join` alone redirects to the dashboard. `INVALID_LINK` shows a friendly page with a link to the dashboard; other failures offer Retry; a 401 puts the token back for the single sign-in redirect (`next=/join/<token>`). The proxy sends `Referrer-Policy: no-referrer` on `/join/*`, `/signin` and `/signup` (their `next` can hold the token), the page sets the same `referrer` metadata, and the join fetch uses `referrerPolicy: "no-referrer"`. `next dev` prints request paths (including `/join/<token>`) to the terminal; see the README.
 

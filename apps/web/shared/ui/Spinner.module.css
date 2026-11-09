@@ -1,0 +1,53 @@
+/* Tokens only (rule U1). */
+
+.spinner {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+}
+
+.spinner svg {
+  width: 100%;
+  height: 100%;
+  animation: spin 0.8s linear infinite;
+}
+
+.sm {
+  width: 14px;
+  height: 14px;
+}
+
+.md {
+  width: 18px;
+  height: 18px;
+}
+
+.lg {
+  width: 28px;
+  height: 28px;
+}
+
+.track {
+  stroke: currentColor;
+  opacity: 0.2;
+}
+
+/* A quarter arc: visible whether it turns or not. */
+.arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-dasharray: 14 57;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Reduced motion: a static arc (the global rule would end the animation anyway). */
+@media (prefers-reduced-motion: reduce) {
+  .spinner svg {
+    animation: none;
+  }
+}

@@ -35,12 +35,19 @@ turbo.json                tasks: db:generate, build, typecheck, lint, test, dev
 .husky/pre-commit         lint-staged
 apps/
   web/                    Next.js App Router
-    app/                  routes: / (landing) and /draw (guest, no session); (auth)/signin,
+    app/                  routes: / (landing, static: features/landing, no session, no Konva)
+                          and /draw (guest, no session); dev/ui (UiGallery,
+                          404 unless IS_DEV); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
                           (app)/dashboard, (app)/canvas/[id] (CanvasEditorPage),
                           (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only,
                           Referrer-Policy no-referrer on /join, /signin, /signup
+    features/landing/     components/: LandingNav (the only client part: skip link, section links,
+                          phone Menu, ThemeToggle), Hero, HeroVisual (public/landing/hero.svg read at
+                          build time, placeholder when missing, dark filter), FeatureGrid, HowItWorks,
+                          CollabTeaser (CSS-only cursors), CtaBand, LandingFooter; lib/: copy.ts (all
+                          landing text), svg-size.ts, teaser-colors.ts, anchors.ts
     features/auth/        components/: SessionProvider (useSession, rejectSession for any 401), SessionGate,
                           SigninForm, SignupForm,
                           TextField; hooks/use-auth-form.ts (validation, double-submit guard, focus);
@@ -80,10 +87,21 @@ apps/
                           Export image..., Copy as PNG),
                           ImportDialog, ExportDialog + ExportPreview (PNG
                           or SVG, live SVG preview); ExportStage (off-screen export stage)
-    shared/ui/            StatusMessage (role=status toast), Modal (shared focus trap, Escape,
-                          scrolling body, footer)
+    shared/ui/            primitives (U2, tokens only): Button (variants, sizes, loading, href ->
+                          Link, aria-disabled), IconButton (aria-label required, pressed, tooltip),
+                          Tooltip (500 ms, portal, never on touch), Menu (role=menu, placement,
+                          portal, flips/clamps), TextField (label, hint, error, trailing slot),
+                          Select (native), Switch (role=switch), SegmentedControl (radios), Kbd,
+                          Badge, Avatar, Spinner, Skeleton, Logo (mark + APP_NAME); StatusMessage (toast on the shared
+                          queue, same API), Modal (shared focus trap, Escape, scrolling body,
+                          footer); ThemeProvider, ThemeToggle. keepCanvasFocus = data-ui-overlay
+                          plus mousedown preventDefault
+    shared/ui/lib/        menu-nav.ts (nextMenuIndex), toast-queue.ts (one toast at a time,
+                          sharedToastQueue), floating-position.ts (flip and clamp), overlay.ts
+                          (overlayProps, cx), use-hydrated.ts, theme-cookie.ts,
+                          theme-switching.ts, tokens.test.ts
     features/devtools/components/  DevTools (IS_DEV only: insert 1,000 elements
-                          dense/spread, clear scene)
+                          dense/spread, clear scene), UiGallery (/dev/ui)
     features/editor/lib/images/  image insert (LLD 8.10): load-image.ts (loadImageFile: signature,
                           createImageBitmap, downscale/re-encode to ~300,000 chars), image-cache.ts
                           (imageCache: decoded bitmaps keyed by src), insert-images.ts (placement,
@@ -353,7 +371,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 in progress. U0.1 audit done (`docs/UI-AUDIT.md`, decisions D1 to D10). U0.2 in progress: design tokens (`apps/web/shared/styles/tokens.css`), base styles, Inter, `APP_NAME` (`shared/brand.ts`), token contrast test and colour-literal guards (ESLint for TS/TSX, a ratchet test for CSS whose baseline U1.3 removes). Next: U0.3 screenshot script, then U1.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 done: landing page at `/` (`features/landing`). Next: U3.2 privacy page (adds the `/privacy` footer link).
 
 Patterns every change must follow:
 

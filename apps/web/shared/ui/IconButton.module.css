@@ -1,0 +1,66 @@
+/* Tokens only (rule U1). [data-preview] mirrors :hover / :focus-visible for /dev/ui. */
+
+.button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.sm {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+
+.md {
+  width: var(--hit-target);
+  height: var(--hit-target);
+}
+
+.lg {
+  width: 40px;
+  height: 40px;
+}
+
+.secondary {
+  border-color: var(--border);
+  background: var(--bg-surface);
+}
+
+.button:hover,
+.button[data-preview="hover"] {
+  background: var(--bg-subtle);
+}
+
+.button[data-preview="focus"] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.button:disabled {
+  background: transparent;
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.secondary:disabled {
+  background: var(--bg-subtle);
+}

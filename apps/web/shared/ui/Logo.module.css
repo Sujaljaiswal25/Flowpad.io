@@ -1,0 +1,37 @@
+/* Tokens only (rule U1): no colour literals in this file. */
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+}
+
+.mark {
+  flex: none;
+  display: block;
+}
+
+.tile {
+  fill: var(--accent);
+}
+
+.box {
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 1.6;
+}
+
+.link {
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.name {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
