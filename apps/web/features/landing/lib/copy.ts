@@ -5,8 +5,8 @@
 export const NAV_COPY = {
   skipLink: "Skip to content",
   links: [
-    { href: "#features", label: "Features" },
-    { href: "#how-it-works", label: "How it works" },
+    { href: "/#features", label: "Features" },
+    { href: "/#how-it-works", label: "How it works" },
   ],
   menuLabel: "Page sections",
   signIn: "Sign in",
@@ -100,10 +100,10 @@ export const CTA_COPY = {
 
 export const FOOTER_COPY = {
   navLabel: "Footer",
-  // /privacy is added by U3.2.
   links: [
     { href: "/draw", label: "Start drawing" },
     { href: "/signin", label: "Sign in" },
     { href: "/signup", label: "Sign up" },
+    { href: "/privacy", label: "Privacy" },
   ],
 } as const;

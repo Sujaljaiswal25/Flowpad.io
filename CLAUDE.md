@@ -35,7 +35,8 @@ turbo.json                tasks: db:generate, build, typecheck, lint, test, dev
 .husky/pre-commit         lint-staged
 apps/
   web/                    Next.js App Router
-    app/                  routes: / (landing, static: features/landing, no session, no Konva)
+    app/                  routes: / (landing, static: features/landing, no session, no Konva),
+                          /privacy (static, public, not in the proxy matcher)
                           and /draw (guest, no session); dev/ui (UiGallery,
                           404 unless IS_DEV); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
@@ -46,8 +47,9 @@ apps/
     features/landing/     components/: LandingNav (the only client part: skip link, section links,
                           phone Menu, ThemeToggle), Hero, HeroVisual (public/landing/hero.svg read at
                           build time, placeholder when missing, dark filter), FeatureGrid, HowItWorks,
-                          CollabTeaser (CSS-only cursors), CtaBand, LandingFooter; lib/: copy.ts (all
-                          landing text), svg-size.ts, teaser-colors.ts, anchors.ts
+                          CollabTeaser (CSS-only cursors), CtaBand, LandingFooter, PrivacyContent; lib/:
+                          copy.ts (all landing text), privacy-copy.ts (all /privacy text, each claim
+                          checked against the code; PRIVACY_LAST_UPDATED), svg-size.ts, teaser-colors.ts, anchors.ts
     features/auth/        components/: SessionProvider (useSession, rejectSession for any 401), SessionGate,
                           SigninForm, SignupForm,
                           TextField; hooks/use-auth-form.ts (validation, double-submit guard, focus);
@@ -371,7 +373,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 done: landing page at `/` (`features/landing`). Next: U3.2 privacy page (adds the `/privacy` footer link).
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). Next: U4.
 
 Patterns every change must follow:
 

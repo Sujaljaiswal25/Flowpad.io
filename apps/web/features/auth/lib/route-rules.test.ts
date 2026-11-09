@@ -25,6 +25,7 @@ describe("proxyRedirect", () => {
     for (const path of [
       "/",
       "/draw",
+      "/privacy",
       "/dashboardx",
       "/canvases",
       "/_next/static/a.js",
@@ -45,6 +46,10 @@ describe("PROXY_MATCHER", () => {
       "/signin",
       "/signup",
     ]);
+  });
+
+  it("leaves the public /privacy page out (it must never run the proxy)", () => {
+    expect(PROXY_MATCHER.some((entry) => entry.startsWith("/privacy"))).toBe(false);
   });
 });
 

@@ -5,4 +5,5 @@ export { Hero } from "./components/Hero";
 export { HowItWorks } from "./components/HowItWorks";
 export { LandingFooter } from "./components/LandingFooter";
 export { LandingNav } from "./components/LandingNav";
+export { PrivacyContent } from "./components/PrivacyContent";
 export { MAIN_CONTENT_ID } from "./lib/anchors";
