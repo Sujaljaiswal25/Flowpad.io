@@ -40,7 +40,7 @@ apps/
                           and /draw (guest, no session); dev/ui (UiGallery,
                           404 unless IS_DEV); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
-                          (app)/dashboard, (app)/canvas/[id] (CanvasEditorPage),
+                          (app)/(shell)/layout.tsx (AppShell) with (shell)/dashboard, (app)/canvas/[id] (CanvasEditorPage),
                           (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only,
                           Referrer-Policy no-referrer on /join, /signin, /signup
@@ -57,7 +57,11 @@ apps/
                           lib/: route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor, signinUrl
                           with { expired } for the loop guard only), safe-next-path.ts, auth-links.ts
                           (authSwitchHref, isSessionExpired, urlWithoutReason), form-errors.ts,
-                          session-guard.ts (loop guard)
+                          session-guard.ts (loop guard), sign-out-result.ts (SignOutResult)
+    features/shell/       components/: AppShell (top bar: logo -> /dashboard, UserMenu), UserMenu
+                          (Avatar + sanitized name, Dashboard, Theme radio row, Sign out; optional
+                          beforeSignOut -> confirm Modal); lib/sign-out.ts (signOutNeedsConfirm,
+                          signOutMessage). Not used by the editor yet (U6.4)
     features/dashboard/   components/: Dashboard, CanvasCard (title Link, options: rename/delete),
                           DeleteCanvasDialog (shared Modal); hooks/: use-canvases.ts (list, refetch,
                           optimistic rename, delete), use-now.ts;
@@ -94,7 +98,7 @@ apps/
                           or SVG, live SVG preview); ExportStage (off-screen export stage)
     shared/ui/            primitives (U2, tokens only): Button (variants, sizes, loading, href ->
                           Link, aria-disabled), IconButton (aria-label required, pressed, tooltip),
-                          Tooltip (500 ms, portal, never on touch), Menu (role=menu, placement,
+                          Tooltip (500 ms, portal, never on touch), Menu (role=menu, placement, radio rows,
                           portal, flips/clamps), TextField (label, hint, error, trailing slot),
                           Select (native), Switch (role=switch), SegmentedControl (radios), Kbd,
                           Badge, Avatar, Spinner, Skeleton, Logo (mark + APP_NAME); StatusMessage (toast on the shared
@@ -376,7 +380,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). Next: U5.1.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). Next: U5.2; `/settings` (route rules, proxy matcher, menu item) comes with U5.3.
 
 Patterns every change must follow:
 

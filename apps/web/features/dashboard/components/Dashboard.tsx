@@ -2,22 +2,20 @@
 
 import type { CanvasSummary } from "@repo/common";
 import { useRef, useState } from "react";
-import { NETWORK_ERROR_MESSAGE } from "@/shared/api/api";
-import { useSession } from "@/features/auth";
 import { CanvasCard } from "./CanvasCard";
 import styles from "./Dashboard.module.css";
 import { DeleteCanvasDialog } from "./DeleteCanvasDialog";
 import { useCanvases } from "../hooks/use-canvases";
 import { useNow } from "../hooks/use-now";
 
-/** The signed-in home: list, create, rename and delete canvases. Rendered inside SessionGate. */
+/**
+ * The signed-in home: list, create, rename and delete canvases. Rendered inside SessionGate
+ * and the app shell (its top bar has the logo and the user menu with Sign out).
+ */
 export function Dashboard() {
-  const { user, signOut } = useSession();
   const { list, message, dismissMessage, creating, create, retry, rename, remove } = useCanvases();
   const now = useNow();
   const [deleting, setDeleting] = useState<CanvasSummary | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState(false);
   const newCanvasRef = useRef<HTMLButtonElement>(null);
   const deleteOpener = useRef<HTMLElement | null>(null);
 
@@ -30,15 +28,6 @@ export function Dashboard() {
   const closeDelete = () => {
     setDeleting(null);
     deleteOpener.current?.focus();
-  };
-
-  const onSignOut = async () => {
-    setSigningOut(true);
-    setSignOutError(false);
-    if (!(await signOut())) {
-      setSigningOut(false);
-      setSignOutError(true);
-    }
   };
 
   const confirmDelete = async () => {
@@ -54,16 +43,6 @@ export function Dashboard() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <span className={styles.brand}>Excalidraw Clone</span>
-        <div className={styles.account}>
-          <span>{user?.name}</span>
-          <button type="button" className={styles.button} onClick={onSignOut} disabled={signingOut}>
-            {signingOut ? "Signing out…" : "Sign out"}
-          </button>
-        </div>
-      </header>
-
       <main className={styles.main}>
         <div className={styles.toolbar}>
           <h1>Your canvases</h1>
@@ -78,17 +57,10 @@ export function Dashboard() {
           </button>
         </div>
 
-        {(message || signOutError) && (
+        {message && (
           <div className={styles.alert} role="alert">
-            <p>{signOutError ? NETWORK_ERROR_MESSAGE : message}</p>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() => {
-                dismissMessage();
-                setSignOutError(false);
-              }}
-            >
+            <p>{message}</p>
+            <button type="button" className={styles.button} onClick={dismissMessage}>
               Dismiss
             </button>
           </div>

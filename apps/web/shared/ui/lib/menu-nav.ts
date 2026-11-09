@@ -47,3 +47,26 @@ export function nextMenuIndex(
       return null;
   }
 }
+
+/**
+ * Inside a radio row of a menu (menuitemradio items in one role="group"): ArrowRight and
+ * ArrowLeft move to the next or previous focusable radio of the same row, wrapping.
+ * `groups[i]` is the row of slot i (null outside a row). Null when the key is not row
+ * navigation or the focused slot is not in a row; ArrowDown and ArrowUp stay with
+ * nextMenuIndex, which treats each radio as a menu item.
+ */
+export function nextRadioIndex(
+  groups: readonly (number | null)[],
+  focusable: readonly boolean[],
+  current: number,
+  key: string,
+): number | null {
+  if (key !== "ArrowRight" && key !== "ArrowLeft") return null;
+  const group = groups[current];
+  if (group === null || group === undefined) return null;
+  const row = groups.flatMap((g, index) => (g === group && focusable[index] ? [index] : []));
+  const position = row.indexOf(current);
+  if (position === -1) return null;
+  const offset = key === "ArrowRight" ? 1 : -1;
+  return row[(position + offset + row.length) % row.length] ?? null;
+}

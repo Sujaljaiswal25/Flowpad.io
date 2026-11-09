@@ -1,0 +1,47 @@
+/* Tokens only (rule U1): no colour literals in this file. */
+
+.wrapper {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.trigger {
+  max-width: 240px;
+  padding-left: var(--space-1);
+}
+
+.avatar {
+  display: inline-flex;
+  flex: none;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The modal backdrop fills its positioned parent; this one is the viewport. */
+.dialogLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+}
+
+/* Phones: only the Avatar shows; the name stays the trigger's accessible name. */
+@media (max-width: 640px) {
+  .trigger {
+    padding: 0 var(--space-1);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

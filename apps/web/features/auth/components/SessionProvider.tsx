@@ -13,16 +13,20 @@ import {
 } from "react";
 import { ApiError } from "@/shared/api/api";
 import { api } from "@/shared/api/api-client";
-import { signinUrl } from "../lib/route-rules";
+import { SIGNIN_PATH, signinUrl } from "../lib/route-rules";
 import { INITIAL_GUARD_STATE, onSessionRejected } from "../lib/session-guard";
+import { signOutResult, type SignOutResult } from "../lib/sign-out-result";
 
 export type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 
 type SessionValue = {
   user: PublicUser | null;
   status: SessionStatus;
-  /** Resolves false if the server could not be reached (the user stays signed in). */
-  signOut: () => Promise<boolean>;
+  /**
+   * POST /auth/signout, then /signin. "network" and "failed": the user stays signed in.
+   * "rejected" (a 401): the session was already gone, so the loop guard takes over.
+   */
+  signOut: () => Promise<SignOutResult>;
   retry: () => void;
   /**
    * For a 401 from any signed-in API call: the session is gone. Same loop guard as a 401
@@ -105,18 +109,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [retry]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (): Promise<SignOutResult> => {
     signingOut.current = true;
     try {
       await api.signout();
-    } catch {
+    } catch (error) {
       signingOut.current = false;
-      return false;
+      const result = signOutResult(error);
+      if (result === "rejected") rejectSession();
+      return result;
     }
     setState({ status: "unauthenticated", user: null });
-    router.replace("/");
-    return true;
-  }, [router]);
+    router.replace(SIGNIN_PATH);
+    return "ok";
+  }, [router, rejectSession]);
 
   const value = useMemo(
     () => ({ user: state.user, status: state.status, signOut, retry, rejectSession }),

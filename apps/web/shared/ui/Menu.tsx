@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { floatingPosition } from "./lib/floating-position";
-import { firstFocusable, lastFocusable, nextMenuIndex } from "./lib/menu-nav";
+import { firstFocusable, lastFocusable, nextMenuIndex, nextRadioIndex } from "./lib/menu-nav";
 import { cx, overlayProps } from "./lib/overlay";
 import { useHydrated } from "./lib/use-hydrated";
 import { KbdCombo } from "./Kbd";
@@ -27,7 +27,37 @@ export type MenuEntry =
       shortcut?: readonly string[];
     })
   | (ItemBase & { kind: "link"; href: string })
-  | { kind: "separator" };
+  | { kind: "separator" }
+  | {
+      /**
+       * A row of menuitemradio items in one role="group" (e.g. Light, System, Dark).
+       * Choosing one calls onChange and keeps the menu open; ArrowLeft and ArrowRight move
+       * within the row, ArrowDown and ArrowUp treat each option as a menu item.
+       */
+      kind: "radios";
+      label: string;
+      value: string;
+      options: readonly { value: string; label: string; icon?: ReactNode }[];
+      onChange(value: string): void;
+    };
+
+/** One focusable position in the menu: a whole entry, or one option of a radio row. */
+type Slot = { entry: number; option: number; group: number | null; focusable: boolean };
+
+function menuSlots(items: readonly MenuEntry[]): Slot[] {
+  return items.flatMap((entry, index): Slot[] => {
+    if (entry.kind === "radios") {
+      return entry.options.map((_, option) => ({
+        entry: index,
+        option,
+        group: index,
+        focusable: true,
+      }));
+    }
+    const focusable = entry.kind !== "separator" && !entry.disabled;
+    return [{ entry: index, option: -1, group: null, focusable }];
+  });
+}
 
 interface MenuProps {
   /** Accessible name of the menu (and of the trigger when iconOnly). */
@@ -73,7 +103,11 @@ export function Menu({
   const [open, setOpen] = useState<FocusOnOpen | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
-  const focusable = items.map((item) => item.kind !== "separator" && !item.disabled);
+  const slots = menuSlots(items);
+  const focusable = slots.map((slot) => slot.focusable);
+  const groups = slots.map((slot) => slot.group);
+  const slotOf = (entry: number, option = -1) =>
+    slots.findIndex((slot) => slot.entry === entry && slot.option === option);
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(null);
@@ -174,7 +208,9 @@ export function Menu({
       return;
     }
     const current = itemRefs.current.findIndex((el) => el === document.activeElement);
-    const next = nextMenuIndex(focusable, current, event.key);
+    const next =
+      nextRadioIndex(groups, focusable, current, event.key) ??
+      nextMenuIndex(focusable, current, event.key);
     if (next === null) return;
     event.preventDefault();
     if (next !== -1) itemRefs.current[next]?.focus();
@@ -204,6 +240,44 @@ export function Menu({
         if (entry.kind === "separator") {
           return <div key={`sep-${index}`} role="separator" className={styles.separator} />;
         }
+        if (entry.kind === "radios") {
+          return (
+            <div
+              key={`radios-${index}`}
+              role="group"
+              aria-label={entry.label}
+              className={styles.radioRow}
+            >
+              <span className={styles.radioLabel} aria-hidden="true">
+                {entry.label}
+              </span>
+              <div className={styles.radios}>
+                {entry.options.map((option, optionIndex) => (
+                  <button
+                    key={option.value}
+                    ref={(el) => {
+                      itemRefs.current[slotOf(index, optionIndex)] = el;
+                    }}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={entry.value === option.value}
+                    tabIndex={-1}
+                    className={styles.radio}
+                    onMouseDown={noFocus}
+                    onClick={() => entry.onChange(option.value)}
+                  >
+                    {option.icon && (
+                      <span className={styles.icon} aria-hidden="true">
+                        {option.icon}
+                      </span>
+                    )}
+                    <span>{option.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        }
         const className = cx(styles.item, entry.danger && styles.danger);
         const content = (
           <>
@@ -217,7 +291,7 @@ export function Menu({
           </>
         );
         const ref = (el: HTMLElement | null) => {
-          itemRefs.current[index] = el;
+          itemRefs.current[slotOf(index)] = el;
         };
         if (entry.kind === "link") {
           return (
