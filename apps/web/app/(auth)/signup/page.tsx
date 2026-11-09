@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthShell } from "@/features/auth/components/AuthShell";
 import { SignupForm } from "@/features/auth/components/SignupForm";
 import { safeNextPath } from "@/features/auth/lib/safe-next-path";
 
@@ -12,5 +13,9 @@ export default async function SignupPage({
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
   const { next } = await searchParams;
-  return <SignupForm next={safeNextPath(next)} />;
+  return (
+    <AuthShell>
+      <SignupForm next={safeNextPath(next)} />
+    </AuthShell>
+  );
 }

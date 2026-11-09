@@ -67,7 +67,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     guardState = decision.state;
     if (decision.signOut) await api.signout().catch(() => undefined);
     if (decision.redirect) {
-      router.replace(signinUrl(window.location.pathname + window.location.search));
+      // expired: the sign-in page says "Your session expired" (U4).
+      router.replace(
+        signinUrl(window.location.pathname + window.location.search, { expired: true }),
+      );
     }
   }, [router]);
 

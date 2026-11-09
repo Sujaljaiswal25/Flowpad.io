@@ -38,9 +38,16 @@ export function referrerPolicyFor(pathname: string): "no-referrer" | null {
   return isUnder(pathname, JOIN_PATH) || isAuthPage(pathname) ? "no-referrer" : null;
 }
 
-/** `/signin?next=<path and query, URL-encoded>`. */
-export function signinUrl(pathAndQuery: string): string {
-  return `${SIGNIN_PATH}?next=${encodeURIComponent(pathAndQuery)}`;
+/** Query flag the sign-in page reads to say the session expired (auth-links.ts). */
+export const SESSION_EXPIRED_REASON = "expired";
+
+/**
+ * `/signin?next=<path and query, URL-encoded>`. `expired` adds `&reason=expired`: only the
+ * loop guard (SessionProvider) passes it, never the proxy.
+ */
+export function signinUrl(pathAndQuery: string, options: { expired?: boolean } = {}): string {
+  const reason = options.expired ? `&reason=${SESSION_EXPIRED_REASON}` : "";
+  return `${SIGNIN_PATH}?next=${encodeURIComponent(pathAndQuery)}${reason}`;
 }
 
 /** Where the proxy redirects, or null to let the request through. `search` includes "?". */

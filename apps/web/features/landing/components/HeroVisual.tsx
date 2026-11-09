@@ -17,25 +17,34 @@ function heroSize(): SvgSize | null {
   return svgSize(readFileSync(file, "utf8"));
 }
 
+interface HeroVisualProps {
+  /**
+   * Decoration beside other content (the auth pages' brand panel): empty alt, aria-hidden
+   * and lazy loading, so a hidden panel (phones) never requests the file. The homepage
+   * hero is content: alt text and loaded eagerly as the likely LCP image.
+   */
+  decorative?: boolean;
+}
+
 /**
  * The hero diagram (an SVG exported from the app, so always light) in a canvas-coloured
  * card. Dark theme applies the canvas dark-mode filter to the image only. Without the file
  * (or a readable size) a placeholder card of the same shape keeps the layout stable.
  */
-export function HeroVisual() {
+export function HeroVisual({ decorative = false }: HeroVisualProps) {
   const size = heroSize();
   if (!size) {
     return <div className={`${styles.card} ${styles.placeholder}`} aria-hidden="true" />;
   }
   return (
-    <div className={styles.card}>
+    <div className={styles.card} aria-hidden={decorative || undefined}>
       <Image
         className={styles.image}
         src={HERO_SRC}
         width={size.width}
         height={size.height}
-        alt={HERO_COPY.imageAlt}
-        priority
+        alt={decorative ? "" : HERO_COPY.imageAlt}
+        {...(decorative ? { loading: "lazy" as const } : { priority: true })}
         unoptimized
       />
     </div>

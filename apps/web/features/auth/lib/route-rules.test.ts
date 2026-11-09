@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { PROXY_MATCHER, proxyRedirect, referrerPolicyFor } from "./route-rules";
+import { PROXY_MATCHER, proxyRedirect, referrerPolicyFor, signinUrl } from "./route-rules";
+
+describe("signinUrl", () => {
+  it("adds next (encoded) and no reason by default", () => {
+    expect(signinUrl("/canvas/c1?x=1")).toBe("/signin?next=%2Fcanvas%2Fc1%3Fx%3D1");
+    expect(signinUrl("/dashboard", {})).toBe("/signin?next=%2Fdashboard");
+  });
+
+  it("adds reason=expired only when asked (the loop guard)", () => {
+    expect(signinUrl("/canvas/c1", { expired: true })).toBe(
+      "/signin?next=%2Fcanvas%2Fc1&reason=expired",
+    );
+    expect(signinUrl("/canvas/c1", { expired: false })).toBe("/signin?next=%2Fcanvas%2Fc1");
+  });
+
+  it("is never expired for proxy redirects", () => {
+    expect(proxyRedirect("/canvas/c1", "", false)).not.toContain("reason");
+  });
+});
 
 describe("proxyRedirect", () => {
   it("sends a protected path without a cookie to /signin with next (query kept, encoded)", () => {

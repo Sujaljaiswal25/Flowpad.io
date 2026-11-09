@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { TextField as BaseTextField } from "@/shared/ui/TextField";
 
 type Props = {
@@ -12,6 +13,8 @@ type Props = {
   hint?: string;
   onChange: (value: string) => void;
   inputRef: (element: HTMLInputElement | null) => void;
+  /** A control inside the input (the password Show/Hide button). */
+  trailing?: ReactNode;
 };
 
 /**
@@ -28,6 +31,7 @@ export function TextField({
   hint,
   onChange,
   inputRef,
+  trailing,
 }: Props) {
   return (
     <BaseTextField
@@ -41,6 +45,7 @@ export function TextField({
       hint={hint}
       onChange={onChange}
       inputRef={inputRef}
+      trailing={trailing}
       spellCheck={false}
     />
   );

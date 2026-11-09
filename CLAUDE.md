@@ -51,10 +51,13 @@ apps/
                           copy.ts (all landing text), privacy-copy.ts (all /privacy text, each claim
                           checked against the code; PRIVACY_LAST_UPDATED), svg-size.ts, teaser-colors.ts, anchors.ts
     features/auth/        components/: SessionProvider (useSession, rejectSession for any 401), SessionGate,
-                          SigninForm, SignupForm,
-                          TextField; hooks/use-auth-form.ts (validation, double-submit guard, focus);
-                          lib/: route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor), safe-next-path.ts,
-                          form-errors.ts, session-guard.ts (loop guard)
+                          AuthShell (U4: logo, theme toggle, decorative brand panel from 1024 px),
+                          SigninForm (expired notice), SignupForm, TextField, PasswordField (Show/Hide);
+                          hooks/use-auth-form.ts (validation, double-submit guard, focus);
+                          lib/: route-rules.ts (proxy rules, PROXY_MATCHER, referrerPolicyFor, signinUrl
+                          with { expired } for the loop guard only), safe-next-path.ts, auth-links.ts
+                          (authSwitchHref, isSessionExpired, urlWithoutReason), form-errors.ts,
+                          session-guard.ts (loop guard)
     features/dashboard/   components/: Dashboard, CanvasCard (title Link, options: rename/delete),
                           DeleteCanvasDialog (shared Modal); hooks/: use-canvases.ts (list, refetch,
                           optimistic rename, delete), use-now.ts;
@@ -373,7 +376,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). Next: U4.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). Next: U5.1.
 
 Patterns every change must follow:
 
