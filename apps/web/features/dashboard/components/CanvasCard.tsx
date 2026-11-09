@@ -1,14 +1,19 @@
 "use client";
 
 import { CANVAS_TITLE_MAX, type CanvasSummary, type Role } from "@repo/common";
+import { DoorOpen, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
-import type { FocusEvent, KeyboardEvent } from "react";
+import { useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { Badge } from "@/shared/ui/Badge";
+import { Menu, type MenuEntry } from "@/shared/ui/Menu";
+import { cx } from "@/shared/ui/lib/overlay";
+import type { DashboardView } from "../lib/view-cookie";
 import { formatEdited } from "../lib/relative-time";
 import { createRenameSession, type RenameEvent } from "../lib/rename";
-import styles from "./Dashboard.module.css";
+import styles from "./CanvasCard.module.css";
 
-/** The card's thumbnail box (16:10); the image is fitted inside it. */
+/** The thumbnail box keeps the uploaded thumbnail's 320 x 200 (16:10) ratio. */
 const THUMBNAIL_WIDTH = 320;
 const THUMBNAIL_HEIGHT = 200;
 
@@ -17,26 +22,39 @@ const ROLE_LABELS: Record<Role, string> = { OWNER: "Owner", EDITOR: "Editor", VI
 interface CanvasCardProps {
   canvas: CanvasSummary;
   now: number;
+  layout: DashboardView;
+  /** The title link, so the dashboard can move focus here after a removal. */
+  linkRef(element: HTMLAnchorElement | null): void;
   onRename(id: string, previousTitle: string, title: string): void;
   onDelete(canvas: CanvasSummary): void;
+  onLeave(canvas: CanvasSummary): void;
 }
 
 /**
- * One dashboard card. The title is a real link (middle-click and Ctrl+click work) that
- * covers the card; rename and delete sit in a separate options control (owners only; the
- * server checks the role again).
+ * One canvas as a grid card or a list row. The title is a real link stretched over the
+ * whole card (middle-click and Ctrl+click work); the options menu sits above it, outside
+ * the link, so pressing it (mouse, Enter or Space) only opens the menu. Owners get Rename
+ * and Delete, others Leave canvas; the server checks the role again.
  */
-export function CanvasCard({ canvas, now, onRename, onDelete }: CanvasCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+export function CanvasCard({
+  canvas,
+  now,
+  layout,
+  linkRef,
+  onRename,
+  onDelete,
+  onLeave,
+}: CanvasCardProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const session = useRef<ReturnType<typeof createRenameSession> | null>(null);
-  const optionsRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
+  const optionsRef = useRef<HTMLDivElement>(null);
   const isOwner = canvas.role === "OWNER";
 
+  const focusOptions = () =>
+    optionsRef.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]")?.focus();
+
   const startRename = () => {
-    setMenuOpen(false);
     setDraft(canvas.title);
     session.current = createRenameSession(canvas.title);
     setEditing(true);
@@ -48,7 +66,7 @@ export function CanvasCard({ canvas, now, onRename, onDelete }: CanvasCardProps)
     setEditing(false);
     if (decision.kind === "save") onRename(canvas.id, canvas.title, decision.title);
     // Enter and Escape keep the keyboard user on this card; a blur went somewhere on purpose.
-    if (event !== "blur") optionsRef.current?.focus();
+    if (event !== "blur") requestAnimationFrame(focusOptions);
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -61,35 +79,48 @@ export function CanvasCard({ canvas, now, onRename, onDelete }: CanvasCardProps)
     }
   };
 
-  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || !menuOpen) return;
-    event.preventDefault();
-    setMenuOpen(false);
-    optionsRef.current?.focus();
-  };
-
-  const onMenuBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
-  };
+  const items: MenuEntry[] = isOwner
+    ? [
+        { kind: "item", label: "Rename", icon: <Pencil size={16} />, onSelect: startRename },
+        { kind: "separator" },
+        {
+          kind: "item",
+          label: "Delete",
+          icon: <Trash2 size={16} />,
+          danger: true,
+          onSelect: () => onDelete(canvas),
+        },
+      ]
+    : [
+        {
+          kind: "item",
+          label: "Leave canvas",
+          icon: <DoorOpen size={16} />,
+          danger: true,
+          onSelect: () => onLeave(canvas),
+        },
+      ];
 
   return (
-    <article className={styles.card}>
-      {canvas.thumbnail ? (
-        // A PNG or JPEG data URL (checked by the server); next/image cannot optimize those.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={`${styles.thumbnail} ${styles.thumbnailImage}`}
-          src={canvas.thumbnail}
-          alt=""
-          width={THUMBNAIL_WIDTH}
-          height={THUMBNAIL_HEIGHT}
-          loading="lazy"
-          decoding="async"
-        />
-      ) : (
-        <div className={styles.thumbnail} aria-hidden="true" />
-      )}
-      <div className={styles.cardBody}>
+    <article className={cx(styles.card, layout === "list" && styles.row)}>
+      <div className={styles.thumbnail}>
+        {canvas.thumbnail ? (
+          // A PNG or JPEG data URL (checked by the server); next/image cannot optimize those.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className={styles.thumbnailImage}
+            src={canvas.thumbnail}
+            alt=""
+            width={THUMBNAIL_WIDTH}
+            height={THUMBNAIL_HEIGHT}
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className={styles.placeholder} aria-hidden="true" />
+        )}
+      </div>
+      <div className={styles.body}>
         {editing ? (
           <input
             className={styles.titleInput}
@@ -103,51 +134,30 @@ export function CanvasCard({ canvas, now, onRename, onDelete }: CanvasCardProps)
             onBlur={() => finishRename("blur")}
           />
         ) : (
-          <h2 className={styles.cardTitle}>
-            <Link href={`/canvas/${canvas.id}`} className={styles.cardLink}>
+          <h2 className={styles.title}>
+            <Link ref={linkRef} href={`/canvas/${canvas.id}`} className={styles.link}>
               {canvas.title}
             </Link>
           </h2>
         )}
-        <div className={styles.cardMeta}>
-          <span>{formatEdited(canvas.updatedAt, now)}</span>
-          <span className={styles.badge} data-role={canvas.role}>
-            {ROLE_LABELS[canvas.role]}
-          </span>
+        <div className={styles.meta}>
+          <span className={styles.edited}>{formatEdited(canvas.updatedAt, now)}</span>
+          {layout === "list" ? (
+            <span className={styles.roleText}>{ROLE_LABELS[canvas.role]}</span>
+          ) : (
+            !isOwner && <Badge>{ROLE_LABELS[canvas.role]}</Badge>
+          )}
         </div>
       </div>
-      {isOwner && !editing && (
-        <div className={styles.options} onKeyDown={onMenuKeyDown} onBlur={onMenuBlur}>
-          <button
-            ref={optionsRef}
-            type="button"
-            className={styles.optionsButton}
-            aria-label={`Options for ${canvas.title}`}
-            aria-expanded={menuOpen}
-            aria-controls={menuId}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <span aria-hidden="true">⋯</span>
-          </button>
-          {menuOpen && (
-            <div id={menuId} className={styles.menu}>
-              <button type="button" className={styles.menuItem} onClick={startRename}>
-                Rename
-              </button>
-              <button
-                type="button"
-                className={`${styles.menuItem} ${styles.danger}`}
-                onClick={() => {
-                  setMenuOpen(false);
-                  // The dialog returns focus to the opener: the options button, not this item.
-                  optionsRef.current?.focus();
-                  onDelete(canvas);
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          )}
+      {!editing && (
+        <div ref={optionsRef} className={styles.options}>
+          <Menu
+            label={`Options for ${canvas.title}`}
+            iconOnly
+            trigger={<MoreHorizontal size={18} aria-hidden="true" />}
+            items={items}
+            placement="bottom-end"
+          />
         </div>
       )}
     </article>

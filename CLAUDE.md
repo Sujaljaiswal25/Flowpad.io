@@ -62,10 +62,14 @@ apps/
                           (Avatar + sanitized name, Dashboard, Theme radio row, Sign out; optional
                           beforeSignOut -> confirm Modal); lib/sign-out.ts (signOutNeedsConfirm,
                           signOutMessage). Not used by the editor yet (U6.4)
-    features/dashboard/   components/: Dashboard, CanvasCard (title Link, options: rename/delete),
-                          DeleteCanvasDialog (shared Modal); hooks/: use-canvases.ts (list, refetch,
-                          optimistic rename, delete), use-now.ts;
-                          lib/: relative-time.ts (formatEdited), rename.ts (createRenameSession)
+    features/dashboard/   components/: Dashboard (U5.2: search, All/Owned/Shared, sort, grid/list,
+                          skeletons, empty states, focus after removal), CanvasCard (grid card or list
+                          row; stretched title Link, options Menu: Rename/Delete for owners, Leave
+                          canvas otherwise), ConfirmCanvasDialog -> DeleteCanvasDialog, LeaveCanvasDialog,
+                          EmptyIllustration; hooks/: use-canvases.ts (list, refetch, optimistic rename,
+                          delete, leave), use-now.ts; lib/: relative-time.ts (formatEdited), rename.ts
+                          (createRenameSession), canvas-filter.ts (visibleCanvases, emptyStateFor,
+                          focusAfterRemoval, listIsCapped), view-cookie.ts (cookie "dashboard-view")
     features/collaboration/  components/: CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
                           (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
                           CanvasHeader (back, title, status label, PresenceList: avatars,
@@ -380,7 +384,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). Next: U5.2; `/settings` (route rules, proxy matcher, menu item) comes with U5.3.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. Next: U5.3 settings page (with the `/settings` route rules, proxy matcher and menu item).
 
 Patterns every change must follow:
 

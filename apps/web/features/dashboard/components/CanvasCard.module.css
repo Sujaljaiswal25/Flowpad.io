@@ -1,0 +1,202 @@
+/* Tokens only (rule U1): no colour literals in this file. */
+
+/* Grid card. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    box-shadow var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.card:hover {
+  border-color: var(--border-input);
+  box-shadow: var(--shadow-md);
+}
+
+.card:focus-within {
+  border-color: var(--border-input);
+}
+
+/* Thumbnails are always light PNGs (exports are light), also in dark theme. */
+.thumbnail {
+  aspect-ratio: 320 / 200;
+  border-bottom: 1px solid var(--paper-border);
+  background: var(--paper);
+}
+
+.thumbnailImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.placeholder {
+  width: 100%;
+  height: 100%;
+  background-image: radial-gradient(circle, var(--paper-border) 1.2px, transparent 1.6px);
+  background-size: 16px 16px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.title {
+  min-width: 0;
+  /* Room for the options button on the right of the first line. */
+  padding-right: var(--space-8);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-heading);
+}
+
+.link {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The link covers the whole card; the options control sits above it. */
+.link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible::after {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.titleInput {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 22px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.edited {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roleText {
+  flex: none;
+}
+
+.options {
+  position: absolute;
+  z-index: 1;
+  right: var(--space-2);
+  bottom: calc(var(--space-4) + 22px);
+}
+
+/* List row: small thumbnail, title, role, edited, options in one line. */
+.row {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.row .thumbnail {
+  flex: none;
+  width: 80px;
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.row .body {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+}
+
+.row .title {
+  flex: 1;
+  padding-right: 0;
+}
+
+.row .meta {
+  flex: none;
+  gap: var(--space-6);
+  justify-content: flex-end;
+}
+
+.row .roleText {
+  width: 56px;
+}
+
+.row .options {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .row {
+    gap: var(--space-3);
+  }
+
+  .row .thumbnail {
+    width: 56px;
+  }
+
+  .row .body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .row .title {
+    align-self: stretch;
+  }
+
+  /* Phones: no role column in list rows (the tabs still filter by role). */
+  .row .roleText {
+    display: none;
+  }
+}

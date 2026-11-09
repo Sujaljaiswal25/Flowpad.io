@@ -22,11 +22,12 @@ const errorMessage = (error: unknown) =>
 /**
  * The dashboard's canvas list and actions. Refetches on mount, on pageshow and when the tab
  * regains focus. A 401 from any call goes to the session's sign-in redirect (loop guarded).
- * Rename is optimistic with rollback; delete waits for the server.
+ * Rename is optimistic with rollback; delete and leave wait for the server.
  */
 export function useCanvases() {
   const router = useRouter();
-  const { rejectSession } = useSession();
+  const { rejectSession, user } = useSession();
+  const userId = user?.id ?? null;
   const [list, setList] = useState<CanvasListState>({ status: "loading" });
   /** Last create or rename failure, shown above the grid. */
   const [message, setMessage] = useState<string | null>(null);
@@ -165,7 +166,32 @@ export function useCanvases() {
     [updateCanvases, rejectSession],
   );
 
+  /**
+   * Leave a canvas shared with me (removes my own membership). Resolves to an error
+   * message, or null once it left the list (a 404: already gone or no longer shared).
+   */
+  const leave = useCallback(
+    async (id: string): Promise<string | null> => {
+      if (!userId) return null;
+      try {
+        await api.removeMember(id, userId);
+      } catch (error) {
+        if (isUnauthenticated(error)) {
+          rejectSession();
+          return null;
+        }
+        if (!(error instanceof ApiError && error.status === 404)) {
+          return `Couldn't leave the canvas. ${errorMessage(error)}`;
+        }
+      }
+      pendingTitles.current.delete(id);
+      updateCanvases((canvases) => canvases.filter((c) => c.id !== id));
+      return null;
+    },
+    [userId, updateCanvases, rejectSession],
+  );
+
   const dismissMessage = useCallback(() => setMessage(null), []);
 
-  return { list, message, dismissMessage, creating, create, retry, rename, remove };
+  return { list, message, dismissMessage, creating, create, retry, rename, remove, leave };
 }
