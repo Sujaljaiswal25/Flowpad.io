@@ -1,17 +1,18 @@
 "use client";
 
 import { colorForUser, sanitizeDisplayName } from "@repo/common";
-import { LayoutGrid, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { LayoutGrid, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSession } from "@/features/auth";
 import { Avatar } from "@/shared/ui/Avatar";
 import { Button } from "@/shared/ui/Button";
 import { Menu, type MenuEntry } from "@/shared/ui/Menu";
 import { Modal } from "@/shared/ui/Modal";
-import { StatusMessage, type Status } from "@/shared/ui/StatusMessage";
+import { StatusMessage } from "@/shared/ui/StatusMessage";
 import { THEME_LABELS, THEMES, type Theme } from "@/shared/ui/lib/theme-cookie";
 import { useTheme } from "@/shared/ui/ThemeProvider";
-import { UNSAVED_SIGN_OUT_TEXT, signOutMessage } from "../lib/sign-out";
+import { useSignOut } from "../hooks/use-sign-out";
+import { UNSAVED_SIGN_OUT_TEXT } from "../lib/sign-out";
 import styles from "./UserMenu.module.css";
 
 const THEME_ICONS = { light: Sun, system: Monitor, dark: Moon } satisfies Record<Theme, unknown>;
@@ -28,17 +29,14 @@ interface UserMenuProps {
 
 /**
  * The signed-in user's menu (U5.1): Avatar and name (text only, sanitized; only the
- * Avatar under 640 px), Dashboard, the Theme row, Sign out. Sign out runs once at a time;
- * a network or other failure shows an error toast and stays signed in; a 401 is handled
- * by the session's loop guard. Rendered inside SessionProvider.
+ * Avatar under 640 px), Dashboard, Settings, the Theme row, Sign out. Sign-out rules are
+ * in useSignOut. Rendered inside SessionProvider.
  */
 export function UserMenu({ beforeSignOut }: UserMenuProps) {
-  const { user, signOut } = useSession();
+  const { user } = useSession();
   const { preference, setPreference } = useTheme();
-  const [signingOut, setSigningOut] = useState(false);
+  const { run, signingOut, isPending, status, clearStatus } = useSignOut();
   const [confirming, setConfirming] = useState(false);
-  const [status, setStatus] = useState<Status | null>(null);
-  const pending = useRef(false);
   const wrapper = useRef<HTMLSpanElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -47,21 +45,13 @@ export function UserMenu({ beforeSignOut }: UserMenuProps) {
   const focusTrigger = () => wrapper.current?.querySelector("button")?.focus();
 
   const runSignOut = async () => {
-    if (pending.current) return;
-    pending.current = true;
-    setSigningOut(true);
-    setStatus(null);
-    const result = await signOut();
-    if (result === "ok") return; // navigating to /signin; stay disabled
-    pending.current = false;
-    setSigningOut(false);
-    setConfirming(false);
-    const message = signOutMessage(result);
-    if (message) setStatus({ text: message, error: true });
+    const result = await run();
+    // Ignored (already running) or "ok" (navigating): leave the dialog as it is.
+    if (result !== null && result !== "ok") setConfirming(false);
   };
 
   const requestSignOut = () => {
-    if (pending.current) return;
+    if (isPending()) return;
     if (beforeSignOut?.()) {
       setConfirming(true);
       return;
@@ -70,13 +60,14 @@ export function UserMenu({ beforeSignOut }: UserMenuProps) {
   };
 
   const cancelConfirm = () => {
-    if (pending.current) return;
+    if (isPending()) return;
     setConfirming(false);
     focusTrigger();
   };
 
   const items: MenuEntry[] = [
     { kind: "link", href: "/dashboard", label: "Dashboard", icon: <LayoutGrid size={16} /> },
+    { kind: "link", href: "/settings", label: "Settings", icon: <Settings size={16} /> },
     {
       kind: "radios",
       label: "Theme",
@@ -142,7 +133,7 @@ export function UserMenu({ beforeSignOut }: UserMenuProps) {
           </Modal>
         </div>
       )}
-      <StatusMessage status={status} onDismiss={() => setStatus(null)} />
+      <StatusMessage status={status} onDismiss={clearStatus} />
     </span>
   );
 }

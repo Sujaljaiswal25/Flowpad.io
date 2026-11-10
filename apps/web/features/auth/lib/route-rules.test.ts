@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PROXY_MATCHER, proxyRedirect, referrerPolicyFor, signinUrl } from "./route-rules";
+import { safeNextPath } from "./safe-next-path";
 
 describe("signinUrl", () => {
   it("adds next (encoded) and no reason by default", () => {
@@ -45,6 +46,7 @@ describe("proxyRedirect", () => {
       "/draw",
       "/privacy",
       "/dashboardx",
+      "/settingsx",
       "/canvases",
       "/_next/static/a.js",
       "/favicon.ico",
@@ -55,10 +57,39 @@ describe("proxyRedirect", () => {
   });
 });
 
+describe("proxyRedirect for /settings", () => {
+  it("protects /settings, with a query string and with a trailing slash", () => {
+    expect(proxyRedirect("/settings", "", false)).toBe("/signin?next=%2Fsettings");
+    expect(proxyRedirect("/settings", "?tab=1", false)).toBe("/signin?next=%2Fsettings%3Ftab%3D1");
+    expect(proxyRedirect("/settings/", "", false)).toBe("/signin?next=%2Fsettings%2F");
+  });
+
+  it("lets /settings through with a cookie", () => {
+    expect(proxyRedirect("/settings", "", true)).toBeNull();
+    expect(proxyRedirect("/settings/", "?tab=1", true)).toBeNull();
+  });
+
+  it("leaves /settingsx public", () => {
+    expect(proxyRedirect("/settingsx", "", false)).toBeNull();
+  });
+
+  it("round-trips next back to /settings after sign-in (through safeNextPath)", () => {
+    for (const [path, search] of [
+      ["/settings", ""],
+      ["/settings", "?tab=1"],
+    ] as const) {
+      const target = proxyRedirect(path, search, false);
+      const next = new URL(target ?? "", "http://localhost").searchParams.get("next");
+      expect(safeNextPath(next)).toBe(path + search);
+    }
+  });
+});
+
 describe("PROXY_MATCHER", () => {
   it("lists only the protected and auth routes (not /, /draw, _next or static files)", () => {
     expect(PROXY_MATCHER).toEqual([
       "/dashboard/:path*",
+      "/settings/:path*",
       "/canvas/:path*",
       "/join/:path*",
       "/signin",

@@ -5,7 +5,7 @@ export const SESSION_COOKIE = "token";
 export const SIGNED_IN_HOME = "/dashboard";
 export const SIGNIN_PATH = "/signin";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/canvas", "/join"];
+const PROTECTED_PREFIXES = ["/dashboard", "/settings", "/canvas", "/join"];
 export const AUTH_PAGES = ["/signin", "/signup"];
 
 /**

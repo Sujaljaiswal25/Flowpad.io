@@ -22,5 +22,12 @@ export function proxy(request: NextRequest) {
 
 // Must equal PROXY_MATCHER in features/auth/lib/route-rules.ts (tested); Next.js needs a literal.
 export const config = {
-  matcher: ["/dashboard/:path*", "/canvas/:path*", "/join/:path*", "/signin", "/signup"],
+  matcher: [
+    "/dashboard/:path*",
+    "/settings/:path*",
+    "/canvas/:path*",
+    "/join/:path*",
+    "/signin",
+    "/signup",
+  ],
 };

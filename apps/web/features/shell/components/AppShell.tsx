@@ -6,7 +6,7 @@ import { UserMenu } from "./UserMenu";
 import styles from "./AppShell.module.css";
 
 /**
- * Top bar of the signed-in pages outside the editor (dashboard, later settings): the logo
+ * Top bar of the signed-in pages outside the editor (dashboard, settings): the logo
  * links to the dashboard, the user menu sits on the right. Rendered by
  * app/(app)/(shell)/layout.tsx, inside SessionGate, so the user is known.
  */
