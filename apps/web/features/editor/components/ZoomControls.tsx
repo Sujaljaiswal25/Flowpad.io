@@ -1,15 +1,22 @@
 "use client";
 
 import { MAX_ZOOM, MIN_ZOOM, stepZoom, zoomAtPoint } from "@repo/common";
-import type { MouseEvent } from "react";
+import { Minus, Plus } from "lucide-react";
+import { IconButton } from "@/shared/ui/IconButton";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
 import type { Size } from "../hooks/use-container-size";
+import { HistoryControls } from "./HistoryControls";
 import styles from "./ZoomControls.module.css";
 
-// Buttons zoom around the center of the canvas container.
+/**
+ * Bottom-left cluster: the zoom pill (buttons zoom around the center of the canvas
+ * container) and, for editors only, undo and redo.
+ */
 export function ZoomControls({ size }: { size: Size }) {
   const store = useEditorStoreApi();
   const scale = useEditorStore((state) => state.viewport.scale);
+  const canEdit = useEditorStore((state) => state.canEdit);
   const percent = Math.round(scale * 100);
 
   const zoomTo = (newScale: number) => {
@@ -18,45 +25,38 @@ export function ZoomControls({ size }: { size: Size }) {
   };
 
   return (
-    <div className={styles.controls} role="group" aria-label="Zoom" data-ui-overlay="">
-      <button
-        type="button"
-        className={styles.button}
-        onMouseDown={keepFocusOffButton}
-        onClick={() => zoomTo(stepZoom(scale, -1))}
-        disabled={scale <= MIN_ZOOM}
-        aria-label="Zoom out"
-        title="Zoom out"
-      >
-        −
-      </button>
-      <button
-        type="button"
-        className={`${styles.button} ${styles.label}`}
-        onMouseDown={keepFocusOffButton}
-        onClick={() => zoomTo(1)}
-        aria-label={`Zoom ${percent}%. Reset zoom`}
-        title="Reset zoom"
-      >
-        {percent}%
-      </button>
-      <button
-        type="button"
-        className={styles.button}
-        onMouseDown={keepFocusOffButton}
-        onClick={() => zoomTo(stepZoom(scale, 1))}
-        disabled={scale >= MAX_ZOOM}
-        aria-label="Zoom in"
-        title="Zoom in"
-      >
-        +
-      </button>
+    <div className={styles.cluster}>
+      <div className={styles.pill} role="group" aria-label="Zoom" data-ui-overlay="">
+        <IconButton
+          className={styles.button}
+          aria-label="Zoom out"
+          icon={<Minus size={18} />}
+          tooltip
+          keepCanvasFocus
+          disabled={scale <= MIN_ZOOM}
+          onClick={() => zoomTo(stepZoom(scale, -1))}
+        />
+        <Tooltip content="Reset zoom" keepCanvasFocus>
+          <button
+            type="button"
+            className={styles.percent}
+            aria-label={`Zoom ${percent}%. Reset zoom`}
+            onClick={() => zoomTo(1)}
+          >
+            {percent}%
+          </button>
+        </Tooltip>
+        <IconButton
+          className={styles.button}
+          aria-label="Zoom in"
+          icon={<Plus size={18} />}
+          tooltip
+          keepCanvasFocus
+          disabled={scale >= MAX_ZOOM}
+          onClick={() => zoomTo(stepZoom(scale, 1))}
+        />
+      </div>
+      {canEdit && <HistoryControls />}
     </div>
   );
-}
-
-// A mouse click must not leave focus on the button, otherwise Space (pan) would press it
-// again. Keyboard users can still Tab to the buttons.
-function keepFocusOffButton(event: MouseEvent<HTMLButtonElement>) {
-  event.preventDefault();
 }

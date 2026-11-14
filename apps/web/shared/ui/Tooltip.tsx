@@ -67,18 +67,39 @@ export function Tooltip({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touched = useRef(false);
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const hide = useCallback(() => {
     clearTimeout(timer.current);
+    setPending(false);
     setOpen(false);
     setPos(null);
   }, []);
   const showSoon = () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpen(true), TOOLTIP_DELAY_MS);
+    setPending(true);
+    timer.current = setTimeout(() => {
+      setPending(false);
+      setOpen(true);
+    }, TOOLTIP_DELAY_MS);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  // While shown or about to show: Escape anywhere and any press (a canvas gesture starting,
+  // a click elsewhere) hide it, so it never stays stuck over the canvas.
+  useEffect(() => {
+    if (!open && !pending) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", hide, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", hide, true);
+    };
+  }, [open, pending, hide]);
 
   // Fixed position: a scroll would leave it floating away from its trigger, so hide it.
   useEffect(() => {
@@ -133,6 +154,7 @@ export function Tooltip({
       onFocus={onFocus}
       onBlur={hide}
       onKeyDown={onKeyDown}
+      onClick={hide}
     >
       {trigger}
       {hydrated &&

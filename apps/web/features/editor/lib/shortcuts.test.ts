@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TOOLBAR_TOOLS } from "../store/tools";
-import { SHORTCUTS, isPanKey, isTypingTarget, shortcutAction, shortcutAllowed } from "./shortcuts";
+import {
+  SHORTCUTS,
+  isPanKey,
+  isTypingTarget,
+  shortcutAction,
+  shortcutAllowed,
+  shortcutKeys,
+} from "./shortcuts";
 import type { ShortcutAction } from "./shortcuts";
 import type { KeyInput } from "./shortcuts";
 
@@ -118,6 +125,23 @@ describe("undo and redo shortcuts", () => {
 
   it("modified letters never select tools", () => {
     expect(shortcutAction(key({ key: "r", ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe("shortcutKeys (tooltip hints from SHORTCUTS)", () => {
+  it("splits the first entry's display into keys", () => {
+    expect(shortcutKeys("undo")).toEqual(["Ctrl/Cmd", "Z"]);
+    expect(shortcutKeys("redo")).toEqual(["Ctrl/Cmd", "Shift", "Z"]);
+    expect(shortcutKeys("toggleLock")).toEqual(["Q"]);
+  });
+
+  it("follows SHORTCUTS instead of retyping the keys", () => {
+    const undo = SHORTCUTS.find((s) => s.action.type === "undo");
+    expect(shortcutKeys("undo").join("+")).toBe(undo?.display);
+  });
+
+  it("returns no keys for an action without a shortcut", () => {
+    expect(shortcutKeys("nope" as ShortcutAction["type"])).toEqual([]);
   });
 });
 

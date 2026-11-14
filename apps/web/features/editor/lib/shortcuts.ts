@@ -188,6 +188,15 @@ export function toolShortcut(tool: Tool): Shortcut | undefined {
   return SHORTCUTS.find((s) => s.action.type === "tool" && s.action.tool === tool);
 }
 
+/**
+ * The keys of the first shortcut for an action type, for a tooltip hint ("Ctrl/Cmd", "Z").
+ * Taken from SHORTCUTS so they are never typed twice; empty when there is none.
+ */
+export function shortcutKeys(type: ShortcutAction["type"]): string[] {
+  const shortcut = SHORTCUTS.find((s) => s.action.type === type);
+  return shortcut ? shortcut.display.split("+") : [];
+}
+
 /** Space held down pans temporarily. Matched by code, so it works on any keyboard layout. */
 export function isPanKey(event: KeyInput): boolean {
   return event.code === "Space" && !hasModifier(event);

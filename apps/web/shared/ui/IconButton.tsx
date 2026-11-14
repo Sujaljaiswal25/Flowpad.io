@@ -1,6 +1,7 @@
 "use client";
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { ariaKeyShortcuts } from "./lib/aria-keys";
 import { cx, overlayProps } from "./lib/overlay";
 import { Tooltip } from "./Tooltip";
 import styles from "./IconButton.module.css";
@@ -18,7 +19,7 @@ interface IconButtonProps extends Omit<
   pressed?: boolean;
   /** true shows the aria-label as a tooltip; a string shows that text instead. */
   tooltip?: boolean | string;
-  /** Keys for the tooltip hint, from SHORTCUTS; also set as aria-keyshortcuts. */
+  /** Keys for the tooltip hint, from SHORTCUTS; also aria-keyshortcuts when valid. */
   shortcut?: readonly string[];
   tooltipPlacement?: "top" | "bottom";
   /** Over the canvas: data-ui-overlay, and a mouse press does not take focus. */
@@ -49,7 +50,7 @@ export function IconButton({
       className={cx(styles.button, styles[size], styles[variant], className)}
       aria-label={label}
       aria-pressed={pressed}
-      aria-keyshortcuts={shortcut?.length ? shortcut.join("+") : undefined}
+      aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
       // With a tooltip, the Tooltip adds the overlay props to this button.
       {...(tip ? (onMouseDown ? { onMouseDown } : {}) : overlayProps(keepCanvasFocus, onMouseDown))}
     >

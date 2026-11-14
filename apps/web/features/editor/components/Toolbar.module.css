@@ -1,58 +1,55 @@
+/* Tokens only (rule U1). */
+
 .toolbar {
   position: absolute;
-  top: 16px;
+  top: var(--space-4);
   left: 50%;
-  transform: translateX(-50%);
+  z-index: var(--z-overlay);
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
   user-select: none;
 }
 
-.button {
+/* Scoped under .toolbar so it beats the IconButton size class whatever the CSS order. */
+.toolbar .button {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
 }
 
-.button:hover {
-  background: var(--bg-subtle);
-}
-
-.button[aria-pressed="true"] {
-  background: var(--accent-subtle);
-  color: var(--accent);
-}
-
-.button:focus-visible {
-  outline: 2px solid var(--focus-ring);
+.toolbar .button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
 
+/* Tiny shortcut letter (also in the tooltip). */
 .key {
   position: absolute;
-  right: 3px;
-  bottom: 1px;
-  font:
-    500 9px/1 system-ui,
-    sans-serif;
+  right: 5px;
+  bottom: 3px;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: var(--weight-medium);
+  line-height: 1;
   color: var(--text-faint);
 }
 
-.lock {
-  position: absolute;
-  top: 0;
-  right: 1px;
-  font-size: 9px;
-  line-height: 1;
+.button[aria-pressed="true"] .key {
+  color: var(--accent);
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--space-1);
+  background: var(--border);
 }
