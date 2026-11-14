@@ -197,6 +197,20 @@ export function shortcutKeys(type: ShortcutAction["type"]): string[] {
   return shortcut ? shortcut.display.split("+") : [];
 }
 
+/**
+ * The keys of the shortcut for exactly this action (layer order compares the placement
+ * too), for a button tooltip. Empty when the action has no shortcut.
+ */
+export function shortcutKeysFor(action: ShortcutAction): string[] {
+  const shortcut = SHORTCUTS.find(
+    (s) =>
+      s.action.type === action.type &&
+      (s.action.type !== "order" ||
+        (action.type === "order" && s.action.placement === action.placement)),
+  );
+  return shortcut ? shortcut.display.split("+") : [];
+}
+
 /** Space held down pans temporarily. Matched by code, so it works on any keyboard layout. */
 export function isPanKey(event: KeyInput): boolean {
   return event.code === "Space" && !hasModifier(event);

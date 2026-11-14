@@ -1,0 +1,55 @@
+/* Tokens only (rule U1). [data-preview] mirrors :hover / :focus-visible for /dev/ui. */
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.trigger:hover,
+.trigger[data-preview="hover"],
+.trigger[aria-expanded="true"] {
+  background: var(--bg-subtle);
+}
+
+.trigger:focus-visible,
+.trigger[data-preview="focus"] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.trigger:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.popover {
+  position: fixed;
+  z-index: var(--z-menu);
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.popover:focus {
+  outline: none;
+}

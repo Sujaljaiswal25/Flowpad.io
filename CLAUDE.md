@@ -94,7 +94,9 @@ apps/
                           RemoteCursors (overlay layer);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); ReadOnlyHint (viewer "View only" hint); Toolbar +
-                          ToolIcon; StylePanel;
+                          ToolIcon; StylePanel (U6.2: floating collapsible card; collapsed flag in
+                          StylePanel) with PanelSection / PanelField, ColorField (swatches + hex
+                          Popover), OpacitySlider, style-icons;
                           hooks/: use-container-size,
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
                           use-eraser-tool, use-select-tool,
@@ -107,7 +109,8 @@ apps/
     shared/ui/            primitives (U2, tokens only): Button (variants, sizes, loading, href ->
                           Link, aria-disabled), IconButton (aria-label required, pressed, tooltip),
                           Tooltip (500 ms, portal, never on touch), Menu (role=menu, placement, radio rows,
-                          portal, flips/clamps), TextField (label, hint, error, trailing slot),
+                          portal, flips/clamps), Popover (non-modal role=dialog, portal, data-ui-overlay,
+                          Escape closes only it, focus back to the trigger), TextField (label, hint, error, trailing slot),
                           Select (native), Switch (role=switch), SegmentedControl (radios), Kbd,
                           Badge, Avatar, Spinner, Skeleton, Logo (mark + APP_NAME); StatusMessage (toast on the shared
                           queue, same API), Modal (shared focus trap, Escape, scrolling body,
@@ -126,7 +129,7 @@ apps/
                           features/editor/hooks/use-image-drop.ts, features/editor/components/elements/ImageShape.tsx
     features/editor/components/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
-    features/editor/lib/  pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed),
+    features/editor/lib/  pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed, shortcutKeysFor),
                           read-only-ui.ts (viewer UI rules: effectiveRole, toolbarTools,
                           handlesShown, canvasCursor),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
@@ -142,7 +145,10 @@ apps/
                           selectors, sceneOrder, selectHasContent), frame-coalescer.ts, stress-scene.ts (dev),
                           selection.ts (topmostHit, idsInBox, click rules),
                           transform.ts (elementFromNodeTransform, transformer settings),
-                          style.ts (getCommonStyle, MIXED, styleTarget), style-options.ts
+                          style.ts (getCommonStyle, MIXED, styleTarget), style-panel-view.ts
+                          (stylePanelView: flat, shallow-compared panel state), custom-color.ts
+                          (parseCustomColor, isColorChecked), selection-actions.ts (canGroup,
+                          canUngroup), style-options.ts
                           (palette, widths, sizes, fonts: the only place for these choices),
                           presence-view.ts (presenceView, initials by grapheme, MAX_AVATARS),
                           cursor-expiry.ts (sweepCursors, clampCursorPoint), cursor-sweeper.ts,
@@ -388,7 +394,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). Next: U6.1 editor layout shell and toolbar.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 done: editor toolbar, zoom and undo controls. U6.2 done: style panel redesign (Popover primitive in `shared/ui`). Next: U6.3 shape corners and arrowheads.
 
 Patterns every change must follow:
 

@@ -106,3 +106,8 @@
   inset: 0;
   z-index: var(--z-modal);
 }
+
+.popoverForm {
+  display: grid;
+  gap: var(--space-2);
+}

@@ -7,6 +7,7 @@ import {
   shortcutAction,
   shortcutAllowed,
   shortcutKeys,
+  shortcutKeysFor,
 } from "./shortcuts";
 import type { ShortcutAction } from "./shortcuts";
 import type { KeyInput } from "./shortcuts";
@@ -142,6 +143,39 @@ describe("shortcutKeys (tooltip hints from SHORTCUTS)", () => {
 
   it("returns no keys for an action without a shortcut", () => {
     expect(shortcutKeys("nope" as ShortcutAction["type"])).toEqual([]);
+  });
+});
+
+describe("shortcutKeysFor (one exact action, for the style panel buttons)", () => {
+  it("matches the layer order placement, not just the action type", () => {
+    expect(shortcutKeysFor({ type: "order", placement: "front" })).toEqual([
+      "Ctrl/Cmd",
+      "Shift",
+      "]",
+    ]);
+    expect(shortcutKeysFor({ type: "order", placement: "back" })).toEqual([
+      "Ctrl/Cmd",
+      "Shift",
+      "[",
+    ]);
+    expect(shortcutKeysFor({ type: "order", placement: "forward" })).toEqual(["Ctrl/Cmd", "]"]);
+    expect(shortcutKeysFor({ type: "order", placement: "backward" })).toEqual(["Ctrl/Cmd", "["]);
+  });
+
+  it("reads duplicate, delete, group and ungroup from SHORTCUTS", () => {
+    for (const action of [
+      { type: "duplicate" },
+      { type: "delete" },
+      { type: "group" },
+      { type: "ungroup" },
+    ] as const) {
+      const entry = SHORTCUTS.find((s) => s.action.type === action.type);
+      expect(shortcutKeysFor(action).join("+")).toBe(entry?.display);
+    }
+  });
+
+  it("returns no keys for an action without a shortcut", () => {
+    expect(shortcutKeysFor({ type: "nope" } as unknown as ShortcutAction)).toEqual([]);
   });
 });
 

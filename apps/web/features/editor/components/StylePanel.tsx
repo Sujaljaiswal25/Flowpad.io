@@ -1,10 +1,27 @@
 "use client";
 
-import type { CanvasElement, StylePatch } from "@repo/common";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
-import { MIXED, getCommonStyle, styleTarget, visibleFields } from "../lib/style";
-import type { CommonStyle } from "../lib/style";
+import type { StylePatch } from "@repo/common";
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
+  Copy,
+  Group,
+  PanelLeftClose,
+  Palette,
+  Trash2,
+  Ungroup,
+} from "lucide-react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { IconButton } from "@/shared/ui/IconButton";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import type { SegmentOption } from "@/shared/ui/SegmentedControl";
+import { shortcutKeysFor } from "../lib/shortcuts";
+import type { ShortcutAction } from "../lib/shortcuts";
+import { MIXED } from "../lib/style";
 import {
   FILL_COLORS,
   FONT_FAMILIES,
@@ -15,343 +32,309 @@ import {
   TEXT_ALIGNS,
 } from "../lib/style-options";
 import type { StyleOption } from "../lib/style-options";
-import { createThrottle } from "@/shared/lib/throttle";
-import type { Throttle } from "@/shared/lib/throttle";
+import { stylePanelView } from "../lib/style-panel-view";
+import type { StylePanelView } from "../lib/style-panel-view";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
-import { themeColor } from "../lib/theme-color";
-import { useTheme } from "@/shared/ui/ThemeProvider";
+import { ColorField } from "./ColorField";
+import { OpacitySlider } from "./OpacitySlider";
+import { PanelField, PanelSection } from "./PanelSection";
+import { AlignIcon, LineIcon } from "./style-icons";
 import styles from "./StylePanel.module.css";
 
 /**
- * Style panel (PRD ED-15, ED-16). With a selection, changes go to every selected element in
- * one commit and to currentStyle; with only a draw tool active, to currentStyle. Fields show
- * only where they apply; differing values show as "Mixed".
+ * Style panel (PRD ED-15, ED-16; LLD 7.2): a floating card on the left. With a selection,
+ * changes go to every selected element in one commit and to currentStyle; with only a draw
+ * tool active, to currentStyle. Fields show only where they apply; differing values show
+ * as "Mixed" with nothing checked.
+ *
+ * Mounted by EditorBody for as long as the user can edit, also while it shows nothing, so
+ * the collapsed flag (memory only) survives selection and tool changes.
  */
 export function StylePanel() {
-  const store = useEditorStoreApi();
-  const tool = useEditorStore((state) => state.tool);
-  const selectedIds = useEditorStore((state) => state.selectedIds);
-  const elements = useEditorStore((state) => state.elements);
-  const currentStyle = useEditorStore((state) => state.currentStyle);
-
-  const target = useMemo(
-    () => styleTarget({ tool, selectedIds, elements }),
-    [tool, selectedIds, elements],
-  );
-  const values: CommonStyle = useMemo(() => {
-    if (target?.mode !== "selection") return currentStyle;
-    const selected: CanvasElement[] = [];
-    for (const id of selectedIds) {
-      const element = elements.get(id);
-      if (element && !element.isDeleted) selected.push(element);
-    }
-    return getCommonStyle(selected);
-  }, [target, currentStyle, selectedIds, elements]);
-
-  if (!target) return null;
-  const fields = visibleFields(target);
-  const apply = (patch: StylePatch) => store.getState().applyStylePatch(patch);
+  const [collapsed, setCollapsed] = useState(false);
+  const bodyId = useId();
+  // Flat primitives compared shallowly: a move commit with no style change re-renders nothing.
+  const view = useEditorStore(useShallow(stylePanelView));
+  if (view.mode === null) return null;
 
   return (
-    <aside className={styles.panel} aria-label="Style" data-ui-overlay="">
-      {fields.has("strokeColor") && (
-        <Section label="Stroke" mixed={values.strokeColor === MIXED}>
-          <Choices
-            label="Stroke color"
-            options={STROKE_COLORS}
-            value={values.strokeColor}
-            onPick={(strokeColor) => apply({ strokeColor })}
-            render={(option) => <Swatch color={option.value} />}
-          />
-        </Section>
-      )}
-      {fields.has("fillColor") && (
-        <Section label="Fill" mixed={values.fillColor === MIXED}>
-          <Choices
-            label="Fill color"
-            options={FILL_COLORS}
-            value={values.fillColor}
-            onPick={(fillColor) => apply({ fillColor })}
-            render={(option) => <Swatch color={option.value} />}
-          />
-        </Section>
-      )}
-      {fields.has("strokeWidth") && (
-        <Section label="Stroke width" mixed={values.strokeWidth === MIXED}>
-          <Choices
-            label="Stroke width"
-            options={STROKE_WIDTHS}
-            value={values.strokeWidth}
-            onPick={(strokeWidth) => apply({ strokeWidth })}
-            render={(option) => <LineIcon width={option.value} />}
-          />
-        </Section>
-      )}
-      {fields.has("strokeStyle") && (
-        <Section label="Stroke style" mixed={values.strokeStyle === MIXED}>
-          <Choices
-            label="Stroke style"
-            options={STROKE_STYLES}
-            value={values.strokeStyle}
-            onPick={(strokeStyle) => apply({ strokeStyle })}
-            render={(option) => <LineIcon width={2} dash={option.value} />}
-          />
-        </Section>
-      )}
-      {fields.has("opacity") && (
-        <OpacitySlider
-          value={values.opacity}
-          onChange={(opacity) => apply({ opacity })}
-          onBegin={() => store.getState().beginHistoryGroup()}
-          onEnd={() => store.getState().endHistoryGroup()}
+    <aside
+      className={collapsed ? `${styles.panel} ${styles.collapsed}` : styles.panel}
+      aria-label="Style"
+      data-ui-overlay=""
+    >
+      <div className={styles.header}>
+        {/* The same button in both states, so keyboard focus stays on it. */}
+        <IconButton
+          aria-label={collapsed ? "Show style panel" : "Hide style panel"}
+          aria-expanded={!collapsed}
+          aria-controls={collapsed ? undefined : bodyId}
+          icon={collapsed ? <Palette size={18} /> : <PanelLeftClose size={16} />}
+          size="sm"
+          tooltip
+          tooltipPlacement="bottom"
+          keepCanvasFocus
+          onClick={() => setCollapsed((value) => !value)}
         />
-      )}
-      {fields.has("fontFamily") && (
-        <Section label="Font family" mixed={values.fontFamily === MIXED}>
-          <Choices
-            label="Font family"
-            options={FONT_FAMILIES}
-            value={values.fontFamily}
-            onPick={(fontFamily) => apply({ fontFamily })}
-            render={(option) => <span style={{ fontFamily: option.value }}>{option.label}</span>}
-          />
-        </Section>
-      )}
-      {fields.has("fontSize") && (
-        <Section label="Font size" mixed={values.fontSize === MIXED}>
-          <Choices
-            label="Font size"
-            options={FONT_SIZES}
-            value={values.fontSize}
-            onPick={(fontSize) => apply({ fontSize })}
-            render={(option) => option.label}
-          />
-        </Section>
-      )}
-      {fields.has("textAlign") && (
-        <Section label="Text align" mixed={values.textAlign === MIXED}>
-          <Choices
-            label="Text align"
-            options={TEXT_ALIGNS}
-            value={values.textAlign}
-            onPick={(textAlign) => apply({ textAlign })}
-            render={(option) => <AlignIcon align={option.value} />}
-          />
-        </Section>
+        {!collapsed && <h2 className={styles.heading}>Style</h2>}
+      </div>
+      {!collapsed && (
+        <div id={bodyId} className={styles.body}>
+          <StyleSections view={view} />
+          {view.mode === "selection" && <SelectionActions view={view} />}
+        </div>
       )}
     </aside>
   );
 }
 
-function Section({
-  label,
-  mixed,
-  children,
-}: {
-  label: string;
-  mixed: boolean;
-  children: ReactNode;
-}) {
+const mixedOrValue = <T,>(value: T | typeof MIXED | undefined): T | null =>
+  value === MIXED || value === undefined ? null : value;
+
+/** Options for a SegmentedControl (string values); numbers go through String(). */
+function segments<T extends string | number>(
+  options: readonly StyleOption<T>[],
+  icon?: (value: T) => ReactNode,
+  iconOnly = false,
+): SegmentOption<string>[] {
+  return options.map((option) => ({
+    value: String(option.value),
+    label: option.label,
+    ...(icon ? { icon: icon(option.value), iconOnly } : {}),
+  }));
+}
+
+function fromSegment<T extends string | number>(options: readonly StyleOption<T>[], value: string) {
+  return options.find((option) => String(option.value) === value)?.value;
+}
+
+function StyleSections({ view }: { view: StylePanelView }) {
+  const store = useEditorStoreApi();
+  const apply = (patch: StylePatch) => store.getState().applyStylePatch(patch);
+  const fields = new Set(view.fields.split(","));
+  const showText = fields.has("fontFamily") || fields.has("fontSize") || fields.has("textAlign");
+
+  const segmented = <T extends string | number>(
+    label: string,
+    options: readonly StyleOption<T>[],
+    value: T | typeof MIXED | undefined,
+    onPick: (value: T) => void,
+    icon?: (value: T) => ReactNode,
+    iconOnly = false,
+  ) => {
+    const current = mixedOrValue(value);
+    return (
+      <SegmentedControl
+        label={label}
+        size="sm"
+        keepCanvasFocus
+        className={styles.segmented}
+        options={segments(options, icon, iconOnly)}
+        value={current === null ? null : String(current)}
+        onChange={(next) => {
+          const picked = fromSegment(options, next);
+          if (picked !== undefined) onPick(picked);
+        }}
+      />
+    );
+  };
+
   return (
-    <section className={styles.section}>
-      <h3 className={styles.label}>
-        {label}
-        {mixed && <span className={styles.mixed}>Mixed</span>}
-      </h3>
-      {children}
-    </section>
+    <>
+      {fields.has("strokeColor") && (
+        <PanelSection title="Stroke" mixed={view.strokeColor === MIXED}>
+          <ColorField
+            field="strokeColor"
+            label="Stroke color"
+            options={STROKE_COLORS}
+            value={view.strokeColor}
+            onPick={(strokeColor) => apply({ strokeColor })}
+          />
+        </PanelSection>
+      )}
+      {fields.has("fillColor") && (
+        <PanelSection title="Background" mixed={view.fillColor === MIXED}>
+          <ColorField
+            field="fillColor"
+            label="Background color"
+            options={FILL_COLORS}
+            value={view.fillColor}
+            onPick={(fillColor) => apply({ fillColor })}
+          />
+        </PanelSection>
+      )}
+      {fields.has("strokeWidth") && (
+        <PanelSection title="Stroke width" mixed={view.strokeWidth === MIXED}>
+          {segmented(
+            "Stroke width",
+            STROKE_WIDTHS,
+            view.strokeWidth,
+            (strokeWidth) => apply({ strokeWidth }),
+            (width) => (
+              <LineIcon width={width} />
+            ),
+            true,
+          )}
+        </PanelSection>
+      )}
+      {fields.has("strokeStyle") && (
+        <PanelSection title="Stroke style" mixed={view.strokeStyle === MIXED}>
+          {segmented(
+            "Stroke style",
+            STROKE_STYLES,
+            view.strokeStyle,
+            (strokeStyle) => apply({ strokeStyle }),
+            (dash) => (
+              <LineIcon width={2} dash={dash} />
+            ),
+            true,
+          )}
+        </PanelSection>
+      )}
+      {fields.has("opacity") && (
+        <OpacitySlider
+          value={view.opacity}
+          onChange={(opacity) => apply({ opacity })}
+          onBegin={() => store.getState().beginHistoryGroup()}
+          onEnd={() => store.getState().endHistoryGroup()}
+        />
+      )}
+      {showText && (
+        <PanelSection title="Text">
+          {fields.has("fontFamily") && (
+            <PanelField label="Font" mixed={view.fontFamily === MIXED}>
+              {segmented("Font family", FONT_FAMILIES, view.fontFamily, (fontFamily) =>
+                apply({ fontFamily }),
+              )}
+            </PanelField>
+          )}
+          {fields.has("fontSize") && (
+            <PanelField label="Size" mixed={view.fontSize === MIXED}>
+              {segmented("Font size", FONT_SIZES, view.fontSize, (fontSize) => apply({ fontSize }))}
+            </PanelField>
+          )}
+          {fields.has("textAlign") && (
+            <PanelField label="Align" mixed={view.textAlign === MIXED}>
+              {segmented(
+                "Text align",
+                TEXT_ALIGNS,
+                view.textAlign,
+                (textAlign) => apply({ textAlign }),
+                (align) => (
+                  <AlignIcon align={align} />
+                ),
+                true,
+              )}
+            </PanelField>
+          )}
+        </PanelSection>
+      )}
+    </>
   );
 }
 
-// A mouse click must not leave focus on the button: Space (pan) and tool shortcuts keep
-// working. Keyboard users can still Tab to the buttons and press Enter.
-function keepFocusOff(event: MouseEvent<HTMLButtonElement>) {
-  event.preventDefault();
+interface ActionButton {
+  label: string;
+  icon: ReactNode;
+  action: ShortcutAction;
+  disabled?: boolean;
+  run: () => void;
 }
 
-function Choices<T extends string | number>({
-  label,
-  options,
-  value,
-  onPick,
-  render,
-}: {
-  label: string;
-  options: readonly StyleOption<T>[];
-  value: unknown;
-  onPick: (value: T) => void;
-  render: (option: StyleOption<T>) => ReactNode;
-}) {
+/** Layers and Actions: the same store actions the shortcuts call. */
+function SelectionActions({ view }: { view: StylePanelView }) {
+  const store = useEditorStoreApi();
+  const state = () => store.getState();
+  const layers: ActionButton[] = [
+    {
+      label: "Bring to front",
+      icon: <ArrowUpToLine size={16} />,
+      action: { type: "order", placement: "front" },
+      run: () => state().reorderSelected("front"),
+    },
+    {
+      label: "Bring forward",
+      icon: <ArrowUp size={16} />,
+      action: { type: "order", placement: "forward" },
+      run: () => state().reorderSelected("forward"),
+    },
+    {
+      label: "Send backward",
+      icon: <ArrowDown size={16} />,
+      action: { type: "order", placement: "backward" },
+      run: () => state().reorderSelected("backward"),
+    },
+    {
+      label: "Send to back",
+      icon: <ArrowDownToLine size={16} />,
+      action: { type: "order", placement: "back" },
+      run: () => state().reorderSelected("back"),
+    },
+  ];
+  const actions: ActionButton[] = [
+    {
+      label: "Duplicate",
+      icon: <Copy size={16} />,
+      action: { type: "duplicate" },
+      run: () => state().duplicateSelected(),
+    },
+    {
+      label: "Delete",
+      icon: <Trash2 size={16} />,
+      action: { type: "delete" },
+      // deleteSelected checks move, transform, point and text edits; the shortcut also
+      // refuses during a draft or erase, so the button refuses whenever the store is busy.
+      run: () => {
+        if (!state().isBusy()) state().deleteSelected();
+      },
+    },
+    {
+      label: "Group",
+      icon: <Group size={16} />,
+      action: { type: "group" },
+      disabled: !view.canGroup,
+      run: () => state().groupSelected(),
+    },
+    {
+      label: "Ungroup",
+      icon: <Ungroup size={16} />,
+      action: { type: "ungroup" },
+      disabled: !view.canUngroup,
+      run: () => state().ungroupSelected(),
+    },
+  ];
   return (
-    <div className={styles.choices} role="radiogroup" aria-label={label}>
-      {options.map((option) => {
-        const checked = option.value === value;
+    <>
+      <PanelSection title="Layers">
+        <ActionRow buttons={layers} />
+      </PanelSection>
+      <PanelSection title="Actions">
+        <ActionRow buttons={actions} />
+      </PanelSection>
+    </>
+  );
+}
+
+function ActionRow({ buttons }: { buttons: ActionButton[] }) {
+  return (
+    <div className={styles.actions}>
+      {buttons.map((button) => {
+        const keys = shortcutKeysFor(button.action);
         return (
-          <button
-            key={String(option.value)}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            aria-label={`${label}: ${option.label}`}
-            title={option.label}
-            data-value={String(option.value)}
-            className={styles.choice}
-            onMouseDown={keepFocusOff}
-            onClick={() => onPick(option.value)}
-          >
-            {render(option)}
-          </button>
+          <IconButton
+            key={button.label}
+            aria-label={button.label}
+            icon={button.icon}
+            size="sm"
+            variant="secondary"
+            tooltip
+            shortcut={keys.length > 0 ? keys : undefined}
+            keepCanvasFocus
+            disabled={button.disabled}
+            onClick={button.run}
+          />
         );
       })}
     </div>
-  );
-}
-
-/**
- * Shows the color as it will be DRAWN in the current theme (rule U2); the option value, the
- * stored color and the "checked" comparison stay the original.
- */
-function Swatch({ color }: { color: string }) {
-  const { resolved } = useTheme();
-  return (
-    <span
-      className={color === "transparent" ? `${styles.swatch} ${styles.transparent}` : styles.swatch}
-      style={color === "transparent" ? undefined : { background: themeColor(color, resolved) }}
-    />
-  );
-}
-
-function LineIcon({ width, dash = "solid" }: { width: number; dash?: string }) {
-  const dasharray = dash === "dashed" ? "5 3" : dash === "dotted" ? "1 3" : undefined;
-  return (
-    <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true">
-      <line
-        x1="3"
-        y1="8"
-        x2="21"
-        y2="8"
-        stroke="currentColor"
-        strokeWidth={width}
-        strokeDasharray={dasharray}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function AlignIcon({ align }: { align: "left" | "center" | "right" }) {
-  const lines = [16, 10, 14];
-  const x = (w: number) => (align === "left" ? 4 : align === "right" ? 20 - w : 12 - w / 2);
-  return (
-    <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true">
-      {lines.map((w, i) => (
-        <line
-          key={i}
-          x1={x(w)}
-          x2={x(w) + w}
-          y1={3 + i * 5}
-          y2={3 + i * 5}
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      ))}
-    </svg>
-  );
-}
-
-const OPACITY_COMMIT_INTERVAL_MS = 50;
-
-/**
- * Opacity slider: commits at most every 50 ms while it moves, and once more at the end of
- * the change (pointer release, pointercancel, blur or a keyboard change). One change is one
- * undo step: its commits run inside a history group.
- */
-function OpacitySlider({
-  value,
-  onChange,
-  onBegin,
-  onEnd,
-}: {
-  value: number | typeof MIXED | undefined;
-  onChange: (opacity: number) => void;
-  onBegin: () => void;
-  onEnd: () => void;
-}) {
-  const grouping = useRef(false);
-  const onEndRef = useRef(onEnd);
-  useEffect(() => {
-    onEndRef.current = onEnd;
-  }, [onEnd]);
-  const [local, setLocal] = useState<number | null>(null);
-  const pending = useRef<number | null>(null);
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
-
-  // Created on first use, in event handlers only (refs are never read during render).
-  const throttleRef = useRef<Throttle | null>(null);
-  const throttle = () =>
-    (throttleRef.current ??= createThrottle(() => {
-      if (pending.current !== null) onChangeRef.current(pending.current);
-    }, OPACITY_COMMIT_INTERVAL_MS));
-  useEffect(() => {
-    // Unmounting mid-drag (e.g. the selection changed) still commits the last value and
-    // closes the undo step.
-    return () => {
-      throttleRef.current?.flush();
-      if (grouping.current) onEndRef.current();
-    };
-  }, []);
-
-  const finish = () => {
-    throttle().flush();
-    pending.current = null;
-    setLocal(null);
-    if (grouping.current) {
-      grouping.current = false;
-      onEnd();
-    }
-  };
-
-  const mixed = value === MIXED;
-  const shown = local ?? (typeof value === "number" ? value : 100);
-
-  return (
-    <section className={styles.section}>
-      <h3 className={styles.label}>
-        Opacity
-        {mixed && local === null ? (
-          <span className={styles.mixed}>Mixed</span>
-        ) : (
-          <span className={styles.value}>{shown}</span>
-        )}
-      </h3>
-      <input
-        className={styles.slider}
-        type="range"
-        min={0}
-        max={100}
-        step={1}
-        value={shown}
-        aria-label="Opacity"
-        aria-valuetext={mixed && local === null ? "Mixed" : `${shown}%`}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          setLocal(next);
-          pending.current = next;
-          if (!grouping.current) {
-            grouping.current = true;
-            onBegin();
-          }
-          throttle().call();
-        }}
-        onPointerUp={finish}
-        onPointerCancel={finish}
-        onBlur={finish}
-        onKeyUp={finish}
-      />
-    </section>
   );
 }

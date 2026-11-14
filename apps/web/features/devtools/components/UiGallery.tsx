@@ -32,6 +32,7 @@ import { IconButton } from "@/shared/ui/IconButton";
 import { Kbd, KbdCombo } from "@/shared/ui/Kbd";
 import { Menu, type MenuEntry, type MenuPlacement } from "@/shared/ui/Menu";
 import { Modal } from "@/shared/ui/Modal";
+import { Popover } from "@/shared/ui/Popover";
 import modalStyles from "@/shared/ui/Modal.module.css";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Select } from "@/shared/ui/Select";
@@ -448,6 +449,57 @@ function Menus() {
   );
 }
 
+function PopoverForm({ close }: { close: () => void }) {
+  const [value, setValue] = useState("");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      className={styles.popoverForm}
+    >
+      <TextField id="g-popover-input" label="Name" value={value} onChange={setValue} />
+      <Button type="submit" size="sm">
+        Apply
+      </Button>
+    </form>
+  );
+}
+
+function Popovers() {
+  return (
+    <Section title="Popover">
+      <Row label="Placements">
+        {PLACEMENTS.map((placement) => (
+          <Popover
+            key={placement}
+            label={`Popover ${placement}`}
+            trigger={placement}
+            placement={placement}
+          >
+            {(close) => <PopoverForm close={close} />}
+          </Popover>
+        ))}
+      </Row>
+      <Row label="Icon-only, states">
+        <Popover label="More" trigger={<Plus size={14} />} triggerLabel="More options">
+          {(close) => <PopoverForm close={close} />}
+        </Popover>
+        <Popover label="Hover" trigger="Hover" data-preview="hover">
+          {(close) => <PopoverForm close={close} />}
+        </Popover>
+        <Popover label="Focus" trigger="Focus" data-preview="focus">
+          {(close) => <PopoverForm close={close} />}
+        </Popover>
+        <Popover label="Disabled" trigger="Disabled" disabled>
+          {(close) => <PopoverForm close={close} />}
+        </Popover>
+      </Row>
+    </Section>
+  );
+}
+
 function Display() {
   return (
     <Section title="Kbd, Badge, Avatar, Spinner, Skeleton">
@@ -607,6 +659,7 @@ export function UiGallery() {
       <Fields />
       <Choices />
       <Menus />
+      <Popovers />
       <Display />
       <Toasts />
       <Modals />

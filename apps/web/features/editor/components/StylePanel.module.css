@@ -1,100 +1,166 @@
-/* Left side, below the toolbar row, above the zoom controls (16 + 36 + 16 px). Scrolls on
-   short windows instead of overlapping them. */
+/* Tokens only (rule U1). Left side, between the main menu row (16 + 40 + 16 px from the top)
+   and the zoom/undo pill (16 + 46 + 16 px from the bottom). Scrolls on short windows
+   instead of covering either. */
 .panel {
+  --panel-top: calc(var(--space-4) + 40px + var(--space-4));
+  --panel-bottom-gap: calc(var(--space-4) + 46px + var(--space-4));
+
   position: absolute;
-  top: 72px;
-  left: 16px;
-  bottom: 72px;
-  width: 204px;
-  height: fit-content;
-  max-height: calc(100% - 144px);
-  overflow-y: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
+  top: var(--panel-top);
+  left: var(--space-4);
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  width: 232px;
+  max-height: calc(100% - var(--panel-top) - var(--panel-bottom-gap));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
-  font:
-    400 12px/1.3 system-ui,
-    sans-serif;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1.3;
   color: var(--text);
   user-select: none;
 }
 
-.section + .section {
-  margin-top: 10px;
+.collapsed {
+  width: auto;
+  border-radius: var(--radius-md);
 }
 
-.label {
+.header {
   display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.panel:not(.collapsed) .header {
+  border-bottom: 1px solid var(--border);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.section + .section {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.sectionHead,
+.fieldHead {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 600;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   color: var(--text-muted);
 }
 
+.field + .field {
+  margin-top: var(--space-2);
+}
+
+.fieldLabel {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
 .mixed {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--warning);
 }
 
 .value {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
 }
 
-.choices {
+.segmented {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  width: 100%;
 }
 
-.choice {
+.colorRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.swatches {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.swatchButton {
   display: grid;
   place-items: center;
-  min-width: 28px;
+  width: 28px;
   height: 28px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--text);
-  font: inherit;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   cursor: pointer;
 }
 
-.choice:hover {
+.swatchButton:hover {
   background: var(--bg-subtle);
 }
 
-.choice[aria-checked="true"] {
+.swatchButton[aria-checked="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
-  background: var(--accent-subtle);
 }
 
-.choice:focus-visible,
-.slider:focus-visible {
-  outline: 2px solid var(--focus-ring);
+.swatchButton:focus-visible,
+.slider:focus-visible,
+.hexInput:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 1px;
+}
+
+.moreButton {
+  flex: none;
 }
 
 .swatch {
   display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
 .transparent {
   background-color: var(--bg-surface);
   background-image:
-    linear-gradient(45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--border) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--border) 75%);
+    linear-gradient(45deg, var(--border-input) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--border-input) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--border-input) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--border-input) 75%);
   background-size: 8px 8px;
   background-position:
     0 0,
@@ -106,4 +172,51 @@
 .slider {
   width: 100%;
   margin: 0;
+  accent-color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.hexForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.hexRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hexInput {
+  width: 96px;
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  user-select: text;
+}
+
+.hexInput[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-faint);
+}
+
+.error {
+  margin: 0;
+  max-width: 220px;
+  color: var(--danger);
 }
