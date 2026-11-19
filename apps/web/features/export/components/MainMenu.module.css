@@ -5,88 +5,19 @@
   user-select: none;
 }
 
-.trigger {
-  display: grid;
-  place-items: center;
+/* The Menu trigger as a floating card (the menu itself is the shared Menu primitive).
+   Scoped under .root to win over the primitive's transparent icon-only look. */
+.root .trigger {
   width: 40px;
   height: 40px;
-  border: none;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
-  color: var(--text);
-  cursor: pointer;
 }
 
-.trigger:hover,
-.trigger[aria-expanded="true"] {
+.root .trigger:hover,
+.root .trigger[aria-expanded="true"] {
   background: var(--bg-subtle);
-}
-
-.trigger:focus-visible,
-.item:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.menu {
-  position: absolute;
-  top: 46px;
-  left: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 220px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-lg);
-}
-
-.items {
-  display: flex;
-  flex-direction: column;
-}
-
-/* TODO(U6.4): remove with the temporary theme toggles. Tokens only. */
-.themeRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-  padding: var(--space-2) var(--space-1) var(--space-1);
-  border-top: 1px solid var(--border);
-}
-
-.item {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font:
-    400 14px/1.2 system-ui,
-    sans-serif;
-  text-align: left;
-  cursor: pointer;
-}
-
-.item:hover:not(:disabled) {
-  background: var(--bg-subtle);
-}
-
-.item:disabled {
-  color: var(--text-faint);
-  cursor: default;
-}
-
-.key {
-  color: var(--text-faint);
-  font-size: 12px;
 }
 
 .input {

@@ -2,8 +2,8 @@
 
 import { useRef } from "react";
 import { useSession } from "@/features/auth";
+import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
-import modalStyles from "@/shared/ui/Modal.module.css";
 import { MembersList } from "./MembersList";
 import styles from "./ShareDialog.module.css";
 
@@ -27,9 +27,9 @@ export function MembersDialog({
         className={styles.dialog}
         initialFocusRef={closeRef}
         footer={
-          <button ref={closeRef} type="button" className={modalStyles.button} onClick={onClose}>
+          <Button ref={closeRef} variant="secondary" onClick={onClose}>
             Done
-          </button>
+          </Button>
         }
       >
         {user && (

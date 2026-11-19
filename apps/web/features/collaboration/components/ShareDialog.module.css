@@ -2,7 +2,7 @@
 .layer {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: var(--z-modal);
 }
 
 .dialog {
@@ -12,116 +12,54 @@
 .row {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 12px;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 
+/* The Switch primitive: the role label on the left, the switch on the right. */
 .rowHead {
-  display: flex;
-  align-items: center;
+  flex-direction: row-reverse;
   justify-content: space-between;
-  gap: 12px;
 }
 
 .rowLabel {
   font-weight: 500;
 }
 
-.switch {
-  flex: none;
-  position: relative;
-  width: 52px;
-  height: 30px;
-  padding: 0;
-  border: none;
-  border-radius: 15px;
-  background: var(--border-input);
-  cursor: pointer;
-}
-
-.switch::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--bg-surface);
-  transition: transform 120ms;
-}
-
-.switch[aria-checked="true"] {
-  background: var(--accent);
-}
-
-.switch[aria-checked="true"]::after {
-  transform: translateX(22px);
-}
-
-.switch:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.switch:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-/* The state is the knob position and color; the text is for forced-colors and readers. */
-.switchText {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .warning {
   margin: 0;
   color: var(--warning);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .expiry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.expiry select {
-  min-height: 32px;
-  font: inherit;
+  max-width: 220px;
 }
 
 .linkLine {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: var(--space-2);
 }
 
+/* Read-only link field: selects itself on focus; tokens in both themes. */
 .url {
   flex: 1;
   min-width: 0;
-  min-height: 34px;
-  padding: 4px 8px;
+  min-height: var(--hit-target);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-input);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   color: var(--text);
-  font:
-    13px/1.3 ui-monospace,
-    monospace;
+  font: var(--text-sm) / 1.3 var(--font-mono);
 }
 
 .url:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -130,58 +68,34 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--text-muted);
-  font-size: 13px;
-}
-
-.reset {
-  padding: 4px 0;
-  border: none;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.reset:disabled {
-  color: var(--text-faint);
-  cursor: default;
-}
-
-.reset:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  font-size: var(--text-sm);
 }
 
 /* Stays in the layout (never display: none) so the live region keeps announcing. */
 .copied {
   margin: 0;
   color: var(--success);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
-/* Touch screens: bigger targets, and the URL gets its own line. */
+/* Touch screens: bigger targets. */
 @media (pointer: coarse) {
-  .expiry select,
   .url {
-    min-height: 44px;
-  }
-
-  .reset {
-    min-height: 44px;
+    min-height: var(--hit-target-touch);
   }
 }
 
 @media (max-width: 420px) {
   .linkLine {
     flex-direction: column;
+    align-items: stretch;
   }
 }

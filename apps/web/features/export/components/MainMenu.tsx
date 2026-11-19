@@ -2,12 +2,23 @@
 
 import { IMAGE_MIME_TYPES, MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChangeEvent, MouseEvent } from "react";
+import type { ChangeEvent } from "react";
+import {
+  Copy,
+  Download,
+  FileImage,
+  FolderOpen,
+  ImagePlus,
+  LogIn,
+  Menu as MenuIcon,
+  UserPlus,
+} from "lucide-react";
 import {
   insertImageFiles,
   isTypingTarget,
   shortcutAction,
   selectHasContent,
+  shortcutKeysFor,
   addOffset,
   readSceneFile,
   replaceViewport,
@@ -20,6 +31,7 @@ import {
 import { copiedMessage, copyPng } from "../lib/copy-png";
 import { downloadBlob, exportFileName } from "../lib/download";
 import { recallOptions } from "../lib/export-options";
+import { mainMenuEntries } from "../lib/main-menu-entries";
 import { exportPng } from "../lib/png";
 import { ExportDialog } from "./ExportDialog";
 import { ImportDialog } from "./ImportDialog";
@@ -27,7 +39,12 @@ import type { ImportState } from "./ImportDialog";
 import styles from "./MainMenu.module.css";
 import { StatusMessage } from "@/shared/ui/StatusMessage";
 import type { Status } from "@/shared/ui/StatusMessage";
-import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { Menu, type MenuEntry } from "@/shared/ui/Menu";
+import { themeMenuEntry } from "@/shared/ui/theme-menu-entry";
+import { useTheme } from "@/shared/ui/ThemeProvider";
+
+/** The signed-in part of the main menu; null (the default) shows Sign in and Sign up. */
+export type MainMenuAccount = readonly MenuEntry[] | null;
 
 const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
   busy: "Finish the current action on the canvas first, then try again.",
@@ -43,27 +60,36 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
  * scene or the selection as PNG (PRD EXP-5; Ctrl/Cmd+C still copies elements) and inserts
  * images (PRD ED-3, one or several files, one undo step). A viewer can save and export (by
  * design in v1) but not open a file or insert images (both items are hidden).
+ *
+ * Built on the Menu primitive (U6.4, entries in mainMenuEntries): actions run in the click,
+ * a mouse close leaves focus on the canvas, a keyboard close returns it to the button. Below
+ * the file actions: the Theme row, then the account part (signed in) or Sign in / Sign up.
  */
-export function MainMenu({ size }: { size: Size }) {
+export function MainMenu({
+  size,
+  account = null,
+}: {
+  size: Size;
+  /** Signed-in account entries (Back to dashboard, Settings, Sign out); null on /draw. */
+  account?: MainMenuAccount;
+}) {
   const store = useEditorStoreApi();
   const canEdit = useEditorStore((state) => state.canEdit);
-  const [open, setOpen] = useState(false);
+  const { preference, setPreference } = useTheme();
   const [importState, setImportState] = useState<ImportState | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const hasContent = useEditorStore(selectHasContent);
   /** One copy at a time (double clicks). */
-  const copying = useRef(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [copying, setCopying] = useState(false);
+  // Held in state (callback refs), so the menu entries built during render read no refs.
+  const [fileInput, setFileInput] = useState<HTMLInputElement | null>(null);
+  const [imageInput, setImageInput] = useState<HTMLInputElement | null>(null);
   /** Bumped on every pick and on close, so a late read of an old file is ignored. */
   const readId = useRef(0);
   const dialogOpen = importState !== null || exportOpen;
 
   const save = () => {
-    setOpen(false);
     // Text being typed is saved first, so it is in the file.
     store.getState().endTextEdit();
     const file = serializeScene(store.getState().elements.values());
@@ -72,18 +98,16 @@ export function MainMenu({ size }: { size: Size }) {
   };
 
   const pickFile = () => {
-    setOpen(false);
     if (!store.getState().canEdit) return;
     store.getState().endTextEdit();
-    inputRef.current?.click();
+    fileInput?.click();
   };
 
   const pickImages = () => {
-    setOpen(false);
     if (!store.getState().canEdit) return;
     // Text being typed is saved first; an open edit would make the insert wait.
     store.getState().endTextEdit();
-    imageInputRef.current?.click();
+    imageInput?.click();
   };
 
   const onImages = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -95,7 +119,6 @@ export function MainMenu({ size }: { size: Size }) {
   };
 
   const openExport = () => {
-    setOpen(false);
     // Text being typed is saved first, so it is exported.
     store.getState().endTextEdit();
     setExportOpen(true);
@@ -105,9 +128,8 @@ export function MainMenu({ size }: { size: Size }) {
   // session's scale (at most 2x), background and padding. copyPng calls write() inside this
   // click (Safari's user gesture), so nothing is awaited before it.
   const copyAsPng = async () => {
-    setOpen(false);
-    if (copying.current) return;
-    copying.current = true;
+    if (copying) return;
+    setCopying(true);
     try {
       const { scale, background, padding } = recallOptions();
       const selectionOnly = store.getState().selectedIds.size > 0;
@@ -118,14 +140,14 @@ export function MainMenu({ size }: { size: Size }) {
           : { text: copiedMessage(scale, result.scale), error: false },
       );
     } finally {
-      copying.current = false;
+      setCopying(false);
     }
   };
   const dismissStatus = useCallback(() => setStatus(null), []);
 
   const closeExport = () => {
     setExportOpen(false);
-    buttonRef.current?.focus();
+    focusMainMenuTrigger();
   };
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -147,7 +169,7 @@ export function MainMenu({ size }: { size: Size }) {
   const closeDialog = () => {
     readId.current++;
     setImportState(null);
-    buttonRef.current?.focus();
+    focusMainMenuTrigger();
   };
 
   const confirm = (mode: ImportMode) => {
@@ -187,107 +209,49 @@ export function MainMenu({ size }: { size: Size }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  // The menu closes on a press outside it and on Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  const items = mainMenuEntries({
+    canEdit,
+    hasContent,
+    theme: themeMenuEntry(preference, setPreference),
+    account,
+    shortcuts: {
+      save: shortcutKeysFor({ type: "saveFile" }),
+      open: shortcutKeysFor({ type: "openFile" }),
+    },
+    actions: {
+      openFile: pickFile,
+      insertImage: pickImages,
+      saveFile: save,
+      exportImage: openExport,
+      copyPng: () => void copyAsPng(),
+      saveOpenText: () => store.getState().endTextEdit(),
+    },
+    icons: {
+      open: <FolderOpen size={16} />,
+      image: <ImagePlus size={16} />,
+      save: <Download size={16} />,
+      export: <FileImage size={16} />,
+      copy: <Copy size={16} />,
+      signIn: <LogIn size={16} />,
+      signUp: <UserPlus size={16} />,
+    },
+  });
 
   return (
     <>
-      <div ref={menuRef} className={styles.root} data-ui-overlay="">
-        <button
-          ref={buttonRef}
-          type="button"
-          className={styles.trigger}
-          onMouseDown={noFocus}
-          onClick={() => setOpen((value) => !value)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label="Main menu"
-          title="Main menu"
-        >
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" strokeWidth="1.6" />
-          </svg>
-        </button>
-        {open && (
-          <div className={styles.menu}>
-            <div className={styles.items} role="menu" aria-label="Main menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.item}
-                onMouseDown={noFocus}
-                onClick={save}
-              >
-                Save to file (JSON)
-                <span className={styles.key}>Ctrl/Cmd+S</span>
-              </button>
-              {canEdit && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.item}
-                  onMouseDown={noFocus}
-                  onClick={pickFile}
-                >
-                  Open file...
-                  <span className={styles.key}>Ctrl/Cmd+O</span>
-                </button>
-              )}
-              {canEdit && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.item}
-                  onMouseDown={noFocus}
-                  onClick={pickImages}
-                >
-                  Insert image...
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.item}
-                onMouseDown={noFocus}
-                onClick={openExport}
-              >
-                Export image...
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.item}
-                onMouseDown={noFocus}
-                onClick={() => void copyAsPng()}
-                disabled={!hasContent}
-              >
-                Copy as PNG
-              </button>
-            </div>
-            {/* TODO(U6.4): remove. Temporary theme toggles for testing U1.1; outside
-              role="menu" because radios are not menu items. */}
-            <div className={styles.themeRow}>
-              <ThemeToggle variant="segmented" overlay />
-              <ThemeToggle variant="icon" overlay />
-            </div>
-          </div>
-        )}
+      <div className={styles.root} data-ui-overlay="" {...{ [MAIN_MENU_ATTRIBUTE]: "" }}>
+        <Menu
+          label="Main menu"
+          iconOnly
+          keepCanvasFocus
+          trigger={<MenuIcon size={18} aria-hidden="true" />}
+          triggerClassName={styles.trigger}
+          items={items}
+        />
+        {/* The file inputs live outside the menu content, which unmounts when it closes:
+            Open file and Insert image call click() on them inside the menu click. */}
         <input
-          ref={inputRef}
+          ref={setFileInput}
           type="file"
           accept=".json,application/json"
           className={styles.input}
@@ -297,7 +261,7 @@ export function MainMenu({ size }: { size: Size }) {
         />
         {canEdit && (
           <input
-            ref={imageInputRef}
+            ref={setImageInput}
             type="file"
             accept={IMAGE_MIME_TYPES.join(",")}
             multiple
@@ -322,7 +286,12 @@ export function MainMenu({ size }: { size: Size }) {
   );
 }
 
-// Keep focus off the button so Space (pan) cannot press it again.
-function noFocus(event: MouseEvent<HTMLButtonElement>) {
-  event.preventDefault();
+/** Marks the main menu, so other overlays can return focus to its trigger. */
+const MAIN_MENU_ATTRIBUTE = "data-main-menu";
+
+/** Focuses the main menu button (after a dialog opened from the menu closes). */
+export function focusMainMenuTrigger(): void {
+  document
+    .querySelector<HTMLButtonElement>(`[${MAIN_MENU_ATTRIBUTE}] button[aria-haspopup="menu"]`)
+    ?.focus();
 }

@@ -61,9 +61,11 @@ apps/
     features/shell/       components/: AppShell (top bar: logo -> /dashboard, UserMenu), UserMenu
                           (Avatar + sanitized name, Dashboard, Theme radio row, Sign out; optional
                           beforeSignOut -> confirm Modal, Settings link); hooks/use-sign-out.ts
-                          (useSignOut: one at a time, error toast; used by UserMenu and settings);
-                          lib/sign-out.ts (signOutNeedsConfirm, signOutMessage). Not used by the
-                          editor yet (U6.4)
+                          (useSignOut: one at a time, error toast; used by UserMenu and settings),
+                          hooks/use-account-menu.tsx (useAccountMenu: the Sign out menu entry plus its
+                          unsaved-changes confirm and toast; used by UserMenu and, through
+                          CanvasSession, the editor main menu); lib/sign-out.ts (signOutNeedsConfirm,
+                          signOutMessage)
     features/settings/    components/SettingsPage (U5.3: Profile read-only, Appearance ThemeToggle,
                           Session sign out; Danger zone comes in 6.1)
     features/dashboard/   components/: Dashboard (U5.2: search, All/Owned/Shared, sort, grid/list,
@@ -75,8 +77,9 @@ apps/
                           (createRenameSession), canvas-filter.ts (visibleCanvases, emptyStateFor,
                           focusAfterRemoval, listIsCapped), view-cookie.ts (cookie "dashboard-view")
     features/collaboration/  components/: CanvasEditorPage (GET /canvases/:id, 404/401/retry) -> CanvasSession
-                          (WsAdapter, notices, fatal stops, beforeunload) -> EditorLoader with
-                          CanvasHeader (back, title, status label, PresenceList: avatars,
+                          (WsAdapter, notices, fatal stops, beforeunload; account menu entries via
+                          useAccountMenu -> EditorLoader account) -> EditorLoader with
+                          CanvasHeader (U6.4 floating pill: back icon, title, SaveStatus, PresenceList: avatars,
                           current user first, max 5 then +N; Share button for the OWNER ->
                           ShareDialog (shared Modal, one switch per role, then MembersList: role select,
                           Remove with confirm); MembersDialog for non-owners (read-only list, Leave)) + ThumbnailUploader
@@ -87,8 +90,10 @@ apps/
                           join failure mapping, dialog texts);
                           sync/: ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
                           status-label.ts (labels, delayed "Saving…")
-    features/workspace/   EditorLoader (dynamic, ssr: false; props: adapter?, header?) -> Editor
-                          (client only; mounts the editable UI only after the first load) -> Canvas
+    features/workspace/   EditorLoader (dynamic, ssr: false; props: adapter?, header?, account?) -> Editor
+                          (client only; mounts the editable UI only after the first load) -> Canvas;
+                          GuestHeader (/draw: SaveStatus "Saved in this browser" / "Could not save in
+                          this browser", the AI sign-in hint, Sign in; no session or auth imports)
     features/editor/      components/: Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; TextEditor (textarea);
                           RemoteCursors (overlay layer);
@@ -102,8 +107,9 @@ apps/
                           use-eraser-tool, use-select-tool,
                           use-text-tool (text tool, double-click, saving); use-cursor-broadcast;
                           handle-guard.ts; use-visible-ids (culled scene ids)
-    features/export/components/  MainMenu (save/open JSON, Ctrl/Cmd+S/O, Insert image...,
-                          Export image..., Copy as PNG),
+    features/export/components/  MainMenu (U6.4: Menu primitive, entries from lib/main-menu-entries.ts;
+                          save/open JSON, Ctrl/Cmd+S/O, Insert image..., Export image..., Copy as PNG,
+                          Theme row, account part or Sign in / Sign up; focusMainMenuTrigger),
                           ImportDialog, ExportDialog + ExportPreview (PNG
                           or SVG, live SVG preview); ExportStage (off-screen export stage)
     shared/ui/            primitives (U2, tokens only): Button (variants, sizes, loading, href ->
@@ -112,11 +118,14 @@ apps/
                           portal, flips/clamps), Popover (non-modal role=dialog, portal, data-ui-overlay,
                           Escape closes only it, focus back to the trigger), TextField (label, hint, error, trailing slot),
                           Select (native), Switch (role=switch), SegmentedControl (radios), Kbd,
-                          Badge, Avatar, Spinner, Skeleton, Logo (mark + APP_NAME); StatusMessage (toast on the shared
+                          Badge, Avatar, Spinner, Skeleton, SaveStatus (dot + role=status text), theme-menu-entry.tsx
+                          (themeMenuEntry: the Theme menuitemradio row), Logo (mark + APP_NAME); StatusMessage (toast on the shared
                           queue, same API), Modal (shared focus trap, Escape, scrolling body,
                           footer); ThemeProvider, ThemeToggle. keepCanvasFocus = data-ui-overlay
                           plus mousedown preventDefault
-    shared/ui/lib/        menu-nav.ts (nextMenuIndex), toast-queue.ts (one toast at a time,
+    shared/ui/lib/        menu-nav.ts (nextMenuIndex), menu-select.ts (runMenuSelection: close, then
+                          the action in the same tick; focus back to the trigger only after keyboard use),
+                          save-status.ts (saveStatusTone, guestSaveStatus), toast-queue.ts (one toast at a time,
                           sharedToastQueue), floating-position.ts (flip and clamp), overlay.ts
                           (overlayProps, cx), use-hydrated.ts, theme-cookie.ts,
                           theme-switching.ts, tokens.test.ts
@@ -396,7 +405,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). Next: U6.4 editor header, menus and share dialogs.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). U6.4 done: editor header pill, main menu on the Menu primitive (with the account entries), guest header, share and members dialogs and problem panels on the primitives. Next: U6.5 keyboard shortcuts dialog.
 
 Patterns every change must follow:
 

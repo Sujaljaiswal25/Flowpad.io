@@ -1,0 +1,35 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
+}
+
+.status[data-tone="success"] .dot {
+  background: var(--success);
+}
+
+.status[data-tone="warning"] .dot {
+  background: var(--warning);
+}
+
+/* A save failure is also said in the text color, not only the dot. */
+.status[data-alert] .label {
+  color: var(--warning);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

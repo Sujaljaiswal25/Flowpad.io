@@ -17,7 +17,7 @@ export { initials, presenceView } from "./lib/presence-view";
 export type { PresenceEntry } from "./lib/presence-view";
 export { effectiveRole } from "./lib/read-only-ui";
 export { selectHasContent } from "./lib/scene-selectors";
-export { isModalOpen, isTypingTarget, shortcutAction } from "./lib/shortcuts";
+export { isModalOpen, isTypingTarget, shortcutAction, shortcutKeysFor } from "./lib/shortcuts";
 export { generateStressScene } from "./lib/stress-scene";
 export type { StressLayout } from "./lib/stress-scene";
 export { fontMetrics, measureText, wrapText } from "./lib/text-measure";

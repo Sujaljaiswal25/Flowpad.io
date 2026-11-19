@@ -1,10 +1,10 @@
 .section {
-  margin: 16px 0 0;
+  margin: var(--space-4) 0 0;
 }
 
 .heading {
-  margin: 0 0 8px;
-  font-size: 15px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
 }
 
 .heading:focus {
@@ -20,21 +20,14 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 0;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
 }
 
 .avatar {
   flex: none;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .name {
@@ -51,77 +44,42 @@
 
 .role {
   flex: none;
-  min-height: 28px;
+  width: 120px;
 }
 
-.roleText {
-  flex: none;
-  color: var(--text-muted);
-}
-
+.roleText,
 .remove {
   flex: none;
-  min-height: 28px;
-  padding: 2px 8px;
-  border: 1px solid var(--danger-border);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--danger);
-  cursor: pointer;
-}
-
-.remove:focus-visible,
-.role:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.remove:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .confirm {
-  margin: 10px 0 0;
-  padding: 10px;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
   border: 1px solid var(--danger-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--danger-subtle);
 }
 
 .confirmButtons {
   display: flex;
-  gap: 8px;
-}
-
-.danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--bg-surface);
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .leave {
-  margin: 12px 0 0;
+  margin: var(--space-3) 0 0;
 }
 
 .loadError {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
+/* Always in the layout, so the polite region keeps announcing. */
 .status {
   min-height: 1em;
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--success);
-  font-size: 13px;
-}
-
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  font-size: var(--text-sm);
 }

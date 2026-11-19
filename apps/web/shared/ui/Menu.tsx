@@ -6,6 +6,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { floatingPosition } from "./lib/floating-position";
 import { firstFocusable, lastFocusable, nextMenuIndex, nextRadioIndex } from "./lib/menu-nav";
+import { runMenuSelection } from "./lib/menu-select";
 import { cx, overlayProps } from "./lib/overlay";
 import { useHydrated } from "./lib/use-hydrated";
 import { KbdCombo } from "./Kbd";
@@ -216,11 +217,12 @@ export function Menu({
     if (next !== -1) itemRefs.current[next]?.focus();
   };
 
-  const select = (entry: MenuEntry) => {
-    const hadFocus = menuRef.current?.contains(document.activeElement) ?? false;
-    close(hadFocus);
-    if (entry.kind === "item") entry.onSelect();
-  };
+  const select = (entry: MenuEntry) =>
+    runMenuSelection({
+      focusInMenu: menuRef.current?.contains(document.activeElement) ?? false,
+      close,
+      onSelect: entry.kind === "item" ? entry.onSelect : undefined,
+    });
 
   const noFocus = keepCanvasFocus ? (event: MouseEvent) => event.preventDefault() : undefined;
 

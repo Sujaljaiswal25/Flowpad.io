@@ -1,0 +1,28 @@
+/* Top right on /draw: clear of the main menu (top left) and the toolbar (top center). */
+.header {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100% - 32px);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.header > * {
+  flex: none;
+}
+
+/* The status may shrink (ellipsis) so nothing overflows sideways on phones. */
+.header > .status {
+  flex: 0 1 auto;
+  min-width: 0;
+}

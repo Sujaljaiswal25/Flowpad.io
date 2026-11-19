@@ -6,6 +6,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/shared/api/api";
 import { api } from "@/shared/api/api-client";
 import styles from "@/shared/ui/AuthForm.module.css";
 import { useSession } from "@/features/auth";
+import { Button } from "@/shared/ui/Button";
 import { CanvasProblem } from "./CanvasProblem";
 import { CanvasSession } from "./CanvasSession";
 
@@ -59,16 +60,15 @@ export function CanvasEditorPage({ canvasId }: { canvasId: string }) {
       <main className={styles.page}>
         <div className={styles.card} role="alert">
           <p>{state.message}</p>
-          <button
-            type="button"
-            className={styles.primary}
+          <Button
+            variant="primary"
             onClick={() => {
               setState({ status: "loading" });
               setAttempt((n) => n + 1);
             }}
           >
             Retry
-          </button>
+          </Button>
         </div>
       </main>
     );

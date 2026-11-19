@@ -37,6 +37,8 @@ const FORBIDDEN = [
   /\/auth\/me/,
   /shared\/api\/api-client/,
   /from "[^"]*api-client"/,
+  // The signed-in account menu (sign out) comes only from the canvas page (U6.4).
+  /from "@\/features\/(auth|shell)["/]/,
 ];
 
 describe("guest path", () => {

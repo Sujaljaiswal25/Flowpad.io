@@ -2,6 +2,7 @@
 
 import type { Role } from "@repo/common";
 import { useRouter } from "next/navigation";
+import { LayoutGrid, Settings } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/shared/api/api-client";
 import { config } from "@/shared/config";
@@ -9,6 +10,8 @@ import { createLeaveGuard, fatalOutcome } from "../lib/members";
 import { WsAdapter, type WsFatal } from "../sync/ws-adapter";
 import { useSession } from "@/features/auth";
 import { EditorLoader } from "@/features/workspace";
+import { focusMainMenuTrigger, type MainMenuAccount } from "@/features/export";
+import { signOutNeedsConfirm, useAccountMenu } from "@/features/shell";
 import { StatusMessage, type Status } from "@/shared/ui/StatusMessage";
 import { AiPanel } from "@/features/ai";
 import { CanvasHeader } from "./CanvasHeader";
@@ -41,6 +44,22 @@ export function CanvasSession({
   const [notice, setNotice] = useState<Status | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
   const [aiOpen, setAiOpen] = useState(false);
+  // Sign out from the main menu asks first while changes are not confirmed by the server:
+  // the same rule as the beforeunload warning below (the menu saves open text before this).
+  const { signOut, overlay: accountOverlay } = useAccountMenu({
+    beforeSignOut: () => signOutNeedsConfirm(adapter.status, adapter.hasUnsavedChanges()),
+    returnFocus: focusMainMenuTrigger,
+  });
+  const account: MainMenuAccount = [
+    {
+      kind: "link",
+      href: "/dashboard",
+      label: "Back to dashboard",
+      icon: <LayoutGrid size={16} />,
+    },
+    { kind: "link", href: "/settings", label: "Settings", icon: <Settings size={16} /> },
+    signOut,
+  ];
 
   useEffect(() => {
     const offNotice = adapter.subscribeNotice((text, kind) =>
@@ -100,6 +119,7 @@ export function CanvasSession({
   return (
     <EditorLoader
       adapter={adapter}
+      account={account}
       header={
         <>
           <CanvasHeader
@@ -115,6 +135,7 @@ export function CanvasSession({
           <AiPanel canvasId={canvasId} open={aiOpen} onClose={() => setAiOpen(false)} />
           <ThumbnailUploader canvasId={canvasId} adapter={adapter} />
           <StatusMessage status={notice} onDismiss={dismissNotice} />
+          {accountOverlay}
         </>
       }
     />

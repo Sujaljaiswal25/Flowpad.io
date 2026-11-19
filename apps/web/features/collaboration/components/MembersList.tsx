@@ -1,10 +1,10 @@
 "use client";
 
-import { colorForUser, readableTextColor, type Member, type MemberRole } from "@repo/common";
+import { colorForUser, type Member, type MemberRole } from "@repo/common";
+import { LogOut } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/api";
 import { api } from "@/shared/api/api-client";
-import { initials } from "@/features/editor";
 import {
   LEAVE_CONFIRM_TEXT,
   memberName,
@@ -16,7 +16,11 @@ import {
   withoutMember,
   withRole,
 } from "../lib/members";
+import { Avatar } from "@/shared/ui/Avatar";
+import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
 import modalStyles from "@/shared/ui/Modal.module.css";
+import { Select } from "@/shared/ui/Select";
 import styles from "./MembersList.module.css";
 
 interface MembersListProps {
@@ -153,9 +157,9 @@ export function MembersList({
           <p className={modalStyles.error} role="alert">
             {loadError}
           </p>
-          <button type="button" className={modalStyles.button} onClick={() => void load()}>
+          <Button variant="secondary" size="sm" onClick={() => void load()}>
             Retry
-          </button>
+          </Button>
         </div>
       ) : members === null ? (
         <p className={modalStyles.text} role="status">
@@ -185,9 +189,9 @@ export function MembersList({
               : LEAVE_CONFIRM_TEXT}
           </p>
           <div className={styles.confirmButtons}>
-            <button
-              type="button"
-              className={`${modalStyles.button} ${styles.danger}`}
+            <Button
+              variant="danger"
+              size="sm"
               onClick={() =>
                 void (confirming.kind === "remove" ? remove(confirming.member) : leave())
               }
@@ -195,29 +199,31 @@ export function MembersList({
               {confirming.kind === "remove"
                 ? `Remove ${memberName(confirming.member.name)}`
                 : "Leave canvas"}
-            </button>
-            <button
-              type="button"
-              className={modalStyles.button}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               // The confirmation just opened: focus the safe choice.
               autoFocus
               onClick={() => setConfirming(null)}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {!manage && onLeave && members !== null && !confirming && (
-        <button
-          type="button"
-          className={`${modalStyles.button} ${styles.leave}`}
+        <Button
+          variant="secondary"
+          size="sm"
+          className={styles.leave}
+          icon={<LogOut size={14} />}
           disabled={busyId !== null}
           onClick={() => setConfirming({ kind: "leave" })}
         >
           Leave canvas
-        </button>
+        </Button>
       )}
 
       {/* Always rendered, so changes are announced. */}
@@ -249,13 +255,9 @@ function MemberRow({ member, isSelf, manage, busy, onRole, onRemove }: MemberRow
   const editable = manage && member.role !== "OWNER";
   return (
     <li className={styles.row}>
-      {/* Initials, like the presence list (avatar images are not loaded). */}
-      <span
-        className={styles.avatar}
-        style={{ backgroundColor: color, color: readableTextColor(color) }}
-        aria-hidden="true"
-      >
-        {initials(name)}
+      {/* Initials, like the presence list; the name is the visible text next to it. */}
+      <span aria-hidden="true" className={styles.avatar}>
+        <Avatar name={name} color={color} size="sm" />
       </span>
       <span className={styles.name}>
         {name}
@@ -263,31 +265,32 @@ function MemberRow({ member, isSelf, manage, busy, onRole, onRemove }: MemberRow
       </span>
       {editable ? (
         <>
-          <label htmlFor={selectId} className={styles.visuallyHidden}>
-            Role for {name}
-          </label>
-          <select
+          <Select<"EDITOR" | "VIEWER">
             id={selectId}
+            label={`Role for ${name}`}
+            hideLabel
             className={styles.role}
-            value={member.role}
+            options={[
+              { value: "EDITOR", label: ROLE_LABELS.EDITOR },
+              { value: "VIEWER", label: ROLE_LABELS.VIEWER },
+            ]}
+            value={member.role === "VIEWER" ? "VIEWER" : "EDITOR"}
             disabled={busy}
-            onChange={(event) => onRole(event.target.value as MemberRole)}
-          >
-            <option value="EDITOR">{ROLE_LABELS.EDITOR}</option>
-            <option value="VIEWER">{ROLE_LABELS.VIEWER}</option>
-          </select>
-          <button
-            type="button"
+            onChange={onRole}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
             className={styles.remove}
             disabled={busy}
             aria-label={`Remove ${name}`}
             onClick={onRemove}
           >
             Remove
-          </button>
+          </Button>
         </>
       ) : (
-        <span className={styles.roleText}>{ROLE_LABELS[member.role]}</span>
+        <Badge className={styles.roleText}>{ROLE_LABELS[member.role]}</Badge>
       )}
     </li>
   );

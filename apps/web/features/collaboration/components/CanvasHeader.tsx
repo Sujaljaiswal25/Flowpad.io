@@ -1,11 +1,17 @@
 "use client";
 
 import type { Role } from "@repo/common";
+import { ArrowLeft, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { aiPanelVisible, AI_PANEL_ID } from "@/features/ai";
 import { effectiveRole, useEditorStore } from "@/features/editor";
 import type { SyncStatus } from "@/shared/sync/sync-adapter";
+import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
+import { saveStatusTone } from "@/shared/ui/lib/save-status";
+import { SaveStatus } from "@/shared/ui/SaveStatus";
 import { createDelayedStatus, STATUS_LABELS } from "../sync/status-label";
 import type { WsAdapter } from "../sync/ws-adapter";
 import styles from "./CanvasHeader.module.css";
@@ -27,7 +33,8 @@ interface CanvasHeaderProps {
 }
 
 /**
- * Back to the dashboard, the canvas title, the save status (role=status), presence, a
+ * A floating pill at the top right (U6.4): back to the dashboard (icon), the canvas title
+ * (truncates), the save status (dot + text, role=status), presence, a
  * "View only" badge for viewers and, for the owner, Share (links and members); for the
  * others, Members (read-only, with Leave). UX only: the server checks the role again. The
  * role follows room_state and role_changed live.
@@ -67,42 +74,52 @@ export function CanvasHeader({
   return (
     <>
       <header className={styles.header} data-ui-overlay="">
-        <Link href="/dashboard" className={styles.back}>
-          &larr; Dashboard
+        <Link
+          href="/dashboard"
+          className={styles.back}
+          aria-label="Back to dashboard"
+          title="Back to dashboard"
+          onMouseDown={keepCanvasFocus}
+        >
+          <ArrowLeft size={18} aria-hidden="true" />
         </Link>
         <span className={styles.title} title={title}>
           {title}
         </span>
-        <span className={styles.status} data-status={status} role="status" aria-live="polite">
-          {STATUS_LABELS[status]}
-        </span>
-        {role === "VIEWER" && <span className={styles.viewOnly}>View only</span>}
+        {/* The one status region of the header; the dot follows the delayed status. */}
+        <SaveStatus
+          className={styles.status}
+          label={STATUS_LABELS[status]}
+          tone={saveStatusTone(status)}
+        />
+        {role === "VIEWER" && <Badge>View only</Badge>}
         <PresenceList />
         {showAi && (
-          <button
-            type="button"
-            className={styles.ai}
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Sparkles size={14} />}
+            className={styles.button}
             aria-expanded={aiOpen}
             aria-controls={AI_PANEL_ID}
-            onMouseDown={(event) => event.preventDefault()}
+            onMouseDown={keepCanvasFocus}
             onClick={onAiToggle}
           >
             AI
-          </button>
+          </Button>
         )}
-        {
-          <button
-            ref={shareRef}
-            type="button"
-            className={styles.share}
-            aria-haspopup="dialog"
-            // Overlay buttons never keep focus after a mouse click (Space must not press them).
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setSharing(true)}
-          >
-            {canShare ? "Share" : "Members"}
-          </button>
-        }
+        <Button
+          ref={shareRef}
+          variant={canShare ? "primary" : "secondary"}
+          size="sm"
+          icon={canShare ? undefined : <Users size={14} />}
+          className={styles.button}
+          aria-haspopup="dialog"
+          onMouseDown={keepCanvasFocus}
+          onClick={() => setSharing(true)}
+        >
+          {canShare ? "Share" : "Members"}
+        </Button>
       </header>
       {sharing &&
         (canShare ? (
@@ -112,4 +129,10 @@ export function CanvasHeader({
         ))}
     </>
   );
+}
+
+// Overlay controls never keep focus after a mouse click (Space must not press them, and
+// the canvas keeps Ctrl/Cmd+C/V).
+function keepCanvasFocus(event: MouseEvent) {
+  event.preventDefault();
 }

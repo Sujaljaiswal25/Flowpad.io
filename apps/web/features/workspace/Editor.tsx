@@ -22,20 +22,23 @@ import {
 import type { SyncAdapter } from "@/shared/sync/sync-adapter";
 import { IS_DEV } from "@/shared/env-mode";
 import { DevTools } from "@/features/devtools";
-import { MainMenu } from "@/features/export";
+import { MainMenu, type MainMenuAccount } from "@/features/export";
+import { GuestHeader } from "./GuestHeader";
 import styles from "./Editor.module.css";
 
 export interface EditorProps {
   /** Where changes go. Defaults to a LocalAdapter (guest canvas in localStorage). */
   adapter?: SyncAdapter;
-  /** Extra overlay UI (the signed-in canvas header). */
+  /** Extra overlay UI (the signed-in canvas header; on /draw, shown inside the guest header). */
   header?: ReactNode;
+  /** Signed-in account entries for the main menu (U6.4); omitted on /draw (Sign in, Sign up). */
+  account?: MainMenuAccount;
 }
 
 // Client-only (loaded with ssr: false). Nothing editable is mounted until the adapter's
 // first scene is in the store (waitForLoad), so an empty scene can never be drawn on and
 // sent over the real one.
-export function Editor({ adapter: adapterProp, header }: EditorProps) {
+export function Editor({ adapter: adapterProp, header, account = null }: EditorProps) {
   const [{ adapter, store }] = useState(() => {
     const adapter: SyncAdapter = adapterProp ?? new LocalAdapter();
     // A guest scene lives in localStorage (about 5 MB), so guests get fewer images.
@@ -65,20 +68,21 @@ export function Editor({ adapter: adapterProp, header }: EditorProps) {
     <EditorStoreProvider store={store}>
       <div className={styles.root}>
         {loaded ? (
-          <EditorBody />
+          <EditorBody account={account} />
         ) : (
           <p className={styles.loading} role="status">
             Loading canvas…
           </p>
         )}
-        {header}
+        {/* A guest canvas (no adapter given) gets the guest header around the extra UI. */}
+        {adapterProp ? header : <GuestHeader adapter={adapter}>{header}</GuestHeader>}
       </div>
     </EditorStoreProvider>
   );
 }
 
 /** The editable UI, mounted once the scene is loaded (the container is measured from then). */
-function EditorBody() {
+function EditorBody({ account }: { account: MainMenuAccount }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const size = useContainerSize(containerRef);
   const canEdit = useEditorStore((state) => state.canEdit);
@@ -92,7 +96,7 @@ function EditorBody() {
   return (
     <>
       <Canvas containerRef={containerRef} size={size} />
-      <MainMenu size={size} />
+      <MainMenu size={size} account={account} />
       <Toolbar />
       {canEdit ? <StylePanel /> : <ReadOnlyHint />}
       <ConflictNotice />

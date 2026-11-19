@@ -1,6 +1,7 @@
 "use client";
 
 import type { ShareLinkResponse, ShareLinkRole } from "@repo/common";
+import { Copy, RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/api";
 import { api } from "@/shared/api/api-client";
@@ -16,7 +17,10 @@ import {
   type ShareExpiryChoice,
 } from "../lib/share-links";
 import { useSession } from "@/features/auth";
+import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
+import { Select } from "@/shared/ui/Select";
+import { Switch } from "@/shared/ui/Switch";
 import modalStyles from "@/shared/ui/Modal.module.css";
 import { MembersList } from "./MembersList";
 import styles from "./ShareDialog.module.css";
@@ -74,9 +78,9 @@ export function ShareDialog({ canvasId, onClose }: { canvasId: string; onClose()
         initialFocusRef={loadError ? closeRef : undefined}
         focusKey={links === null ? "loading" : "ready"}
         footer={
-          <button ref={closeRef} type="button" className={modalStyles.button} onClick={onClose}>
+          <Button ref={closeRef} variant="secondary" onClick={onClose}>
             Done
-          </button>
+          </Button>
         }
       >
         {loadError ? (
@@ -185,40 +189,30 @@ function ShareLinkRow({
 
   return (
     <section className={styles.row} aria-labelledby={labelId}>
-      <div className={styles.rowHead}>
-        <span id={labelId} className={styles.rowLabel}>
-          {label}
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-labelledby={labelId}
-          className={styles.switch}
-          disabled={busy}
-          onClick={toggle}
-        >
-          <span className={styles.switchText}>{on ? "On" : "Off"}</span>
-        </button>
-      </div>
+      {/* One switch per role: on creates the link, off revokes it; disabled while pending. */}
+      <Switch
+        className={styles.rowHead}
+        checked={on}
+        disabled={busy}
+        onChange={toggle}
+        label={
+          <span id={labelId} className={styles.rowLabel}>
+            {label}
+          </span>
+        }
+      />
 
       {role === "EDITOR" && <p className={styles.warning}>{EDITOR_LINK_WARNING}</p>}
 
-      <div className={styles.expiry}>
-        <label htmlFor={expiryId}>{on ? "Expiry after reset" : "Link expires"}</label>
-        <select
-          id={expiryId}
-          value={expiry}
-          disabled={busy}
-          onChange={(event) => setExpiry(event.target.value as ShareExpiryChoice)}
-        >
-          {SHARE_EXPIRY_CHOICES.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select<ShareExpiryChoice>
+        id={expiryId}
+        label={on ? "Expiry after reset" : "Link expires"}
+        className={styles.expiry}
+        options={SHARE_EXPIRY_CHOICES}
+        value={expiry}
+        disabled={busy}
+        onChange={setExpiry}
+      />
 
       {link && (
         <>
@@ -232,20 +226,21 @@ function ShareLinkRow({
               aria-label={`${label}: link`}
               onFocus={(event) => event.currentTarget.select()}
             />
-            <button type="button" className={modalStyles.button} onClick={copy}>
+            <Button variant="secondary" size="sm" icon={<Copy size={14} />} onClick={copy}>
               Copy
-            </button>
+            </Button>
           </div>
           <div className={styles.linkMeta}>
             <span>{describeExpiry(link.expiresAt, new Date())}</span>
-            <button
-              type="button"
-              className={styles.reset}
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RotateCcw size={14} />}
               disabled={busy}
               onClick={() => void issue(true)}
             >
               Reset link
-            </button>
+            </Button>
           </div>
         </>
       )}
