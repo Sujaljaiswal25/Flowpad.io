@@ -1,8 +1,20 @@
-import { createElement, validStylePatch } from "@repo/common";
-import type { CanvasElement } from "@repo/common";
+import { ELEMENT_LIMITS, createElement, validStylePatch } from "@repo/common";
+import type { CanvasElement, ElementOfType } from "@repo/common";
 import { describe, expect, it } from "vitest";
-import { MIXED, getCommonStyle, styleTarget } from "./style";
 import {
+  MIXED,
+  arrowheadChoice,
+  arrowheadForChoice,
+  cornerChoice,
+  getCommonStyle,
+  roundnessForCorner,
+  styleTarget,
+} from "./style";
+import {
+  ARROWHEADS,
+  CORNERS,
+  PILL_ROUNDNESS,
+  ROUNDED_RADIUS,
   FILL_COLORS,
   FONT_FAMILIES,
   FONT_SIZES,
@@ -90,6 +102,90 @@ describe("getCommonStyle", () => {
   it("uses the defaults for text fields a shape does not have yet", () => {
     const style = getCommonStyle([rect({ text: "a" }), rect({ text: "b", fontSize: 20 })]);
     expect(style.fontSize).toBe(20);
+  });
+});
+
+describe("corner and arrowhead choices (string ids, mapped to stored values)", () => {
+  it("offers Sharp, Rounded and Pill, and None, Arrow and Triangle", () => {
+    expect(CORNERS.map((c) => c.value)).toEqual(["sharp", "rounded", "pill"]);
+    expect(ARROWHEADS.map((h) => h.value)).toEqual(["none", "arrow", "triangle"]);
+    for (const option of [...CORNERS, ...ARROWHEADS]) expect(option.label).toBeTruthy();
+  });
+
+  it("maps each choice to a valid stored value", () => {
+    expect(CORNERS.map((c) => roundnessForCorner(c.value))).toEqual([
+      null,
+      ROUNDED_RADIUS,
+      PILL_ROUNDNESS,
+    ]);
+    expect(ROUNDED_RADIUS).toBe(12);
+    expect(PILL_ROUNDNESS).toBe(ELEMENT_LIMITS.maxCoordinate);
+    expect(ARROWHEADS.map((h) => arrowheadForChoice(h.value))).toEqual([null, "arrow", "triangle"]);
+    for (const c of CORNERS) {
+      const roundness = roundnessForCorner(c.value);
+      expect(validStylePatch({ roundness })).toEqual({ roundness });
+    }
+    for (const h of ARROWHEADS) {
+      const endArrowhead = arrowheadForChoice(h.value);
+      expect(validStylePatch({ endArrowhead })).toEqual({ endArrowhead });
+    }
+  });
+
+  it("maps stored values back: 0 and null are Sharp, any other radius below the pill Rounded", () => {
+    expect(cornerChoice(null)).toBe("sharp");
+    expect(cornerChoice(0)).toBe("sharp");
+    expect(cornerChoice(12)).toBe("rounded");
+    expect(cornerChoice(18)).toBe("rounded");
+    expect(cornerChoice(PILL_ROUNDNESS)).toBe("pill");
+    expect(arrowheadChoice(undefined)).toBe("none");
+    expect(arrowheadChoice(null)).toBe("none");
+    expect(arrowheadChoice("arrow")).toBe("arrow");
+    expect(arrowheadChoice("triangle")).toBe("triangle");
+  });
+});
+
+describe("getCommonStyle: corners and arrowheads", () => {
+  const rect = (roundness: number | null) => createElement({ type: "rectangle", roundness });
+  const arrow = (extra: Partial<ElementOfType<"arrow">> = {}) =>
+    createElement({
+      type: "arrow",
+      width: 10,
+      points: [
+        [0, 0],
+        [10, 0],
+      ],
+      ...extra,
+    });
+  const line = createElement({
+    type: "line",
+    width: 10,
+    points: [
+      [0, 0],
+      [10, 0],
+    ],
+  });
+
+  it("corners are computed over rectangles only, as choices", () => {
+    const ellipse = createElement({ type: "ellipse", roundness: PILL_ROUNDNESS });
+    expect(getCommonStyle([rect(12), rect(18)]).roundness).toBe("rounded");
+    expect(getCommonStyle([rect(null), rect(0)]).roundness).toBe("sharp");
+    expect(getCommonStyle([rect(null), ellipse]).roundness).toBe("sharp");
+    expect(getCommonStyle([rect(null), rect(PILL_ROUNDNESS)]).roundness).toBe(MIXED);
+    expect(getCommonStyle([ellipse, line]).roundness).toBeUndefined();
+  });
+
+  it("arrowheads are computed over arrows only (lines never count); missing = none", () => {
+    const plain = arrow({ endArrowhead: "arrow" });
+    expect(getCommonStyle([plain]).startArrowhead).toBe("none");
+    expect(
+      getCommonStyle([plain, arrow({ startArrowhead: null, endArrowhead: "arrow" })]),
+    ).toMatchObject({
+      startArrowhead: "none",
+      endArrowhead: "arrow",
+    });
+    expect(getCommonStyle([plain, line]).endArrowhead).toBe("arrow");
+    expect(getCommonStyle([plain, arrow({ endArrowhead: "triangle" })]).endArrowhead).toBe(MIXED);
+    expect(getCommonStyle([line, rect(null)]).startArrowhead).toBeUndefined();
   });
 });
 

@@ -3,6 +3,7 @@ import { MIN_DRAW_SIZE_PX } from "../editing/draw.js";
 import type { Binding, CanvasElement } from "../elements/element.js";
 import { getDiamondPoints } from "./geometry.js";
 import { sceneToLocal } from "./hit-test.js";
+import { clampedCornerRadius, nearestOnRoundedRect } from "./rounded-rect.js";
 import { linearPointsInScene, withScenePoints } from "../editing/linear-edit.js";
 import type { Point } from "./viewport.js";
 
@@ -35,30 +36,6 @@ function closestOnSegment(p: Point, a: Point, b: Point): Point {
       ? 0
       : Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / lengthSq));
   return { x: a.x + t * abx, y: a.y + t * aby };
-}
-
-/**
- * Rectangle with corner radius r (r = 0: sharp corners), local frame. A rounded rectangle is
- * the inner rectangle [r, w - r] x [r, h - r] grown by r, so outside the inner rectangle the
- * nearest outline point is r away from the nearest inner point; inside it, a straight side.
- */
-function nearestOnRoundedRect(p: Point, w: number, h: number, r: number): Point {
-  const q = {
-    x: Math.max(r, Math.min(w - r, p.x)),
-    y: Math.max(r, Math.min(h - r, p.y)),
-  };
-  const dx = p.x - q.x;
-  const dy = p.y - q.y;
-  const length = Math.hypot(dx, dy);
-  if (length > 0) return { x: q.x + (dx / length) * r, y: q.y + (dy / length) * r };
-  // Inside the inner rectangle: the nearest straight side.
-  const sides = [
-    { d: p.x, point: { x: 0, y: p.y } },
-    { d: w - p.x, point: { x: w, y: p.y } },
-    { d: p.y, point: { x: p.x, y: 0 } },
-    { d: h - p.y, point: { x: p.x, y: h } },
-  ];
-  return sides.reduce((best, side) => (side.d < best.d ? side : best)).point;
 }
 
 /**
@@ -109,9 +86,7 @@ function nearestLocal(element: BindableElement, p: Point): Point {
     }
     return best;
   }
-  // Konva clamps the corner radius to half the shorter side; so do we.
-  const radius = Math.max(0, Math.min(element.roundness ?? 0, w / 2, h / 2));
-  return nearestOnRoundedRect(p, w, h, radius);
+  return nearestOnRoundedRect(p, w, h, clampedCornerRadius(element.roundness, w, h));
 }
 
 /**

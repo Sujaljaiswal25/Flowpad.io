@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "../elements/element-factory.js";
+import { localToScene } from "./bounds.js";
 import { pointInElement } from "./hit-test.js";
 
 // strokeWidth 2 everywhere, so the outline band is tolerance + 1.
@@ -35,6 +36,104 @@ describe("pointInElement: rectangle", () => {
     expect(pointInElement(rotated, { x: 50, y: -15 }, 0)).toBe(true);
     expect(pointInElement(rotated, { x: 5, y: 30 }, 0)).toBe(false);
     expect(pointInElement(rotated, { x: 95, y: 30 }, 0)).toBe(false);
+  });
+});
+
+describe("pointInElement: rounded rectangle (follows the drawn outline)", () => {
+  // 200 x 100; a pill's radius is clamped to 50 (half the shorter side), like Konva.
+  const pill = createElement({
+    type: "rectangle",
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 100,
+    roundness: 10_000_000,
+  });
+  const filledPill = { ...pill, fillColor: "#a5d8ff" };
+  // A point on the circle around the left corner center (50, 50), at 45 degrees, `r` from it.
+  const onCorner = (r: number) => ({ x: 50 - r * Math.SQRT1_2, y: 50 - r * Math.SQRT1_2 });
+
+  it("transparent: hits on the curve, which is far from the box edges", () => {
+    // onCorner(50) is (14.6, 14.6): 14.6 from the box edges, so a box test misses it.
+    expect(pointInElement(pill, onCorner(50), T)).toBe(true);
+    expect(pointInElement(pill, onCorner(54), T)).toBe(true); // 4 outside, band 6
+    expect(pointInElement(pill, onCorner(57), T)).toBe(false); // 7 outside
+    expect(pointInElement(pill, onCorner(43), T)).toBe(false); // 7 inside
+    expect(pointInElement(pill, { x: 100, y: 50 }, T)).toBe(false);
+  });
+
+  it("transparent: the empty box corner outside the curve does not hit", () => {
+    expect(pointInElement(pill, { x: 3, y: 3 }, T)).toBe(false);
+  });
+
+  it("filled: the inside of the curve hits, the empty corner outside it does not", () => {
+    expect(pointInElement(filledPill, { x: 100, y: 50 }, T)).toBe(true);
+    expect(pointInElement(filledPill, onCorner(48), 0)).toBe(true);
+    expect(pointInElement(filledPill, { x: 3, y: 3 }, T)).toBe(false);
+    expect(pointInElement(filledPill, { x: 197, y: 97 }, T)).toBe(false);
+  });
+
+  it("holding text: the inside counts like a fill", () => {
+    const withText = { ...pill, text: "Hi" };
+    expect(pointInElement(withText, { x: 100, y: 50 }, T)).toBe(true);
+    expect(pointInElement(withText, { x: 3, y: 3 }, T)).toBe(false);
+  });
+
+  it("the band grows with the stroke width", () => {
+    const thick = { ...pill, strokeWidth: 6 }; // band T + 3 = 8
+    expect(pointInElement(thick, onCorner(57), T)).toBe(true);
+    expect(pointInElement(thick, onCorner(59), T)).toBe(false);
+  });
+
+  it("a fixed radius (12): the corner follows the arc", () => {
+    const rounded = createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      roundness: 12,
+      fillColor: "#a5d8ff",
+    });
+    // (1, 1) is 3.6 outside the arc around (12, 12): inside the box, not the shape.
+    expect(pointInElement(rounded, { x: 1, y: 1 }, 0)).toBe(false);
+    expect(pointInElement(rounded, { x: 4, y: 4 }, 0)).toBe(true);
+    expect(pointInElement(rounded, { x: 1, y: 1 }, T)).toBe(true); // within the outline band
+    expect(pointInElement(rounded, { x: 50, y: 0 }, 0)).toBe(true); // straight side
+  });
+
+  it("rotated: the same local points hit or miss", () => {
+    for (const angle of [Math.PI / 6, Math.PI / 2, 4]) {
+      const rotated = { ...pill, angle };
+      const rotatedFilled = { ...filledPill, angle };
+      const scene = (p: { x: number; y: number }) => localToScene(rotated, p);
+      expect(pointInElement(rotated, scene(onCorner(50)), T)).toBe(true);
+      expect(pointInElement(rotated, scene({ x: 3, y: 3 }), T)).toBe(false);
+      expect(pointInElement(rotated, scene({ x: 100, y: 50 }), T)).toBe(false);
+      expect(pointInElement(rotatedFilled, scene(onCorner(48)), 0)).toBe(true);
+      expect(pointInElement(rotatedFilled, scene({ x: 3, y: 3 }), T)).toBe(false);
+    }
+  });
+
+  it("sharp rectangles (null or 0) keep the box corners", () => {
+    for (const roundness of [null, 0]) {
+      const sharp = { ...filledPill, roundness };
+      expect(pointInElement(sharp, { x: 1, y: 1 }, 0)).toBe(true);
+      expect(pointInElement({ ...sharp, fillColor: "transparent" }, { x: 3, y: 3 }, T)).toBe(true);
+    }
+  });
+
+  it("only rectangles are rounded: text keeps its box", () => {
+    const text = createElement({
+      type: "text",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      text: "Hi",
+      roundness: 30,
+    });
+    expect(pointInElement(text, { x: 1, y: 1 }, 0)).toBe(true);
   });
 });
 

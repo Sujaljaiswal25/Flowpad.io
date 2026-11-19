@@ -40,6 +40,27 @@ describe("stylePanelView", () => {
     expect(view.fields).not.toContain("fontSize");
   });
 
+  it("shows Corners for the rectangle tool and Arrowheads for the arrow tool, as choices", () => {
+    const rectangle = stylePanelView(state([], [], "rectangle"));
+    expect(rectangle.fields.split(",")).toContain("roundness");
+    expect(rectangle.fields).not.toContain("Arrowhead");
+    expect(rectangle.roundness).toBe("sharp");
+
+    const arrow = stylePanelView(state([], [], "arrow"));
+    expect(arrow.fields).not.toContain("roundness");
+    expect(arrow.startArrowhead).toBe("none");
+    expect(arrow.endArrowhead).toBe("arrow");
+
+    for (const tool of ["line", "ellipse", "diamond", "freedraw"] as const) {
+      const view = stylePanelView(state([], [], tool));
+      expect(view.fields).not.toContain("roundness");
+      expect(view.fields).not.toContain("Arrowhead");
+    }
+
+    const pill = { ...DEFAULT_STYLE, roundness: 10_000_000 };
+    expect(stylePanelView(state([], [], "rectangle", pill)).roundness).toBe("pill");
+  });
+
   it("shows common values and MIXED for a selection", () => {
     const view = stylePanelView(
       state(

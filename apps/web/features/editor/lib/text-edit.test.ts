@@ -98,6 +98,18 @@ describe("textEditHit (double-click and text tool)", () => {
     expect(textEditHit([{ ...box, locked: true }], { x: 50, y: 30 }, 1)).toBeNull();
     expect(textEditHit([box], { x: 500, y: 500 }, 1)).toBeNull();
   });
+
+  it("the inside of a transparent pill counts, its empty box corner does not", () => {
+    const pill = createElement({
+      type: "rectangle",
+      id: "pill",
+      width: 200,
+      height: 100,
+      roundness: 10_000_000,
+    });
+    expect(textEditHit([pill], { x: 100, y: 50 }, 1)?.id).toBe("pill");
+    expect(textEditHit([pill], { x: 3, y: 3 }, 1)).toBeNull();
+  });
 });
 
 describe("newTextElement", () => {

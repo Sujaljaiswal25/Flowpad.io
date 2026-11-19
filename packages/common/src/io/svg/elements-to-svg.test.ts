@@ -45,6 +45,11 @@ describe("elementsToSvg: element types", () => {
     expect(body([make({ type: "rectangle", roundness: 12 })])).toContain(' rx="12"');
     expect(body([make({ type: "rectangle", roundness: 400 })])).toContain(' rx="25"');
     expect(body([make({ type: "rectangle", roundness: 0 })])).not.toContain("rx=");
+    // Pill: pre-clamped, and no ry (it defaults to rx), so SVG cannot clamp rx and ry
+    // separately and turn the stadium into an ellipse.
+    const pill = body([make({ type: "rectangle", roundness: 10_000_000 })]);
+    expect(pill).toContain(' rx="25"');
+    expect(pill).not.toContain("ry=");
   });
 
   it("ellipse", () => {
@@ -109,7 +114,7 @@ describe("elementsToSvg: element types", () => {
     expect(out).toMatch(/<polygon [^>]*fill="#1e1e1e"/); // triangle: closed and filled
     expect(out).toMatch(/<polyline [^>]*fill="none"/); // arrow: open chevron
     expect(out).toMatchInlineSnapshot(
-      `"<g transform="translate(10 20)"><path d="M0 0 L100 0" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="8.66,5 0,0 8.66,-5" fill="#1e1e1e" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="91.34,-5 100,0 91.34,5" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>"`,
+      `"<g transform="translate(10 20)"><path d="M0 0 L100 0" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="17.321,10 0,0 17.321,-10" fill="#1e1e1e" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="82.679,-10 100,0 82.679,10" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>"`,
     );
   });
 

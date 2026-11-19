@@ -88,4 +88,18 @@ describe("erasableAlong", () => {
     expect(erasableAlong([stroke], p(50, 50), p(50, 50), 1)).toEqual(["stroke"]);
     expect(erasableAlong([stroke], p(90, 10), p(90, 10), 1)).toEqual([]);
   });
+
+  it("a filled pill is erased inside its curve, not in the empty box corner", () => {
+    const pill = createElement({
+      type: "rectangle",
+      id: "pill",
+      width: 200,
+      height: 100,
+      roundness: 10_000_000,
+      fillColor: "#a5d8ff",
+    });
+    // (8, 8) is 9.4 outside the curve around (50, 50): beyond the 7-unit band.
+    expect(erasableAlong([pill], p(0, 0), p(8, 8), 1)).toEqual([]);
+    expect(erasableAlong([pill], p(0, 0), p(20, 20), 1)).toEqual(["pill"]);
+  });
 });

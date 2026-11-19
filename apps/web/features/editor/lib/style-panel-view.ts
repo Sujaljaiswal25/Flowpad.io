@@ -3,7 +3,7 @@ import type { CanvasElement } from "@repo/common";
 import type { CurrentStyle } from "../store/editor-store";
 import type { Tool } from "../store/tools";
 import { canGroup, canUngroup } from "./selection-actions";
-import { getCommonStyle, styleTarget, visibleFields } from "./style";
+import { getCommonStyle, panelValue, styleTarget, visibleFields } from "./style";
 import type { CommonStyle } from "./style";
 
 /**
@@ -33,7 +33,7 @@ export function stylePanelView(state: {
   const fields = [...visibleFields(target)].join(",");
   if (target.mode === "defaults") {
     const values: Record<string, unknown> = {};
-    for (const field of STYLE_FIELDS) values[field] = state.currentStyle[field];
+    for (const field of STYLE_FIELDS) values[field] = panelValue(field, state.currentStyle[field]);
     return {
       ...(values as CommonStyle),
       mode: "defaults",

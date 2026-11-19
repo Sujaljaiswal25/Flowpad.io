@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { ELEMENT_LIMITS } from "./element.js";
 import type { CanvasElement, ElementType } from "./element.js";
 
-// Style changes from the style panel (PRD ED-15, ED-16; LLD 3.1). Only these fields can be
-// changed, and each only on the element types where it means something.
+// Style changes from the style panel (PRD ED-15, ED-16, ED-17; LLD 3.1). Only these 11 fields
+// can be changed, and each only on the element types where it means something.
 
 export const STYLE_FIELDS = [
   "strokeColor",
@@ -13,6 +14,9 @@ export const STYLE_FIELDS = [
   "fontSize",
   "fontFamily",
   "textAlign",
+  "roundness",
+  "startArrowhead",
+  "endArrowhead",
 ] as const;
 export type StyleField = (typeof STYLE_FIELDS)[number];
 
@@ -20,6 +24,8 @@ export type StyleField = (typeof STYLE_FIELDS)[number];
 export const MIN_FONT_SIZE = 8;
 /** Font size used when an element has none yet. */
 export const DEFAULT_FONT_SIZE = 20;
+
+const ARROWHEAD = z.enum(["arrow", "triangle"]).nullable();
 
 const FIELD_SCHEMAS = {
   strokeColor: z
@@ -33,6 +39,10 @@ const FIELD_SCHEMAS = {
   fontSize: z.number().min(MIN_FONT_SIZE),
   fontFamily: z.string().min(1),
   textAlign: z.enum(["left", "center", "right"]),
+  // Corner radius: null is sharp; Konva and the SVG export clamp it to half the shorter side.
+  roundness: z.number().finite().min(0).max(ELEMENT_LIMITS.maxCoordinate).nullable(),
+  startArrowhead: ARROWHEAD,
+  endArrowhead: ARROWHEAD,
 } satisfies Record<StyleField, z.ZodType>;
 
 export type StylePatch = Partial<{ [K in StyleField]: z.infer<(typeof FIELD_SCHEMAS)[K]> }>;
@@ -40,12 +50,15 @@ export type StylePatch = Partial<{ [K in StyleField]: z.infer<(typeof FIELD_SCHE
 const STROKE = ["strokeColor", "strokeWidth", "strokeStyle"] as const;
 const FONT = ["fontSize", "fontFamily", "textAlign"] as const;
 
+const SHAPE = [...STROKE, "fillColor", "opacity", ...FONT] as const;
+const HEADS = ["startArrowhead", "endArrowhead"] as const;
+
 const FIELDS_BY_TYPE: Record<ElementType, readonly StyleField[]> = {
-  rectangle: STYLE_FIELDS,
-  diamond: STYLE_FIELDS,
-  ellipse: STYLE_FIELDS,
+  rectangle: [...SHAPE, "roundness"],
+  diamond: SHAPE,
+  ellipse: SHAPE,
   text: ["strokeColor", "opacity", ...FONT],
-  arrow: [...STROKE, "opacity", ...FONT],
+  arrow: [...STROKE, "opacity", ...FONT, ...HEADS],
   line: [...STROKE, "opacity"],
   freedraw: [...STROKE, "opacity"],
   image: ["opacity"],
@@ -70,7 +83,8 @@ export function validStylePatch(patch: Readonly<Record<string, unknown>>): Style
 /**
  * Copies of the elements with the patch applied, for those that actually change (their
  * version is untouched; commit bumps it). Unknown keys and invalid values are ignored, each
- * field lands only where styleFieldApplies, and tombstones are skipped. A text element whose
+ * field lands only where styleFieldApplies, and tombstones are skipped. A missing arrowhead
+ * equals null, so removing a head that is not there changes nothing. A text element whose
  * fontSize changes is scaled by the font-size ratio, keeping its top-left.
  */
 export function applyStyle(elements: Iterable<CanvasElement>, patch: StylePatch): CanvasElement[] {
@@ -84,7 +98,8 @@ export function applyStyle(elements: Iterable<CanvasElement>, patch: StylePatch)
     let didChange = false;
     for (const field of fields) {
       if (!styleFieldApplies(element.type, field)) continue;
-      if (next[field] === valid[field]) continue;
+      // A missing optional field (an arrowhead) means the same as null.
+      if ((next[field] ?? null) === valid[field]) continue;
       next[field] = valid[field];
       didChange = true;
     }

@@ -73,6 +73,18 @@ describe("createCuller", () => {
     expect(cull([arrow], view, new Set())).toEqual(["arrow"]);
   });
 
+  it("a huge roundness (pill) culls exactly like a sharp rectangle", () => {
+    const cull = createCuller(fakeMeasure);
+    const pill = { roundness: 10_000_000 };
+    const ordered = [
+      at("in", 100, 100, pill),
+      at("far", 5000, 5000, pill),
+      at("stroke", 1003, 500, { ...pill, strokeWidth: 8 }),
+      at("out", 1003, 500, pill),
+    ];
+    expect(cull(ordered, view, new Set())).toEqual(["in", "stroke"]);
+  });
+
   it("always keeps the given ids (selected, moving, edited), wherever they are", () => {
     const cull = createCuller(fakeMeasure);
     expect(cull([at("far", 5000, 5000)], view, new Set(["far"]))).toEqual(["far"]);

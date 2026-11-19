@@ -63,7 +63,8 @@ export function startDraft(
       // box is normalized on finish.
       return createElement({ type: "freedraw", ...base, points: [[0, 0]] }, existing);
     case "arrow":
-      // Missing arrowheads mean none (LLD 8.4), so the arrow tool sets the end head.
+      // Missing arrowheads mean none (LLD 8.4), so the arrow tool always sets both heads
+      // explicitly from currentStyle (by default: none at the start, an open end head).
       return createElement(
         {
           type: "arrow",
@@ -72,7 +73,8 @@ export function startDraft(
             [0, 0],
             [0, 0],
           ],
-          endArrowhead: "arrow",
+          startArrowhead: style.startArrowhead,
+          endArrowhead: style.endArrowhead,
         },
         existing,
       );

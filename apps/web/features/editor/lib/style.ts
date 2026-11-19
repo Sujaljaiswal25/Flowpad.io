@@ -3,6 +3,8 @@ import type { CanvasElement, ElementType, StyleField, StylePatch } from "@repo/c
 import type { Tool } from "../store/tools";
 import { isDrawTool } from "./draw-tool";
 import { DEFAULT_FONT_STACK } from "./fonts";
+import { PILL_ROUNDNESS, ROUNDED_RADIUS } from "./style-options";
+import type { ArrowheadChoice, CornerChoice } from "./style-options";
 
 // What the style panel shows: which elements or defaults it edits, and the common value of
 // each field (or MIXED).
@@ -10,11 +12,54 @@ import { DEFAULT_FONT_STACK } from "./fonts";
 export const MIXED = Symbol("mixed");
 export type Mixed = typeof MIXED;
 
-export type CommonStyle = { [K in StyleField]?: StylePatch[K] | Mixed };
+type Arrowhead = StylePatch["endArrowhead"];
+
+/** The corner choice a stored radius shows as: null or 0 Sharp, the pill value Pill, else Rounded. */
+export function cornerChoice(roundness: number | null | undefined): CornerChoice {
+  if (!roundness) return "sharp";
+  return roundness >= PILL_ROUNDNESS ? "pill" : "rounded";
+}
+
+/** The stored radius for a corner choice. */
+export function roundnessForCorner(choice: CornerChoice): number | null {
+  if (choice === "sharp") return null;
+  return choice === "pill" ? PILL_ROUNDNESS : ROUNDED_RADIUS;
+}
+
+/** The arrowhead choice of a stored head (missing and null are both None). */
+export function arrowheadChoice(head: Arrowhead | undefined): ArrowheadChoice {
+  return head ?? "none";
+}
+
+/** The stored head for an arrowhead choice. */
+export function arrowheadForChoice(choice: ArrowheadChoice): Arrowhead {
+  return choice === "none" ? null : choice;
+}
+
+/** What the panel shows for a stored value: corners and heads as choice ids, the rest as is. */
+export function panelValue(field: StyleField, value: unknown): unknown {
+  if (field === "roundness") return cornerChoice(value as number | null | undefined);
+  if (field === "startArrowhead" || field === "endArrowhead") {
+    return arrowheadChoice(value as Arrowhead | undefined);
+  }
+  return value;
+}
+
+/** Panel values: corners and arrowheads are choice ids, never null. */
+type PanelValue<K extends StyleField> = K extends "roundness"
+  ? CornerChoice
+  : K extends "startArrowhead" | "endArrowhead"
+    ? ArrowheadChoice
+    : StylePatch[K];
+
+export type CommonStyle = { [K in StyleField]?: PanelValue<K> | Mixed };
 
 /** The value an element effectively uses (renderer defaults for missing text fields). */
 function effectiveValue(element: CanvasElement, field: StyleField): unknown {
   const value = (element as Record<string, unknown>)[field];
+  if (field === "roundness" || field === "startArrowhead" || field === "endArrowhead") {
+    return panelValue(field, value);
+  }
   if (value !== undefined) return value;
   if (field === "fontSize") return DEFAULT_FONT_SIZE;
   if (field === "fontFamily") return DEFAULT_FONT_STACK;

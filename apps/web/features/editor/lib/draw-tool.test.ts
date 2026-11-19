@@ -3,6 +3,7 @@ import type { CanvasElement } from "@repo/common";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_STYLE } from "../store/editor-store";
 import { DRAW_TOOLS, finishDraft, isDrawTool, startDraft, updateDraft } from "./draw-tool";
+import { newTextElement } from "./text-edit";
 
 const origin = { x: 100, y: 100 };
 const style = { ...DEFAULT_STYLE, strokeColor: "#e03131", fillColor: "#ffc9c9", strokeWidth: 4 };
@@ -45,11 +46,11 @@ describe("startDraft", () => {
     expect(startDraft("ellipse", origin, style, existing).zIndex).toBe(8);
   });
 
-  it("gives arrows an end arrowhead and lines none", () => {
-    const arrow = startDraft("arrow", origin, style, []);
-    const line = startDraft("line", origin, style, []);
+  it("gives arrows an end arrowhead by default and lines none", () => {
+    const arrow = startDraft("arrow", origin, DEFAULT_STYLE, []);
+    const line = startDraft("line", origin, DEFAULT_STYLE, []);
     expect(arrow).toMatchObject({ endArrowhead: "arrow" });
-    expect(arrow).not.toHaveProperty("startArrowhead");
+    expect(arrow).toMatchObject({ startArrowhead: null });
     expect(line).not.toHaveProperty("endArrowhead");
     expect(line).toMatchObject({
       points: [
@@ -57,6 +58,43 @@ describe("startDraft", () => {
         [0, 0],
       ],
     });
+  });
+});
+
+describe("startDraft: corners and arrowheads from currentStyle", () => {
+  const chosen = {
+    ...DEFAULT_STYLE,
+    roundness: 12,
+    startArrowhead: "triangle" as const,
+    endArrowhead: null,
+  };
+
+  it("only the rectangle tool uses roundness", () => {
+    expect(startDraft("rectangle", origin, chosen, []).roundness).toBe(12);
+    for (const tool of ["ellipse", "diamond", "line", "arrow", "freedraw"] as const) {
+      expect(startDraft(tool, origin, chosen, []).roundness).toBeNull();
+    }
+  });
+
+  it("the text tool ignores roundness and the heads", () => {
+    const text = newTextElement(origin, chosen, []);
+    expect(text.roundness).toBeNull();
+    expect(text).not.toHaveProperty("startArrowhead");
+    expect(text).not.toHaveProperty("endArrowhead");
+  });
+
+  it("arrows use the chosen heads, and a None end sticks", () => {
+    const arrow = startDraft("arrow", origin, chosen, []);
+    expect(arrow).toMatchObject({ startArrowhead: "triangle", endArrowhead: null });
+    expect(canvasElementSchema.safeParse(arrow).success).toBe(true);
+  });
+
+  it("lines and every other tool never get heads", () => {
+    for (const tool of ["line", "rectangle", "ellipse", "diamond", "freedraw"] as const) {
+      const draft = startDraft(tool, origin, chosen, []);
+      expect(draft).not.toHaveProperty("startArrowhead");
+      expect(draft).not.toHaveProperty("endArrowhead");
+    }
   });
 });
 

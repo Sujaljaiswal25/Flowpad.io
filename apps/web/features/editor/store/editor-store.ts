@@ -106,10 +106,14 @@ export interface CurrentStyle {
   strokeWidth: number;
   strokeStyle: "solid" | "dashed" | "dotted";
   opacity: number;
+  /** Rectangles only (the rectangle tool). */
   roundness: number | null;
   fontSize: number;
   fontFamily: string;
   textAlign: "left" | "center" | "right";
+  /** Arrows only (the arrow tool); null is no head. */
+  startArrowhead: "arrow" | "triangle" | null;
+  endArrowhead: "arrow" | "triangle" | null;
 }
 
 export const DEFAULT_STYLE: CurrentStyle = {
@@ -122,6 +126,9 @@ export const DEFAULT_STYLE: CurrentStyle = {
   fontSize: DEFAULT_FONT_SIZE,
   fontFamily: DEFAULT_FONT_STACK,
   textAlign: "left",
+  // Until the user picks heads, arrows get an open end head (LLD 8.4: missing means none).
+  startArrowhead: null,
+  endArrowhead: "arrow",
 };
 
 /** Commit interval while moving, so collaborators see live movement (LLD 8.5 item 4). */

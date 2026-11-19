@@ -19,6 +19,9 @@ const APP_URL = process.argv[2] ?? "http://localhost:3000/draw";
 const SCALE = 2;
 /** A channel difference above this counts as a differing pixel (anti-aliasing is below). */
 const THRESHOLD = 40;
+/** Pass limits, fixed before the U6.3 run: share of differing pixels, largest region (2x). */
+const MAX_DIFFERING_PERCENT = 0.05;
+const MAX_REGION_PX = 40;
 
 const el = (input: Record<string, unknown>) => createElement(input as never) as CanvasElement;
 let z = 0;
@@ -270,7 +273,53 @@ function fixture(): CanvasElement[] {
       src: gradientPng(64, 32),
       zIndex: next(),
     }),
+    ...cornersAndHeads(),
   ];
+}
+
+/** "Pill": the corner radius the style panel stores (clamped to half the shorter side). */
+const PILL = 10_000_000;
+const HEADS = [null, "arrow", "triangle"] as const;
+
+/** Task U6.3: Sharp, Rounded and Pill corners (wide, tall, rotated) and all 9 head pairs. */
+function cornersAndHeads(): CanvasElement[] {
+  const corners = [
+    { id: "sharp", x: 20, y: 600, width: 150, height: 80, roundness: null },
+    { id: "rounded12", x: 200, y: 600, width: 150, height: 80, roundness: 12 },
+    { id: "pill-wide", x: 380, y: 610, width: 240, height: 60, roundness: PILL },
+    { id: "pill-tall", x: 650, y: 570, width: 56, height: 170, roundness: PILL },
+    { id: "pill-rotated", x: 740, y: 620, width: 200, height: 70, roundness: PILL, angle: 0.5 },
+  ].map(({ id, ...box }, i) =>
+    el({
+      type: "rectangle",
+      id,
+      ...box,
+      fillColor: i % 2 ? "#a5d8ff" : "transparent",
+      strokeWidth: i === 2 ? 4 : 2,
+      zIndex: next(),
+    }),
+  );
+  const heads = HEADS.flatMap((start, row) =>
+    HEADS.map((end, col) =>
+      el({
+        type: "arrow",
+        id: `heads-${start ?? "none"}-${end ?? "none"}`,
+        x: 40 + col * 240,
+        y: 800 + row * 70,
+        width: 170,
+        height: 30,
+        strokeWidth: row === 2 ? 3 : 2,
+        points: [
+          [0, 30],
+          [170, 0],
+        ],
+        startArrowhead: start,
+        endArrowhead: end,
+        zIndex: next(),
+      }),
+    ),
+  );
+  return [...corners, ...heads];
 }
 
 async function exportFile(page: Page, format: "PNG" | "SVG"): Promise<Buffer> {
@@ -285,6 +334,8 @@ async function exportFile(page: Page, format: "PNG" | "SVG"): Promise<Buffer> {
     dialog.getByRole("button", { name: `Export ${format}` }).click(),
   ]);
   const path = await download.path();
+  // The dialog stays open after an export (task 2.4, "Saved ..."): close it.
+  await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   return readFileSync(path);
 }
@@ -447,7 +498,12 @@ async function run(page: Page) {
     `differing       ${result.differing} px = ${percent.toFixed(3)}% (channel delta > ${THRESHOLD})`,
   );
   console.log(`largest region  ${result.largestRegion} px (8-connected)`);
+  const pass = percent < MAX_DIFFERING_PERCENT && result.largestRegion < MAX_REGION_PX;
+  console.log(
+    `result          ${pass ? "PASS" : "FAIL"} (limits: < ${MAX_DIFFERING_PERCENT}%, region < ${MAX_REGION_PX} px)`,
+  );
   console.log(`images          ${outDir}`);
+  if (!pass) process.exitCode = 1;
 }
 
 main().catch((error: unknown) => {

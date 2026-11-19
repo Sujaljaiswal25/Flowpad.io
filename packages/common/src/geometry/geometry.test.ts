@@ -131,10 +131,10 @@ describe("getArrowheadPoints", () => {
     [100, 0],
   ];
 
-  it("sizes the head as max(10, 4 x strokeWidth)", () => {
-    expect(arrowheadSize(1)).toBe(10);
-    expect(arrowheadSize(2)).toBe(10);
-    expect(arrowheadSize(4)).toBe(16);
+  it("sizes the head as max(20, 6 x strokeWidth)", () => {
+    expect(arrowheadSize(1)).toBe(20);
+    expect(arrowheadSize(2)).toBe(20);
+    expect(arrowheadSize(4)).toBe(24);
   });
 
   it("puts the tip at the end point, with wings behind it at +-30 degrees", () => {

@@ -632,6 +632,43 @@ describe("applyStylePatch", () => {
     expect(store.getState().draft).toMatchObject({ strokeColor: "#1971c2", strokeWidth: 4 });
   });
 
+  it("corners and arrowheads: one commit and one undo step per change", () => {
+    const arrow = createElement({
+      type: "arrow",
+      id: "ar",
+      width: 10,
+      points: [
+        [0, 0],
+        [10, 0],
+      ],
+      endArrowhead: "arrow",
+    });
+    const { store, sent } = setup([a, b, line, arrow]);
+    store.getState().setSelection(["a", "b", "l", "ar"]);
+    store.getState().applyStylePatch({ roundness: 10_000_000 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.map((el) => el.id)).toEqual(["a"]);
+    store.getState().applyStylePatch({ startArrowhead: "triangle", endArrowhead: null });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.map((el) => el.id)).toEqual(["ar"]);
+    expect(store.getState().elements.get("ar")).toMatchObject({
+      startArrowhead: "triangle",
+      endArrowhead: null,
+    });
+    expect(store.getState().currentStyle).toMatchObject({
+      roundness: 10_000_000,
+      startArrowhead: "triangle",
+      endArrowhead: null,
+    });
+    store.getState().undo();
+    // Back to the original copy, which had no start head at all (missing = none).
+    expect(store.getState().elements.get("ar")).toMatchObject({ endArrowhead: "arrow" });
+    expect(store.getState().elements.get("ar")).not.toHaveProperty("startArrowhead");
+    expect(store.getState().elements.get("a")?.roundness).toBe(10_000_000);
+    store.getState().undo();
+    expect(store.getState().elements.get("a")?.roundness).toBeNull();
+  });
+
   it("commits nothing when nothing changes, and ignores fields that do not apply", () => {
     const { store, sent } = setup([b, line]);
     store.getState().setSelection(["b", "l"]);

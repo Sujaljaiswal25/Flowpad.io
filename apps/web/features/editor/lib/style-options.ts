@@ -1,3 +1,4 @@
+import { ELEMENT_LIMITS } from "@repo/common";
 import { FONT_STACKS } from "./fonts";
 
 // Every choice the style panel offers, in one place (PRD ED-15, ED-16).
@@ -62,4 +63,29 @@ export const TEXT_ALIGNS: readonly StyleOption<"left" | "center" | "right">[] = 
   { value: "left", label: "Left" },
   { value: "center", label: "Center" },
   { value: "right", label: "Right" },
+];
+
+// Corners (rectangles) and arrowheads (arrows): the panel uses string ids; lib/style.ts maps
+// them to the stored values below (PRD ED-17).
+
+/** "Rounded": a fixed corner radius in scene units. */
+export const ROUNDED_RADIUS = 12;
+/**
+ * "Pill": the largest valid radius. Konva, the SVG export and the geometry clamp it to half
+ * the shorter side, so the ends are half circles at any legal size.
+ */
+export const PILL_ROUNDNESS = ELEMENT_LIMITS.maxCoordinate;
+
+export type CornerChoice = "sharp" | "rounded" | "pill";
+export const CORNERS: readonly StyleOption<CornerChoice>[] = [
+  { value: "sharp", label: "Sharp" },
+  { value: "rounded", label: "Rounded" },
+  { value: "pill", label: "Pill" },
+];
+
+export type ArrowheadChoice = "none" | "arrow" | "triangle";
+export const ARROWHEADS: readonly StyleOption<ArrowheadChoice>[] = [
+  { value: "none", label: "None" },
+  { value: "arrow", label: "Arrow" },
+  { value: "triangle", label: "Triangle" },
 ];

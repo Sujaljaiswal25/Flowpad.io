@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasElementSchema, elementTypeSchema } from "./element.js";
+import { ELEMENT_LIMITS, canvasElementSchema, elementTypeSchema } from "./element.js";
 import type { CanvasElement } from "./element.js";
 import { createElement } from "./element-factory.js";
 import { MIN_FONT_SIZE, STYLE_FIELDS, applyStyle, styleFieldApplies } from "./style.js";
@@ -28,13 +28,16 @@ const text = () =>
   });
 
 describe("styleFieldApplies", () => {
-  it("lists exactly the 8 style fields", () => {
+  it("lists exactly the 11 style fields", () => {
     expect([...STYLE_FIELDS].sort()).toEqual(
       [
+        "endArrowhead",
         "fillColor",
         "fontFamily",
         "fontSize",
         "opacity",
+        "roundness",
+        "startArrowhead",
         "strokeColor",
         "strokeStyle",
         "strokeWidth",
@@ -43,9 +46,23 @@ describe("styleFieldApplies", () => {
     );
   });
 
-  it("closed shapes take every field", () => {
+  it("closed shapes take every field except the heads; only rectangles take roundness", () => {
     for (const type of ["rectangle", "diamond", "ellipse"] as const) {
-      for (const field of STYLE_FIELDS) expect(styleFieldApplies(type, field)).toBe(true);
+      for (const field of STYLE_FIELDS) {
+        const expected =
+          field === "roundness"
+            ? type === "rectangle"
+            : field !== "startArrowhead" && field !== "endArrowhead";
+        expect(styleFieldApplies(type, field)).toBe(expected);
+      }
+    }
+  });
+
+  it("roundness applies to rectangles only, the heads to arrows only (never lines)", () => {
+    for (const type of elementTypeSchema.options) {
+      expect(styleFieldApplies(type, "roundness")).toBe(type === "rectangle");
+      expect(styleFieldApplies(type, "startArrowhead")).toBe(type === "arrow");
+      expect(styleFieldApplies(type, "endArrowhead")).toBe(type === "arrow");
     }
   });
 
@@ -104,7 +121,7 @@ describe("applyStyle", () => {
       x: 999,
       id: "hacked",
       version: 99,
-      roundness: 30,
+      startArrowhead: "arrow",
       isDeleted: true,
     } as never;
     const [changed] = applyStyle([r], patch);
@@ -113,9 +130,9 @@ describe("applyStyle", () => {
       x: r.x,
       id: "r",
       version: r.version,
-      roundness: null,
       isDeleted: false,
     });
+    expect(changed).not.toHaveProperty("startArrowhead");
   });
 
   it("applies each field only where it means something", () => {
@@ -165,8 +182,110 @@ describe("applyStyle", () => {
       fontSize: 36,
       fontFamily: "Georgia, serif",
       textAlign: "right",
+      roundness: ELEMENT_LIMITS.maxCoordinate,
+      startArrowhead: "triangle",
+      endArrowhead: null,
     });
+    expect(changed).toHaveLength(all.length);
     for (const el of changed) expect(canvasElementSchema.safeParse(el).success).toBe(true);
+  });
+});
+
+describe("applyStyle: corners and arrowheads", () => {
+  const arrow = () =>
+    createElement({
+      type: "arrow",
+      id: "a",
+      width: 100,
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      endArrowhead: "arrow",
+    });
+  const ellipse = () => createElement({ type: "ellipse", id: "e", width: 100, height: 50 });
+
+  it("roundness lands on rectangles only", () => {
+    const changed = applyStyle([rect(), ellipse(), arrow(), line(), text()], { roundness: 12 });
+    expect(changed.map((el) => [el.id, el.roundness])).toEqual([["r", 12]]);
+  });
+
+  it("roundness back to sharp (null)", () => {
+    const rounded = { ...rect(), roundness: 12 };
+    expect(applyStyle([rounded], { roundness: null })[0]?.roundness).toBeNull();
+    expect(applyStyle([rect()], { roundness: null })).toEqual([]);
+  });
+
+  it("the pill value is accepted and stays a valid element", () => {
+    const [pill] = applyStyle([rect()], { roundness: ELEMENT_LIMITS.maxCoordinate });
+    expect(pill?.roundness).toBe(ELEMENT_LIMITS.maxCoordinate);
+    expect(canvasElementSchema.safeParse(pill).success).toBe(true);
+  });
+
+  it("rejects an invalid roundness", () => {
+    for (const roundness of [
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      ELEMENT_LIMITS.maxCoordinate + 1,
+      "12",
+      undefined,
+    ]) {
+      expect(applyStyle([rect()], { roundness } as never)).toEqual([]);
+    }
+  });
+
+  it("heads land on arrows only, never on lines", () => {
+    const changed = applyStyle([arrow(), line(), rect()], {
+      startArrowhead: "triangle",
+      endArrowhead: "triangle",
+    });
+    expect(changed).toHaveLength(1);
+    expect(changed[0]).toMatchObject({
+      id: "a",
+      startArrowhead: "triangle",
+      endArrowhead: "triangle",
+    });
+  });
+
+  it("a head can be removed with null", () => {
+    const [changed] = applyStyle([arrow()], { endArrowhead: null });
+    expect(changed).toMatchObject({ endArrowhead: null });
+  });
+
+  it("a missing head equals null: setting None on it changes nothing", () => {
+    const noHeads = arrow();
+    delete (noHeads as { endArrowhead?: unknown }).endArrowhead;
+    expect(noHeads).not.toHaveProperty("startArrowhead");
+    expect(applyStyle([noHeads], { startArrowhead: null, endArrowhead: null })).toEqual([]);
+    expect(applyStyle([noHeads], { startArrowhead: "arrow" })[0]).toMatchObject({
+      startArrowhead: "arrow",
+    });
+  });
+
+  it("rejects invalid heads and keeps the valid fields of the patch", () => {
+    for (const head of ["chevron", "", 1, true, undefined]) {
+      expect(applyStyle([arrow()], { startArrowhead: head } as never)).toEqual([]);
+    }
+    const [changed] = applyStyle([arrow()], {
+      startArrowhead: "bar",
+      endArrowhead: "triangle",
+    } as never);
+    expect(changed).toMatchObject({ endArrowhead: "triangle" });
+    expect(changed).not.toHaveProperty("startArrowhead");
+  });
+
+  it("skips tombstones and never bumps the version", () => {
+    const deleted = { ...rect(), isDeleted: true };
+    expect(applyStyle([deleted], { roundness: 12 })).toEqual([]);
+    expect(applyStyle([{ ...arrow(), isDeleted: true }], { endArrowhead: null })).toEqual([]);
+    const a = arrow();
+    const r = rect();
+    const changed = applyStyle([a, r], { roundness: 12, startArrowhead: "arrow" });
+    expect(changed.map((el) => [el.id, el.version, el.versionNonce])).toEqual([
+      ["a", a.version, a.versionNonce],
+      ["r", r.version, r.versionNonce],
+    ]);
   });
 });
 

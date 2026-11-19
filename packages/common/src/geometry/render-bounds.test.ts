@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bounds } from "./bounds.js";
+import { ELEMENT_LIMITS, canvasElementSchema } from "../elements/element.js";
 import type { CanvasElement } from "../elements/element.js";
 import { createElement } from "../elements/element-factory.js";
 import { fakeMeasure } from "../fake-measure.js";
@@ -18,6 +19,23 @@ describe("renderBounds", () => {
       strokeWidth: 8,
     });
     expect(bounds(rect)).toEqual({ minX: 6, minY: 6, maxX: 114, maxY: 64 });
+  });
+
+  it("a huge roundness (pill) neither grows nor shrinks the bounds", () => {
+    const sharp = createElement({
+      type: "rectangle",
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 50,
+      strokeWidth: 8,
+    });
+    for (const roundness of [12, ELEMENT_LIMITS.maxCoordinate]) {
+      const rounded = { ...sharp, roundness };
+      expect(canvasElementSchema.safeParse(rounded).success).toBe(true);
+      expect(bounds(rounded)).toEqual(bounds(sharp));
+      expect(bounds({ ...rounded, angle: 0.7 })).toEqual(bounds({ ...sharp, angle: 0.7 }));
+    }
   });
 
   it("adds no stroke for images (they draw none)", () => {

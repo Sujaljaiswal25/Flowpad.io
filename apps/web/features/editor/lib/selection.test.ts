@@ -62,6 +62,19 @@ describe("topmostHit", () => {
     // ...but at 50% zoom the tolerance is 12 scene units.
     expect(topmostHit([line], { x: 50, y: 10 }, 0.5)).toBe("line");
   });
+
+  it("follows the curve of a pill, not its box corner", () => {
+    const pill = createElement({
+      type: "rectangle",
+      id: "pill",
+      width: 200,
+      height: 100,
+      roundness: 10_000_000,
+    });
+    // On the left curve at 45 degrees: (50 - 50/sqrt 2, same).
+    expect(topmostHit([pill], { x: 14.65, y: 14.65 }, 1)).toBe("pill");
+    expect(topmostHit([pill], { x: 3, y: 3 }, 1)).toBeNull();
+  });
 });
 
 describe("idsInBox", () => {

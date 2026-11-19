@@ -98,9 +98,12 @@ export function getPolylineMidpoint(points: readonly LocalPoint[]): Point | null
 /** Half the opening angle of an arrowhead (30 degrees each side). */
 export const ARROWHEAD_ANGLE = Math.PI / 6;
 
-/** Arrowhead length for a stroke width. */
+/**
+ * Arrowhead length for a stroke width (20 px at the default widths, so heads read clearly).
+ * The canvas, PNG, SVG and renderBounds all use it, so they stay in step.
+ */
 export function arrowheadSize(strokeWidth: number): number {
-  return Math.max(10, 4 * strokeWidth);
+  return Math.max(20, 6 * strokeWidth);
 }
 
 export interface Arrowhead {

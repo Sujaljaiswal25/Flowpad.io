@@ -1,5 +1,6 @@
 import type { CanvasElement } from "../elements/element.js";
 import { getDiamondPoints } from "./geometry.js";
+import { clampedCornerRadius, insideRoundedRect, nearestOnRoundedRect } from "./rounded-rect.js";
 import type { Point } from "./viewport.js";
 
 // Geometry hit-testing for selection and the eraser (LLD 8.5 item 3). `tolerance` is in
@@ -72,6 +73,16 @@ function shapeGeometry(element: CanvasElement, p: Point): { inside: boolean; dis
     const points = getDiamondPoints(element);
     return { inside: insidePolygon(p, points), distance: distanceToPolyline(p, points, true) };
   }
+  // A rounded rectangle follows its drawn outline (the empty box corners do not count).
+  const radius = element.type === "rectangle" ? clampedCornerRadius(element.roundness, w, h) : 0;
+  if (radius > 0) {
+    const nearest = nearestOnRoundedRect(p, w, h, radius);
+    return {
+      inside: insideRoundedRect(p, w, h, radius),
+      distance: Math.hypot(p.x - nearest.x, p.y - nearest.y),
+    };
+  }
+  // Sharp corners (and text, image boxes): the fast box path.
   const corners = [
     { x: 0, y: 0 },
     { x: w, y: 0 },
@@ -89,7 +100,8 @@ function hasText(element: CanvasElement): boolean {
 /**
  * True if `point` (scene) hits the element. Lines, arrows and freedraw: within
  * tolerance + half the stroke of the path. Rectangle, ellipse and diamond: near the outline,
- * or anywhere inside when filled or holding text. Text and image: inside the box + tolerance.
+ * or anywhere inside when filled or holding text (a rounded rectangle by its rounded
+ * outline). Text and image: inside the box + tolerance.
  */
 export function pointInElement(element: CanvasElement, point: Point, tolerance: number): boolean {
   const p = sceneToLocal(element, point);

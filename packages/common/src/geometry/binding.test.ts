@@ -259,6 +259,68 @@ describe("getAnchorPoint and bindingFromPoint", () => {
   });
 });
 
+describe("anchors on Sharp, Rounded and Pill corners after a move or resize (LLD 8.6)", () => {
+  const PILL = 10_000_000;
+  /** Largest distance from the outline of every anchor taken around `shape` (every 0.5 deg). */
+  function maxDrift(shape: BindableElement, changed: BindableElement): number {
+    const cx = shape.x + shape.width / 2;
+    const cy = shape.y + shape.height / 2;
+    let worst = 0;
+    for (let deg = 0; deg < 360; deg += 0.5) {
+      const far = { x: cx + 1e4 * Math.cos(deg * DEG), y: cy + 1e4 * Math.sin(deg * DEG) };
+      const { anchor } = bindingFromPoint(shape, nearestOutlinePoint(shape, far).point);
+      const p = getAnchorPoint(changed, anchor);
+      worst = Math.max(worst, nearestOutlinePoint(changed, p).distance);
+    }
+    return worst;
+  }
+  const sized = (shape: BindableElement, width: number, height: number) =>
+    ({ ...shape, width, height }) as BindableElement;
+
+  it("Sharp: stays on the outline after uniform and non-uniform resizes (rotated too)", () => {
+    for (const degrees of ANGLES) {
+      const sharp = rect({ angle: degrees * DEG });
+      for (const [w, h] of [
+        [400, 200],
+        [100, 50],
+        [400, 100],
+        [200, 300],
+        [37, 410],
+      ] as const) {
+        expect(maxDrift(sharp, sized(sharp, w, h))).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it("every corner choice stays on the outline after a move", () => {
+    for (const roundness of [null, 12, PILL]) {
+      const shape = rect({ roundness, angle: 30 * DEG });
+      expect(maxDrift(shape, { ...shape, x: 433, y: -77 })).toBeLessThan(0.5);
+    }
+  });
+
+  it("Pill: uniform resizes keep anchors on the outline (a stadium scales with its box)", () => {
+    const pill = rect({ roundness: PILL });
+    expect(maxDrift(pill, sized(pill, 400, 200))).toBeLessThan(0.5);
+    expect(maxDrift(pill, sized(pill, 100, 50))).toBeLessThan(0.5);
+  });
+
+  // Known limit (LLD 8.6): the corner radius does not scale like the box, so the measured
+  // drift is pinned here (in px for a 200 x 100 shape) to catch a regression, not asserted 0.
+  it("Pill: non-uniform resizes drift (measured: 9.2 px at 400 x 100, 14.0 px at 200 x 300)", () => {
+    const pill = rect({ roundness: PILL });
+    expect(maxDrift(pill, sized(pill, 400, 100))).toBeCloseTo(9.18, 1);
+    expect(maxDrift(pill, sized(pill, 200, 300))).toBeCloseTo(14.03, 1);
+  });
+
+  it("Rounded (12): resizes drift a few px (measured: 2.2 to 5.0 px)", () => {
+    const rounded = rect({ roundness: 12 });
+    expect(maxDrift(rounded, sized(rounded, 400, 100))).toBeCloseTo(2.2, 1);
+    expect(maxDrift(rounded, sized(rounded, 400, 200))).toBeCloseTo(4.97, 1);
+    expect(maxDrift(rounded, sized(rounded, 100, 50))).toBeCloseTo(2.49, 1);
+  });
+});
+
 describe("findBindingTarget", () => {
   const box = rect({ id: "box", zIndex: 1 });
 

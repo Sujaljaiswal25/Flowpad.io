@@ -21,8 +21,10 @@ import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import type { SegmentOption } from "@/shared/ui/SegmentedControl";
 import { shortcutKeysFor } from "../lib/shortcuts";
 import type { ShortcutAction } from "../lib/shortcuts";
-import { MIXED } from "../lib/style";
+import { MIXED, arrowheadForChoice, roundnessForCorner } from "../lib/style";
 import {
+  ARROWHEADS,
+  CORNERS,
   FILL_COLORS,
   FONT_FAMILIES,
   FONT_SIZES,
@@ -38,7 +40,7 @@ import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context
 import { ColorField } from "./ColorField";
 import { OpacitySlider } from "./OpacitySlider";
 import { PanelField, PanelSection } from "./PanelSection";
-import { AlignIcon, LineIcon } from "./style-icons";
+import { AlignIcon, ArrowheadIcon, CornerIcon, LineIcon } from "./style-icons";
 import styles from "./StylePanel.module.css";
 
 /**
@@ -189,6 +191,48 @@ function StyleSections({ view }: { view: StylePanelView }) {
             ),
             true,
           )}
+        </PanelSection>
+      )}
+      {fields.has("roundness") && (
+        <PanelSection title="Corners" mixed={view.roundness === MIXED}>
+          {segmented(
+            "Corners",
+            CORNERS,
+            view.roundness,
+            (corner) => apply({ roundness: roundnessForCorner(corner) }),
+            (corner) => (
+              <CornerIcon corner={corner} />
+            ),
+            true,
+          )}
+        </PanelSection>
+      )}
+      {(fields.has("startArrowhead") || fields.has("endArrowhead")) && (
+        <PanelSection title="Arrowheads">
+          <PanelField label="Start" mixed={view.startArrowhead === MIXED}>
+            {segmented(
+              "Start arrowhead",
+              ARROWHEADS,
+              view.startArrowhead,
+              (head) => apply({ startArrowhead: arrowheadForChoice(head) }),
+              (head) => (
+                <ArrowheadIcon head={head} side="start" />
+              ),
+              true,
+            )}
+          </PanelField>
+          <PanelField label="End" mixed={view.endArrowhead === MIXED}>
+            {segmented(
+              "End arrowhead",
+              ARROWHEADS,
+              view.endArrowhead,
+              (head) => apply({ endArrowhead: arrowheadForChoice(head) }),
+              (head) => (
+                <ArrowheadIcon head={head} side="end" />
+              ),
+              true,
+            )}
+          </PanelField>
         </PanelSection>
       )}
       {fields.has("opacity") && (
