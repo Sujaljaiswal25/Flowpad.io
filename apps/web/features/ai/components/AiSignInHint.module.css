@@ -17,3 +17,12 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+/* Phone layout (under 768 px, U6.6): a 44 px touch target. */
+@media (max-width: 767px) {
+  .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

@@ -13,10 +13,14 @@ import {
   createSyncSink,
   Canvas,
   ConflictNotice,
+  HelpButton,
   ReadOnlyHint,
+  ShortcutsDialog,
   StylePanel,
   Toolbar,
   useContainerSize,
+  useHelpShortcut,
+  useShortcutsHelp,
   ZoomControls,
 } from "@/features/editor";
 import type { SyncAdapter } from "@/shared/sync/sync-adapter";
@@ -87,6 +91,9 @@ function EditorBody({ account }: { account: MainMenuAccount }) {
   const size = useContainerSize(containerRef);
   const canEdit = useEditorStore((state) => state.canEdit);
   const store = useEditorStoreApi();
+  // One shortcuts dialog for the ? key, the main menu item and the bottom-right button.
+  const help = useShortcutsHelp();
+  useHelpShortcut(help.show);
   // The store knows the canvas size for actions started outside it (the AI insert).
   const { width, height } = size;
   useEffect(() => {
@@ -96,11 +103,13 @@ function EditorBody({ account }: { account: MainMenuAccount }) {
   return (
     <>
       <Canvas containerRef={containerRef} size={size} />
-      <MainMenu size={size} account={account} />
+      <MainMenu size={size} account={account} onShowShortcuts={help.show} />
       <Toolbar />
       {canEdit ? <StylePanel /> : <ReadOnlyHint />}
       <ConflictNotice />
       <ZoomControls size={size} />
+      <HelpButton onOpen={help.show} />
+      {help.open && <ShortcutsDialog onClose={help.close} />}
       {IS_DEV && canEdit && <DevTools />}
     </>
   );

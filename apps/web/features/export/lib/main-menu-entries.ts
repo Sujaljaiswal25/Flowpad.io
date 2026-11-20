@@ -10,11 +10,14 @@ export interface MainMenuActions {
   saveFile(): void;
   exportImage(): void;
   copyPng(): void;
+  /** Opens the keyboard shortcuts dialog. */
+  showShortcuts(): void;
   /** Saves an open text edit (the menu keeps canvas focus, so the textarea never blurs). */
   saveOpenText(): void;
 }
 
-export type MainMenuIcon = "open" | "image" | "save" | "export" | "copy" | "signIn" | "signUp";
+export type MainMenuIcon =
+  "open" | "image" | "save" | "export" | "copy" | "shortcuts" | "signIn" | "signUp";
 
 export interface MainMenuInput {
   canEdit: boolean;
@@ -24,7 +27,7 @@ export interface MainMenuInput {
   /** Signed-in account entries (Back to dashboard, Settings, Sign out); null for guests. */
   account: readonly MenuEntry[] | null;
   /** Display keys from SHORTCUTS (shortcutKeysFor), never typed in a component. */
-  shortcuts: { save: readonly string[]; open: readonly string[] };
+  shortcuts: { save: readonly string[]; open: readonly string[]; help: readonly string[] };
   actions: MainMenuActions;
   icons?: Partial<Record<MainMenuIcon, ReactNode>>;
 }
@@ -90,5 +93,12 @@ export function mainMenuEntries({
         { kind: "link", href: "/signin", label: "Sign in", icon: icons.signIn },
         { kind: "link", href: "/signup", label: "Sign up", icon: icons.signUp },
       ];
-  return [...file, { kind: "separator" }, theme, { kind: "separator" }, ...accountPart];
+  const help: MenuEntry = {
+    kind: "item",
+    label: "Keyboard shortcuts",
+    icon: icons.shortcuts,
+    shortcut: shortcuts.help,
+    onSelect: actions.showShortcuts,
+  };
+  return [...file, { kind: "separator" }, help, theme, { kind: "separator" }, ...accountPart];
 }

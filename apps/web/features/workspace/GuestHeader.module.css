@@ -1,8 +1,8 @@
 /* Top right on /draw: clear of the main menu (top left) and the toolbar (top center). */
 .header {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: var(--ed-top, 16px);
+  right: var(--ed-right, 16px);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -25,4 +25,25 @@
 .header > .status {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+/* A saved status on a phone: the dot alone. The text stays in the DOM (role=status). */
+.statusQuiet > [role="status"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Phone layout (under 768 px, U6.6): never reaches the main menu button; 44 px Sign in. */
+@media (max-width: 767px) {
+  .header {
+    max-width: calc(100% - var(--ed-left, 16px) - var(--ed-right, 16px) - 44px - var(--space-2));
+  }
+
+  .header .signIn {
+    min-height: 44px;
+  }
 }

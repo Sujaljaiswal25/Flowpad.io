@@ -2,7 +2,7 @@
    (left) and the zoom controls (bottom left). Above overlays and dialogs (--z-toast). */
 .region {
   position: absolute;
-  bottom: var(--space-4);
+  bottom: var(--toast-bottom, var(--space-4));
   left: 50%;
   z-index: var(--z-toast);
   transform: translateX(-50%);

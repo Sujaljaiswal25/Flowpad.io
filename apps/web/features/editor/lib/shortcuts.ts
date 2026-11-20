@@ -32,7 +32,9 @@ export type ShortcutAction =
   /** Save and open a JSON file: handled by MainMenu, which owns the file actions. */
   | { type: "saveFile" }
   | { type: "openFile" }
-  | { type: "pan" };
+  | { type: "pan" }
+  /** Opens the shortcuts dialog: handled by use-help-shortcut (the editor body owns it). */
+  | { type: "help" };
 
 export interface Shortcut {
   /** KeyboardEvent.key in lower case ("space" for the space bar). */
@@ -158,6 +160,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     action: { type: "saveFile" },
   },
   { key: "o", mod: true, display: "Ctrl/Cmd+O", label: "Open file", action: { type: "openFile" } },
+  // Matched by event.key "?" whatever Shift does: most layouts need Shift for it.
+  { key: "?", display: "?", label: "Keyboard shortcuts", action: { type: "help" } },
 ];
 
 /** Shift turns some keys into other characters on common layouts. */
@@ -238,7 +242,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * Whether a shortcut is available. A viewer (canEdit false) keeps only what changes nothing:
- * select and hand, Escape, Space to pan, copy and save to file (PRD COL-2).
+ * select and hand, Escape, Space to pan, copy, save to file and the help dialog (PRD COL-2).
  */
 export function shortcutAllowed(action: ShortcutAction, canEdit: boolean): boolean {
   if (canEdit) return true;
@@ -250,6 +254,7 @@ export function shortcutAllowed(action: ShortcutAction, canEdit: boolean): boole
     case "escape":
     case "pan":
     case "saveFile":
+    case "help":
       return true;
     default:
       return false;

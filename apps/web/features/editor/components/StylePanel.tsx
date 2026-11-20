@@ -12,13 +12,16 @@ import {
   Palette,
   Trash2,
   Ungroup,
+  X,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { IconButton } from "@/shared/ui/IconButton";
+import { useCompactLayout } from "@/shared/ui/lib/use-media-query";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import type { SegmentOption } from "@/shared/ui/SegmentedControl";
+import { useSheetEscape } from "../hooks/use-sheet-escape";
 import { shortcutKeysFor } from "../lib/shortcuts";
 import type { ShortcutAction } from "../lib/shortcuts";
 import { MIXED, arrowheadForChoice, roundnessForCorner } from "../lib/style";
@@ -50,14 +53,25 @@ import styles from "./StylePanel.module.css";
  * as "Mixed" with nothing checked.
  *
  * Mounted by EditorBody for as long as the user can edit, also while it shows nothing, so
- * the collapsed flag (memory only) survives selection and tool changes.
+ * the collapsed flag and the sheet flag (memory only) survive selection and tool changes.
+ *
+ * Under 768 px (U6.6) the same sections are a bottom sheet instead of the left card, opened by
+ * one button above the toolbar. It closes when the selection is lost (nothing left to style),
+ * on Escape and with its Close button; the canvas stays usable while it is open (no scrim).
  */
 export function StylePanel() {
+  const compact = useCompactLayout();
   const [collapsed, setCollapsed] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const bodyId = useId();
   // Flat primitives compared shallowly: a move commit with no style change re-renders nothing.
   const view = useEditorStore(useShallow(stylePanelView));
-  if (view.mode === null) return null;
+  if (view.mode === null) {
+    // Nothing to style any more: an open sheet closes and stays closed.
+    if (sheetOpen) setSheetOpen(false);
+    return null;
+  }
+  if (compact) return <StyleSheet view={view} open={sheetOpen} onOpenChange={setSheetOpen} />;
 
   return (
     <aside
@@ -86,6 +100,75 @@ export function StylePanel() {
           {view.mode === "selection" && <SelectionActions view={view} />}
         </div>
       )}
+    </aside>
+  );
+}
+
+/** The phone version of the panel: a button, and a bottom sheet while it is open. */
+function StyleSheet({
+  view,
+  open,
+  onOpenChange,
+}: {
+  view: StylePanelView;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const id = useId();
+  const triggerId = `${id}-open`;
+  const closeId = `${id}-close`;
+  const bodyId = `${id}-body`;
+  /** Keyboard use moves focus into the sheet and back to the button; a mouse never does. */
+  const byKeyboard = useRef(false);
+  const wasOpen = useRef(false);
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+  useSheetEscape(open, close);
+
+  useEffect(() => {
+    if (open && byKeyboard.current) document.getElementById(closeId)?.focus();
+    if (!open && wasOpen.current && byKeyboard.current) {
+      byKeyboard.current = false;
+      document.getElementById(triggerId)?.focus();
+    }
+    wasOpen.current = open;
+  }, [open, closeId, triggerId]);
+
+  if (!open) {
+    return (
+      <IconButton
+        id={triggerId}
+        className={styles.sheetButton}
+        aria-label="Show style panel"
+        aria-expanded={false}
+        aria-controls={bodyId}
+        icon={<Palette size={20} />}
+        keepCanvasFocus
+        onClick={(event) => {
+          byKeyboard.current = event.detail === 0;
+          onOpenChange(true);
+        }}
+      />
+    );
+  }
+  return (
+    <aside className={styles.sheet} aria-label="Style" data-ui-overlay="">
+      <div className={styles.sheetHeader}>
+        <h2 className={styles.heading}>Style</h2>
+        <IconButton
+          id={closeId}
+          className={styles.sheetClose}
+          aria-label="Hide style panel"
+          aria-expanded
+          aria-controls={bodyId}
+          icon={<X size={20} />}
+          keepCanvasFocus
+          onClick={close}
+        />
+      </div>
+      <div id={bodyId} className={styles.sheetBody}>
+        <StyleSections view={view} />
+        {view.mode === "selection" && <SelectionActions view={view} />}
+      </div>
     </aside>
   );
 }

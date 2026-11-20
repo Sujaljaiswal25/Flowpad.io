@@ -57,8 +57,13 @@ export function useShortcuts(): { spaceHeld: boolean } {
         return;
       }
       // Copy, cut and paste are handled by the native clipboard events: never block them.
-      // Save and open belong to MainMenu.
-      if (action.type === "clipboard" || action.type === "saveFile" || action.type === "openFile")
+      // Save and open belong to MainMenu, help to use-help-shortcut.
+      if (
+        action.type === "clipboard" ||
+        action.type === "saveFile" ||
+        action.type === "openFile" ||
+        action.type === "help"
+      )
         return;
       if (
         action.type === "duplicate" ||

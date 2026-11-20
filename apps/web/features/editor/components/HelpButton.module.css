@@ -1,0 +1,41 @@
+/* Tokens only (rule U1). */
+
+.root {
+  position: absolute;
+  right: var(--ed-right, var(--space-4));
+  bottom: var(--ed-bottom, var(--space-4));
+  z-index: var(--z-overlay);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  user-select: none;
+}
+
+/* Scoped under .root so it beats the IconButton size class whatever the CSS order. */
+.root .button {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.root .button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.glyph {
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+/* Phone layout (under 768 px): hidden. A phone has no keyboard, the style button takes this
+   corner, and the main menu item still opens the shortcuts. */
+@media (max-width: 767px) {
+  .root {
+    display: none;
+  }
+}

@@ -2,6 +2,25 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+
+  /* Layout variables the floating chrome reads (U6.6). Insets keep controls clear of a notch
+     or the home bar (the editor routes ask for viewport-fit=cover, so env() is real there). */
+  --ed-top: max(var(--space-4), env(safe-area-inset-top));
+  --ed-right: max(var(--space-4), env(safe-area-inset-right));
+  --ed-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  --ed-left: max(var(--space-4), env(safe-area-inset-left));
+  /* Where the zoom cluster sits, and where a toast (StatusMessage) sits. */
+  --stack-bottom: var(--ed-bottom);
+  --toast-bottom: var(--ed-bottom);
+}
+
+/* Under 768 px (COMPACT_MAX_WIDTH): the toolbar is a 54 px pill at the bottom, the zoom
+   cluster (54 px) sits above it and a toast above that. */
+@media (max-width: 767px) {
+  .root {
+    --stack-bottom: calc(var(--ed-bottom) + 54px + var(--space-2));
+    --toast-bottom: calc(var(--stack-bottom) + 54px + var(--space-2));
+  }
 }
 
 .loading {

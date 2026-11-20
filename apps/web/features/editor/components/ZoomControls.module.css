@@ -2,8 +2,8 @@
 
 .cluster {
   position: absolute;
-  left: var(--space-4);
-  bottom: var(--space-4);
+  left: var(--ed-left, var(--space-4));
+  bottom: var(--stack-bottom, var(--space-4));
   z-index: var(--z-overlay);
   display: flex;
   gap: var(--space-2);
@@ -52,4 +52,17 @@
 
 .percent:hover {
   background: var(--bg-subtle);
+}
+
+/* Phone layout (under 768 px): above the bottom toolbar, 44 px buttons. */
+@media (max-width: 767px) {
+  .pill .button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .percent {
+    min-width: 48px;
+    height: 44px;
+  }
 }

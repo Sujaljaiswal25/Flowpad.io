@@ -1,7 +1,7 @@
 .root {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: var(--ed-top, 16px);
+  left: var(--ed-left, 16px);
   user-select: none;
 }
 
@@ -22,4 +22,12 @@
 
 .input {
   display: none;
+}
+
+/* Phone layout (under 768 px): a 44 px trigger. */
+@media (max-width: 767px) {
+  .root .trigger {
+    width: 44px;
+    height: 44px;
+  }
 }

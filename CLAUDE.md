@@ -96,7 +96,8 @@ apps/
                           this browser", the AI sign-in hint, Sign in; no session or auth imports)
     features/editor/      components/: Canvas
                           (Stage + 3 Layers, dot grid) + ZoomControls; TextEditor (textarea);
-                          RemoteCursors (overlay layer);
+                          RemoteCursors (overlay layer); ShortcutsDialog + HelpButton (U6.5: the help built from SHORTCUTS,
+                          bottom-right "?" button);
                           SceneLayer, InteractionLayer (SelectionOverlay, SelectionTransformer
                           or EndpointHandles, edit preview, draft); ReadOnlyHint (viewer "View only" hint); Toolbar +
                           ToolIcon; StylePanel (U6.2: floating collapsible card; collapsed flag in
@@ -106,10 +107,12 @@ apps/
                           use-wheel, use-pan, use-shortcuts, use-draw-tool (also freedraw),
                           use-eraser-tool, use-select-tool,
                           use-text-tool (text tool, double-click, saving); use-cursor-broadcast;
+                          use-help-shortcut (the ? key), use-shortcuts-help (open state, focus on close),
+                          use-sheet-escape (Escape closes the phone style sheet first);
                           handle-guard.ts; use-visible-ids (culled scene ids)
     features/export/components/  MainMenu (U6.4: Menu primitive, entries from lib/main-menu-entries.ts;
                           save/open JSON, Ctrl/Cmd+S/O, Insert image..., Export image..., Copy as PNG,
-                          Theme row, account part or Sign in / Sign up; focusMainMenuTrigger),
+                          Keyboard shortcuts (onShowShortcuts), Theme row, account part or Sign in / Sign up; focusMainMenuTrigger),
                           ImportDialog, ExportDialog + ExportPreview (PNG
                           or SVG, live SVG preview); ExportStage (off-screen export stage)
     shared/ui/            primitives (U2, tokens only): Button (variants, sizes, loading, href ->
@@ -127,7 +130,9 @@ apps/
                           the action in the same tick; focus back to the trigger only after keyboard use),
                           save-status.ts (saveStatusTone, guestSaveStatus), toast-queue.ts (one toast at a time,
                           sharedToastQueue), floating-position.ts (flip and clamp), overlay.ts
-                          (overlayProps, cx), use-hydrated.ts, theme-cookie.ts,
+                          (overlayProps, cx), use-hydrated.ts, media-query.ts + use-media-query.ts
+                          (COMPACT_MAX_WIDTH = 767, useCompactLayout: the editor's one breakpoint; the CSS repeats it and
+                          compact-breakpoint.test.ts checks every editor CSS file), theme-cookie.ts,
                           theme-switching.ts, tokens.test.ts
     features/devtools/components/  DevTools (IS_DEV only: insert 1,000 elements
                           dense/spread, clear scene), UiGallery (/dev/ui)
@@ -139,6 +144,9 @@ apps/
     features/editor/components/elements/  ElementNode (memo) / ElementShape (unmemoized, for the
                           draft), shapes.tsx (one renderer per type), ShapeText, ArrowLabel
     features/editor/lib/  pure helpers: wheel.ts, grid.ts, shortcuts.ts (SHORTCUTS map, shortcutAllowed, shortcutKeysFor),
+                          shortcut-groups.ts (shortcutGroups: help rows, GROUP_OF_ACTION, GESTURES), platform-keys.ts
+                          (isMacPlatform, platformKeys), help-focus.ts (restoreFocus), toolbar-scroll.ts
+                          (scrollLeftToReveal: the active tool stays in view in the scrolling phone toolbar),
                           read-only-ui.ts (viewer UI rules: effectiveRole, toolbarTools,
                           handlesShown, canvasCursor),
                           clipboard.ts (format, parse, ClipboardMemory), fonts.ts (re-exports
@@ -350,7 +358,7 @@ A task is not done until `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
 - Alt-drag duplicate (select tool only) is `beginMove(ids, { duplicate: true })`: copies via `pasteElements`, created inside the move's history group, so creation plus the drag is one undo step and Escape (tombstones, no history) leaves nothing. Escape always cancels, whatever modifiers are held. Only `AltGuard` may `preventDefault` Alt key events, and only while a canvas Alt gesture is armed.
 - Clipboard format: text/plain JSON `{ type: "excalclone-clipboard", version: 1, elements }`, via the native copy/cut/paste events (`use-clipboard.ts`, `features/editor/lib/clipboard.ts`); our JSON wins, otherwise pasted image files are inserted; a copy over 5 MB shows "Selection is too large to copy" (and a cut deletes nothing); never `preventDefault` Ctrl/Cmd+C/X/V on keydown, or the browser will not fire those events. They are ignored while an overlay control has focus, so a press on the canvas takes focus back from overlay controls (`use-canvas-focus.ts`). Copy as PNG uses the Async Clipboard API with a fixed order inside the click (save text, start `exportPng`, `write()` with a Promise of the blob) for Safari; see LLD 9.
 - Images (LLD 8.10): see the image rules 29 to 32 below. PNG export awaits `ensureDecoded`. Animated GIFs keep the first frame only.
-- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/features/editor/lib/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor).
+- Every keyboard shortcut is defined only in `SHORTCUTS` (`apps/web/features/editor/lib/shortcuts.ts`), matched by `event.key` case-insensitively. Single-key shortcuts never fire with Ctrl, Cmd or Alt held; only `mod` entries (undo, redo) use Ctrl/Cmd. Nothing fires while typing in a text field or while a modal dialog is open (`isModalOpen`), and `preventDefault` only when the shortcut acts. Export has no shortcut (Ctrl/Cmd+Shift+E clashes with Firefox's Network Monitor). `?` opens the shortcuts help (`help` action, matched by `event.key` whatever Shift does; blocked only by Ctrl, Cmd, Alt, typing, a modal, key repeat or a gesture; allowed for viewers); a new `SHORTCUTS` action type needs its group in `GROUP_OF_ACTION` (`shortcut-groups.ts`), or typecheck and the help test fail.
 - UI floating over the canvas (toolbar, zoom controls, panels) must carry `data-ui-overlay` and sit outside the canvas container; pointer-downs on it never start a draft. The one exception is the text editing textarea: it is inside the container (so wheel and middle-button pan reach the canvas) and carries `data-ui-overlay` plus `data-text-editor`. Overlay buttons must not keep focus after a mouse click (`onMouseDown` preventDefault) so Space cannot press them.
 - The draft renders only in the interaction layer and goes through `commit` only on pointer-up (LLD 8.5).
 - Freedraw and eraser (LLD 8.5 items 2 and 6) stay active after use. Freedraw distances are screen px divided by the zoom (skip 1.5 px, simplify 1 px, at most 5,000 raw points); a click draws no dot. The eraser reuses `pointInElement` (transparent shapes by outline only), skips locked elements, takes whole groups, previews with `faded` and erases everything in ONE commit on pointerup; Escape, pointercancel and blur erase nothing.
@@ -405,7 +413,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). U6.4 done: editor header pill, main menu on the Menu primitive (with the account entries), guest header, share and members dialogs and problem panels on the primitives. Next: U6.5 keyboard shortcuts dialog.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). U6.4 done: editor header pill, main menu on the Menu primitive (with the account entries), guest header, share and members dialogs and problem panels on the primitives. U6.5 done: keyboard shortcuts dialog (`ShortcutsDialog`, opened by `?`, the main menu item and a bottom-right button; Mac symbols; viewers see only what they can use). U6.6 done: responsive editor layout under 768 px (toolbar scrolling at the bottom, zoom and undo above it, style panel as a bottom sheet, shrunk header, 44 px targets, safe-area insets through the `--ed-*` variables of `Editor.module.css`, `viewport-fit=cover` on `/draw` and `/canvas/[id]` only). Known gap: from 768 to about 1010 px the desktop toolbar and the header overlap (open question). Next: U6.7 context menu (optional) or U7.
 
 Patterns every change must follow:
 

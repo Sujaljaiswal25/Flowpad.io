@@ -14,15 +14,16 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 /**
  * Who is online (PRD COL-5): round avatars, the current user first, at most five then
- * "+N". Not a live region: joins and leaves only change the group's label, which is read
- * when the group is focused. Names are rendered as text only.
+ * "+N" (`maxAvatars` lowers the five: the phone header shows only you, then "+N"). Not a
+ * live region: joins and leaves only change the group's label, which is read when the group
+ * is focused. Names are rendered as text only.
  */
-export function PresenceList() {
+export function PresenceList({ maxAvatars }: { maxAvatars?: number }) {
   const { user } = useSession();
   const collaborators = useEditorStore((state) => state.collaborators);
   const view = useMemo(
-    () => (user ? presenceView(collaborators, { id: user.id, name: user.name }) : null),
-    [collaborators, user],
+    () => (user ? presenceView(collaborators, { id: user.id, name: user.name }, maxAvatars) : null),
+    [collaborators, user, maxAvatars],
   );
   if (!view) return null;
 

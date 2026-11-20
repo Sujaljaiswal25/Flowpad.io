@@ -1,10 +1,12 @@
 "use client";
 
 import { Lock, LockOpen } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { IconButton } from "@/shared/ui/IconButton";
 import { SHORTCUTS, shortcutKeys, toolShortcut } from "../lib/shortcuts";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
 import { toolbarTools } from "../lib/read-only-ui";
+import { scrollLeftToReveal } from "../lib/toolbar-scroll";
 import { ToolIcon } from "./ToolIcon";
 import styles from "./Toolbar.module.css";
 
@@ -12,7 +14,8 @@ const LOCK_LABEL =
   SHORTCUTS.find((s) => s.action.type === "toggleLock")?.label ?? "Keep the tool active";
 
 /**
- * Tool picker (top-center pill). Click selects a tool and clears the lock; double-click (or Q,
+ * Tool picker (a pill: top center, at the bottom under 768 px, scrolling sideways when it does
+ * not fit). Click selects a tool and clears the lock; double-click (or Q,
  * or the lock toggle) locks it so it stays active after drawing.
  */
 export function Toolbar() {
@@ -22,9 +25,24 @@ export function Toolbar() {
   const canEdit = useEditorStore((state) => state.canEdit);
   // A viewer gets only select and hand: the others are not rendered (not focusable).
   const tools = toolbarTools(canEdit);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // The phone toolbar scrolls sideways: bring the active tool into view when it changes
+  // (a shortcut, Q, Escape), without animation. A no-op when everything fits.
+  useEffect(() => {
+    const bar = barRef.current;
+    const active = bar?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (bar && active) bar.scrollLeft = scrollLeftToReveal(bar, active);
+  }, [tool]);
 
   return (
-    <div className={styles.toolbar} role="toolbar" aria-label="Tools" data-ui-overlay="">
+    <div
+      ref={barRef}
+      className={styles.toolbar}
+      role="toolbar"
+      aria-label="Tools"
+      data-ui-overlay=""
+    >
       {tools.map((item) => {
         const shortcut = toolShortcut(item);
         return (

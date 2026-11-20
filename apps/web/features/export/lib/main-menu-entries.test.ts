@@ -17,7 +17,7 @@ const input = (overrides: Partial<MainMenuInput> = {}): MainMenuInput => ({
   hasContent: true,
   theme,
   account: null,
-  shortcuts: { save: ["Ctrl/Cmd", "S"], open: ["Ctrl/Cmd", "O"] },
+  shortcuts: { save: ["Ctrl/Cmd", "S"], open: ["Ctrl/Cmd", "O"], help: ["?"] },
   actions: {
     openFile: noop,
     insertImage: noop,
@@ -25,6 +25,7 @@ const input = (overrides: Partial<MainMenuInput> = {}): MainMenuInput => ({
     exportImage: noop,
     copyPng: noop,
     saveOpenText: noop,
+    showShortcuts: noop,
   },
   ...overrides,
 });
@@ -39,7 +40,7 @@ const signedIn: MenuEntry[] = [
 ];
 
 describe("mainMenuEntries", () => {
-  it("editor: file actions, the theme row, then the account part", () => {
+  it("editor: file actions, Keyboard shortcuts, the theme row, then the account part", () => {
     expect(labels(mainMenuEntries(input({ account: signedIn })))).toEqual([
       "Open file...",
       "Insert image...",
@@ -47,6 +48,7 @@ describe("mainMenuEntries", () => {
       "Export image...",
       "Copy as PNG",
       "---",
+      "Keyboard shortcuts",
       "Theme",
       "---",
       "Back to dashboard",
@@ -62,6 +64,26 @@ describe("mainMenuEntries", () => {
     for (const label of ["Save to file (JSON)", "Export image...", "Copy as PNG"]) {
       expect(viewer).toContain(label);
     }
+  });
+
+  it("Keyboard shortcuts is there for everyone: viewer, editor and guest", () => {
+    for (const overrides of [{ canEdit: false }, { canEdit: true }, { account: signedIn }]) {
+      expect(labels(mainMenuEntries(input(overrides)))).toContain("Keyboard shortcuts");
+    }
+  });
+
+  it("Keyboard shortcuts shows the ? hint from the input and calls showShortcuts", () => {
+    const calls: string[] = [];
+    const entries = mainMenuEntries(
+      input({
+        shortcuts: { save: ["S"], open: ["O"], help: ["H"] },
+        actions: { ...input().actions, showShortcuts: () => calls.push("help") },
+      }),
+    );
+    const help = entries.find((e) => e.kind === "item" && e.label === "Keyboard shortcuts");
+    expect(help).toMatchObject({ shortcut: ["H"] });
+    if (help?.kind === "item") help.onSelect();
+    expect(calls).toEqual(["help"]);
   });
 
   it("guest: Sign in and Sign up links, no dashboard, Settings or Sign out", () => {
@@ -85,7 +107,9 @@ describe("mainMenuEntries", () => {
   });
 
   it("shortcut hints come from the input (SHORTCUTS), never typed here", () => {
-    const entries = mainMenuEntries(input({ shortcuts: { save: ["X"], open: ["Y"] } }));
+    const entries = mainMenuEntries(
+      input({ shortcuts: { save: ["X"], open: ["Y"], help: ["Z"] } }),
+    );
     expect(entries.find((e) => e.kind === "item" && e.label.startsWith("Save"))).toMatchObject({
       shortcut: ["X"],
     });

@@ -178,7 +178,7 @@ function HexForm({
             setError(false);
           }}
         />
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" className={styles.applyButton}>
           Apply
         </Button>
       </div>

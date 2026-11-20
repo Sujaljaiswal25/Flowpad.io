@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { SyncStatus, SyncAdapter } from "@/shared/sync/sync-adapter";
 import { Button } from "@/shared/ui/Button";
+import { cx } from "@/shared/ui/lib/overlay";
 import { guestSaveStatus } from "@/shared/ui/lib/save-status";
+import { useCompactLayout } from "@/shared/ui/lib/use-media-query";
 import { SaveStatus } from "@/shared/ui/SaveStatus";
 import styles from "./GuestHeader.module.css";
 
@@ -12,21 +14,31 @@ import styles from "./GuestHeader.module.css";
  * /draw only (UI task U6.4): the guest version of the canvas header, top right. The save
  * status ("Saved in this browser", or "Could not save in this browser" when localStorage
  * cannot be written) and Sign in in place of Share and presence. No session, no API.
+ * Under 768 px (U6.6) a saved status is just the dot (title on the dot, text kept for screen
+ * readers); a failure keeps its text.
  */
 export function GuestHeader({ adapter, children }: { adapter: SyncAdapter; children?: ReactNode }) {
   const [status, setStatus] = useState<SyncStatus>(adapter.status);
   useEffect(() => adapter.subscribeStatus(setStatus), [adapter]);
+  const compact = useCompactLayout();
   const view = guestSaveStatus(status);
+  const quiet = compact && view.tone === "success";
   return (
     <header className={styles.header} data-ui-overlay="">
       <SaveStatus
-        className={styles.status}
+        className={cx(styles.status, quiet && styles.statusQuiet)}
         label={view.label}
         tone={view.tone}
         alert={view.alert}
+        dotTitle={quiet ? view.label : undefined}
       />
       {children}
-      <Button href="/signin" size="sm" onMouseDown={(event) => event.preventDefault()}>
+      <Button
+        href="/signin"
+        size="sm"
+        className={styles.signIn}
+        onMouseDown={(event) => event.preventDefault()}
+      >
         Sign in
       </Button>
     </header>

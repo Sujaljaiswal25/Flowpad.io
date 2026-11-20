@@ -6,8 +6,10 @@
 //                               [--themes light,dark] [--fresh]
 //                               [--web http://localhost:3000] [--api http://localhost:4000/api/v1]
 //
-// Writes ui-shots/<theme>/<width>/<page>.png (gitignored) at 1440x900 and 390x844, with the
-// "theme" cookie set before loading. Signed-in pages use one fixed dev account
+// Writes ui-shots/<theme>/<width>/<page>.png (gitignored) at 1440x900, 768x1024, 844x390
+// (a landscape phone: the desktop layout) and 390x844 (the phone layout), with the
+// "theme" cookie set before loading. Under 768 px the draw and canvas pages also get
+// <page>-sheet.png: a shape selected and the style sheet open (U6.6). Signed-in pages use one fixed dev account
 // (ui-shots@example.test); its random password is kept in ui-shots/.account.json. --fresh
 // uses a throwaway account instead. The account's canvas "UI shots" is reused and drawn only
 // while empty. Refuses to run against anything but localhost / 127.0.0.1. Never prints
@@ -41,8 +43,12 @@ const ALL_PAGES: PageName[] = [
 const ALL_THEMES: Theme[] = ["light", "dark"];
 const SIZES = [
   { width: 1440, height: 900 },
+  { width: 768, height: 1024 },
+  { width: 844, height: 390 },
   { width: 390, height: 844 },
 ];
+/** The editor's phone layout starts below this width (COMPACT_MAX_WIDTH + 1). */
+const PHONE_LAYOUT_BELOW = 768;
 const SIGNED_IN: ReadonlySet<PageName> = new Set(["dashboard", "canvas", "settings"]);
 const FIXED_EMAIL = "ui-shots@example.test";
 const CANVAS_TITLE = "UI shots";
@@ -367,6 +373,19 @@ async function shootGalleryOpen(page: Page, theme: Theme, size: (typeof SIZES)[n
   console.log(`ok   ${theme}/${size.width}/gallery-tooltip, gallery-menu`);
 }
 
+/**
+ * Phone layout only: selects the first rectangle (the scene starts at the origin, the sample
+ * is at scene x 40..170, y 150..230) and opens the style sheet: <page>-sheet.png.
+ */
+async function shootSheet(page: Page, theme: Theme, size: (typeof SIZES)[number], name: string) {
+  await page.mouse.click(105, 190);
+  await page.getByRole("button", { name: "Show style panel" }).click();
+  await page.getByRole("complementary", { name: "Style" }).waitFor({ timeout: 5000 });
+  const file = join(OUT, theme, String(size.width), `${name}-sheet.png`);
+  await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
+  console.log(`ok   ${theme}/${size.width}/${name}-sheet`);
+}
+
 async function shoot(
   browser: Browser,
   name: PageName,
@@ -397,6 +416,9 @@ async function shoot(
     await page.screenshot({ path: file, fullPage: true, animations: "disabled", caret: "hide" });
     console.log(`ok   ${shot}`);
     if (name === "gallery") await shootGalleryOpen(page, theme, size);
+    if ((name === "draw" || name === "canvas") && size.width < PHONE_LAYOUT_BELOW) {
+      await shootSheet(page, theme, size, name);
+    }
     return true;
   } catch (error) {
     failures.push(shot);

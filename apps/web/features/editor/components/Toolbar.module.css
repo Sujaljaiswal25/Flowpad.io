@@ -2,24 +2,38 @@
 
 .toolbar {
   position: absolute;
-  top: var(--space-4);
-  left: 50%;
+  top: var(--ed-top, var(--space-4));
+  /* Centered with both sides set and auto margins (left: 50% would limit its width to half
+     the window, so the buttons overflowed the pill on narrow windows). Wider than the space
+     it has: the pill scrolls sideways instead of overflowing. */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - var(--ed-left, var(--space-4)) - var(--ed-right, var(--space-4)));
+  margin-inline: auto;
   z-index: var(--z-overlay);
   display: flex;
   align-items: center;
   gap: 2px;
   padding: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
-  transform: translateX(-50%);
   user-select: none;
+}
+
+.toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Scoped under .toolbar so it beats the IconButton size class whatever the CSS order. */
 .toolbar .button {
   position: relative;
+  flex: none;
   width: 36px;
   height: 36px;
   border-radius: var(--radius-pill);
@@ -52,4 +66,22 @@
   height: 20px;
   margin: 0 var(--space-1);
   background: var(--border);
+}
+
+/* Phone layout (under 768 px): a scrollable pill at the bottom, 44 px buttons. */
+@media (max-width: 767px) {
+  .toolbar {
+    top: auto;
+    bottom: var(--ed-bottom, var(--space-4));
+  }
+
+  .toolbar .button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .key {
+    right: 8px;
+    bottom: 5px;
+  }
 }

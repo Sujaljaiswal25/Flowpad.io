@@ -98,6 +98,39 @@ describe("SHORTCUTS", () => {
   });
 });
 
+describe("help shortcut (?)", () => {
+  it("Shift+/ produces key ? with shiftKey true and still opens help (most layouts need Shift)", () => {
+    expect(shortcutAction(key({ key: "?", code: "Slash", shiftKey: true }))).toEqual({
+      type: "help",
+    });
+  });
+
+  it("also matches ? without Shift (layouts with a direct ? key)", () => {
+    expect(shortcutAction(key({ key: "?" }))).toEqual({ type: "help" });
+  });
+
+  it.each(["ctrlKey", "metaKey", "altKey"] as const)("never fires with %s held", (mod) => {
+    expect(shortcutAction(key({ key: "?", shiftKey: true, [mod]: true }))).toBeNull();
+  });
+
+  it("is matched by event.key, not by the physical key", () => {
+    expect(shortcutAction(key({ key: "/", code: "Slash" }))).toBeNull();
+    expect(shortcutAction(key({ key: "?", code: "KeyQ", shiftKey: true }))).toEqual({
+      type: "help",
+    });
+  });
+
+  it("is allowed for viewers too (it changes nothing)", () => {
+    expect(shortcutAllowed({ type: "help" }, false)).toBe(true);
+    expect(shortcutAllowed({ type: "help" }, true)).toBe(true);
+  });
+
+  it("has a display and a label for the dialog and the menu hint", () => {
+    expect(shortcutKeysFor({ type: "help" })).toEqual(["?"]);
+    expect(SHORTCUTS.find((s) => s.action.type === "help")?.label).toBe("Keyboard shortcuts");
+  });
+});
+
 describe("undo and redo shortcuts", () => {
   it.each(["ctrlKey", "metaKey"] as const)("%s+Z undoes", (mod) => {
     expect(shortcutAction(key({ key: "z", [mod]: true }))).toEqual({ type: "undo" });
@@ -281,9 +314,9 @@ describe("shortcutAllowed (per role)", () => {
     for (const action of allActions()) expect(shortcutAllowed(action, true)).toBe(true);
   });
 
-  it("a viewer keeps only select, hand, Escape, pan, copy and save", () => {
+  it("a viewer keeps only select, hand, Escape, pan, copy, save and help", () => {
     const allowed = SHORTCUTS.filter((s) => shortcutAllowed(s.action, false)).map((s) => s.display);
-    expect(allowed).toEqual(["V", "H", "Esc", "Space", "Ctrl/Cmd+C", "Ctrl/Cmd+S"]);
+    expect(allowed).toEqual(["V", "H", "Esc", "Space", "Ctrl/Cmd+C", "Ctrl/Cmd+S", "?"]);
   });
 
   it.each([

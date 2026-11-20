@@ -9,6 +9,7 @@ import {
   FileImage,
   FolderOpen,
   ImagePlus,
+  Keyboard,
   LogIn,
   Menu as MenuIcon,
   UserPlus,
@@ -22,6 +23,7 @@ import {
   addOffset,
   readSceneFile,
   replaceViewport,
+  type HelpOpener,
   type ImportMode,
   type ImportResult,
   useEditorStore,
@@ -68,10 +70,13 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
 export function MainMenu({
   size,
   account = null,
+  onShowShortcuts,
 }: {
   size: Size;
   /** Signed-in account entries (Back to dashboard, Settings, Sign out); null on /draw. */
   account?: MainMenuAccount;
+  /** Opens the keyboard shortcuts dialog (owned by the editor body, shared with ? and the button). */
+  onShowShortcuts(opener: HelpOpener): void;
 }) {
   const store = useEditorStoreApi();
   const canEdit = useEditorStore((state) => state.canEdit);
@@ -142,6 +147,15 @@ export function MainMenu({
     } finally {
       setCopying(false);
     }
+  };
+  // The menu returns focus to its button when it was used by keyboard (runMenuSelection), and
+  // leaves it on the canvas after a mouse click: that tells which one opened the dialog.
+  const showShortcuts = () => {
+    const trigger = mainMenuTrigger();
+    onShowShortcuts({
+      keyboard: !!trigger && document.activeElement === trigger,
+      element: trigger,
+    });
   };
   const dismissStatus = useCallback(() => setStatus(null), []);
 
@@ -217,6 +231,7 @@ export function MainMenu({
     shortcuts: {
       save: shortcutKeysFor({ type: "saveFile" }),
       open: shortcutKeysFor({ type: "openFile" }),
+      help: shortcutKeysFor({ type: "help" }),
     },
     actions: {
       openFile: pickFile,
@@ -224,6 +239,7 @@ export function MainMenu({
       saveFile: save,
       exportImage: openExport,
       copyPng: () => void copyAsPng(),
+      showShortcuts,
       saveOpenText: () => store.getState().endTextEdit(),
     },
     icons: {
@@ -232,6 +248,7 @@ export function MainMenu({
       save: <Download size={16} />,
       export: <FileImage size={16} />,
       copy: <Copy size={16} />,
+      shortcuts: <Keyboard size={16} />,
       signIn: <LogIn size={16} />,
       signUp: <UserPlus size={16} />,
     },
@@ -289,9 +306,13 @@ export function MainMenu({
 /** Marks the main menu, so other overlays can return focus to its trigger. */
 const MAIN_MENU_ATTRIBUTE = "data-main-menu";
 
+function mainMenuTrigger(): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(
+    `[${MAIN_MENU_ATTRIBUTE}] button[aria-haspopup="menu"]`,
+  );
+}
+
 /** Focuses the main menu button (after a dialog opened from the menu closes). */
 export function focusMainMenuTrigger(): void {
-  document
-    .querySelector<HTMLButtonElement>(`[${MAIN_MENU_ATTRIBUTE}] button[aria-haspopup="menu"]`)
-    ?.focus();
+  mainMenuTrigger()?.focus();
 }
