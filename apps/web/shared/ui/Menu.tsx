@@ -63,8 +63,18 @@ function menuSlots(items: readonly MenuEntry[]): Slot[] {
 interface MenuProps {
   /** Accessible name of the menu (and of the trigger when iconOnly). */
   label: string;
-  /** The trigger's content: text, or an icon with iconOnly. */
-  trigger: ReactNode;
+  /** The trigger's content: text, or an icon with iconOnly. Not used in point mode. */
+  trigger?: ReactNode;
+  /**
+   * Point mode (a context menu, U6.7): no trigger button. The menu is open exactly while `at`
+   * is a point (viewport px, e.g. the right-click position) and closed while it is null; a new
+   * point moves it. It takes focus on itself with no item highlighted (arrow keys, Home, End
+   * and Escape work), is data-ui-overlay and keeps focus off items on a mouse press. Escape,
+   * Tab, a press outside and choosing an item call `onClose`; the owner then decides where
+   * focus goes (there is no trigger to return it to).
+   */
+  at?: { x: number; y: number } | null;
+  onClose?: () => void;
   iconOnly?: boolean;
   items: readonly MenuEntry[];
   placement?: MenuPlacement;
@@ -87,10 +97,12 @@ type FocusOnOpen = "first" | "last" | "menu" | "none";
 export function Menu({
   label,
   trigger,
+  at,
+  onClose,
   iconOnly = false,
   items,
   placement = "bottom-start",
-  keepCanvasFocus = false,
+  keepCanvasFocus: keepCanvasFocusProp = false,
   disabled = false,
   triggerClassName,
   ...rest
@@ -101,8 +113,14 @@ export function Menu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
-  const [open, setOpen] = useState<FocusOnOpen | null>(null);
+  const [openState, setOpenState] = useState<FocusOnOpen | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Point mode: open while `at` is a point, always focusing the menu itself.
+  const pointMode = at !== undefined;
+  const open: FocusOnOpen | null = pointMode ? (at ? "menu" : null) : openState;
+  const keepCanvasFocus = keepCanvasFocusProp || pointMode;
+  const atX = at?.x;
+  const atY = at?.y;
 
   const slots = menuSlots(items);
   const focusable = slots.map((slot) => slot.focusable);
@@ -110,16 +128,30 @@ export function Menu({
   const slotOf = (entry: number, option = -1) =>
     slots.findIndex((slot) => slot.entry === entry && slot.option === option);
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(null);
-    setPos(null);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
+  const close = useCallback(
+    (returnFocus: boolean) => {
+      if (pointMode) {
+        onClose?.();
+        return;
+      }
+      setOpenState(null);
+      setPos(null);
+      if (returnFocus) triggerRef.current?.focus();
+    },
+    [pointMode, onClose],
+  );
 
-  // Measure the menu and place it next to the trigger (flipped and clamped).
+  // Measure the menu and place it next to the trigger (or at the point), flipped and clamped.
   const place = useCallback(() => {
-    if (!triggerRef.current || !menuRef.current) return;
-    const anchor = triggerRef.current.getBoundingClientRect();
+    if (!menuRef.current) return;
+    let anchor: { left: number; top: number; width: number; height: number };
+    if (atX !== undefined && atY !== undefined) {
+      anchor = { left: atX, top: atY, width: 0, height: 0 };
+    } else if (triggerRef.current) {
+      anchor = triggerRef.current.getBoundingClientRect();
+    } else {
+      return;
+    }
     const box = menuRef.current.getBoundingClientRect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const next = floatingPosition(anchor, box, viewport, placement);
@@ -128,9 +160,10 @@ export function Menu({
         ? prev
         : { left: next.left, top: next.top },
     );
-  }, [placement]);
+  }, [placement, atX, atY]);
 
-  // 1. Place before paint (first rendered with visibility: hidden, so it never flashes).
+  // 1. Place before paint (first rendered with visibility: hidden, so it never flashes). A new
+  // point (a second right-click) places it again.
   useLayoutEffect(() => {
     if (open) place();
   }, [open, place]);
@@ -190,13 +223,13 @@ export function Menu({
     }
     // Keyboard activation (Enter, Space: detail 0) focuses the first item; a mouse click
     // focuses the menu so arrows work, unless the canvas must keep focus.
-    setOpen(event.detail === 0 ? "first" : keepCanvasFocus ? "none" : "menu");
+    setOpenState(event.detail === 0 ? "first" : keepCanvasFocus ? "none" : "menu");
   };
 
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setOpen(event.key === "ArrowDown" ? "first" : "last");
+      setOpenState(event.key === "ArrowDown" ? "first" : "last");
     }
   };
 
@@ -231,7 +264,8 @@ export function Menu({
       ref={menuRef}
       id={menuId}
       role="menu"
-      aria-labelledby={triggerId}
+      aria-labelledby={pointMode ? undefined : triggerId}
+      aria-label={pointMode ? label : undefined}
       tabIndex={-1}
       className={styles.menu}
       style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
@@ -340,23 +374,25 @@ export function Menu({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        id={triggerId}
-        type="button"
-        className={cx(styles.trigger, iconOnly && styles.iconOnly, triggerClassName)}
-        aria-haspopup="menu"
-        aria-expanded={open !== null}
-        aria-controls={open ? menuId : undefined}
-        aria-label={iconOnly ? label : undefined}
-        disabled={disabled}
-        data-preview={rest["data-preview"]}
-        onClick={onTriggerClick}
-        onKeyDown={onTriggerKeyDown}
-        {...overlayProps(keepCanvasFocus)}
-      >
-        {trigger}
-      </button>
+      {!pointMode && (
+        <button
+          ref={triggerRef}
+          id={triggerId}
+          type="button"
+          className={cx(styles.trigger, iconOnly && styles.iconOnly, triggerClassName)}
+          aria-haspopup="menu"
+          aria-expanded={open !== null}
+          aria-controls={open ? menuId : undefined}
+          aria-label={iconOnly ? label : undefined}
+          disabled={disabled}
+          data-preview={rest["data-preview"]}
+          onClick={onTriggerClick}
+          onKeyDown={onTriggerKeyDown}
+          {...overlayProps(keepCanvasFocus)}
+        >
+          {trigger}
+        </button>
+      )}
       {hydrated && open && createPortal(menu, document.body)}
     </>
   );

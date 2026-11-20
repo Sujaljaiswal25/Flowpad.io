@@ -27,6 +27,7 @@ import type { SyncAdapter } from "@/shared/sync/sync-adapter";
 import { IS_DEV } from "@/shared/env-mode";
 import { DevTools } from "@/features/devtools";
 import { MainMenu, type MainMenuAccount } from "@/features/export";
+import { CanvasContextMenu } from "./CanvasContextMenu";
 import { GuestHeader } from "./GuestHeader";
 import styles from "./Editor.module.css";
 
@@ -108,6 +109,7 @@ function EditorBody({ account }: { account: MainMenuAccount }) {
       {canEdit ? <StylePanel /> : <ReadOnlyHint />}
       <ConflictNotice />
       <ZoomControls size={size} />
+      <CanvasContextMenu containerRef={containerRef} />
       <HelpButton onOpen={help.show} />
       {help.open && <ShortcutsDialog onClose={help.close} />}
       {IS_DEV && canEdit && <DevTools />}

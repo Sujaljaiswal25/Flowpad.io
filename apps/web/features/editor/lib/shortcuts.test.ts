@@ -195,6 +195,12 @@ describe("shortcutKeysFor (one exact action, for the style panel buttons)", () =
     expect(shortcutKeysFor({ type: "order", placement: "backward" })).toEqual(["Ctrl/Cmd", "["]);
   });
 
+  it("matches the clipboard operation, not just the action type (Copy, Cut and Paste differ)", () => {
+    expect(shortcutKeysFor({ type: "clipboard", op: "copy" })).toEqual(["Ctrl/Cmd", "C"]);
+    expect(shortcutKeysFor({ type: "clipboard", op: "cut" })).toEqual(["Ctrl/Cmd", "X"]);
+    expect(shortcutKeysFor({ type: "clipboard", op: "paste" })).toEqual(["Ctrl/Cmd", "V"]);
+  });
+
   it("reads duplicate, delete, group and ungroup from SHORTCUTS", () => {
     for (const action of [
       { type: "duplicate" },

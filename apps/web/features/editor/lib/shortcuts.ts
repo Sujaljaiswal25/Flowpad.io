@@ -202,15 +202,17 @@ export function shortcutKeys(type: ShortcutAction["type"]): string[] {
 }
 
 /**
- * The keys of the shortcut for exactly this action (layer order compares the placement
- * too), for a button tooltip. Empty when the action has no shortcut.
+ * The keys of the shortcut for exactly this action (layer order compares the placement and
+ * the clipboard the operation too), for a button tooltip or a menu hint. Empty when the
+ * action has no shortcut.
  */
 export function shortcutKeysFor(action: ShortcutAction): string[] {
   const shortcut = SHORTCUTS.find(
     (s) =>
       s.action.type === action.type &&
       (s.action.type !== "order" ||
-        (action.type === "order" && s.action.placement === action.placement)),
+        (action.type === "order" && s.action.placement === action.placement)) &&
+      (s.action.type !== "clipboard" || (action.type === "clipboard" && s.action.op === action.op)),
   );
   return shortcut ? shortcut.display.split("+") : [];
 }
