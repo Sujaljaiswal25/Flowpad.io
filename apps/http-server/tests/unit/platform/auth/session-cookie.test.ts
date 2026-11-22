@@ -9,7 +9,7 @@ import {
 } from "../../../../src/platform/auth/session-cookie.js";
 
 describe("session cookie options", () => {
-  it("is httpOnly, SameSite=Lax, path /, 7 days, Secure only when asked", () => {
+  it("is httpOnly, path /, 7 days, Secure only when asked, and SameSite=None when Secure for cross-origin hosting", () => {
     expect(sessionCookieOptions(false)).toEqual({
       httpOnly: true,
       sameSite: "lax",
@@ -18,6 +18,7 @@ describe("session cookie options", () => {
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
     expect(sessionCookieOptions(true).secure).toBe(true);
+    expect(sessionCookieOptions(true).sameSite).toBe("none");
   });
 });
 
@@ -43,12 +44,14 @@ describe("Set-Cookie", () => {
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
-    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("SameSite=None");
   });
 
-  it("omits Secure outside production", async () => {
+  it("omits Secure outside production and keeps SameSite=Lax", async () => {
     const res = await request(cookieApp(false)).get("/set");
-    expect(res.headers["set-cookie"]?.[0]).not.toContain("Secure");
+    const cookie = res.headers["set-cookie"]?.[0] ?? "";
+    expect(cookie).not.toContain("Secure");
+    expect(cookie).toContain("SameSite=Lax");
   });
 
   it("clears with the same path and flags", async () => {
@@ -59,6 +62,6 @@ describe("Set-Cookie", () => {
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
-    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("SameSite=None");
   });
 });
