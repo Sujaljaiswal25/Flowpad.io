@@ -9,6 +9,14 @@ nextEnv.loadEnvConfig("../../", false, console, true);
 const nextConfig = {
   // The dev-only Next.js badge defaults to bottom-left, on top of the zoom controls.
   devIndicators: { position: "bottom-right" },
+  async rewrites() {
+    return [
+      {
+        source: "/api/v1/:path*",
+        destination: "https://flowpad-io-2.onrender.com/api/v1/:path*",
+      },
+    ];
+  },
 };
 
 export default nextConfig;
