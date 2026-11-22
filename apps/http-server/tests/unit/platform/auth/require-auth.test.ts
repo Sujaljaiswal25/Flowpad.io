@@ -55,7 +55,7 @@ describe("requireAuth", () => {
       "Path=/",
       "HttpOnly",
       "Secure",
-      "SameSite=Lax",
+      "SameSite=None",
       "Expires=Thu, 01 Jan 1970",
     ]) {
       expect(cookie).toContain(flag);
