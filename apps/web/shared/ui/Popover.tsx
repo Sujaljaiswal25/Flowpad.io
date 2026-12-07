@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { floatingPosition } from "./lib/floating-position";
+import { floatingPosition, floatingSide, layoutSize } from "./lib/floating-position";
 import type { FloatingPlacement } from "./lib/floating-position";
 import { cx, overlayProps } from "./lib/overlay";
 import { useHydrated } from "./lib/use-hydrated";
@@ -57,7 +57,9 @@ export function Popover({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; side: "top" | "bottom" } | null>(
+    null,
+  );
 
   // Focus goes back to the trigger in an effect, so close() itself touches no ref and can be
   // handed to the content during render.
@@ -75,13 +77,14 @@ export function Popover({
   const place = useCallback(() => {
     if (!triggerRef.current || !dialogRef.current) return;
     const anchor = triggerRef.current.getBoundingClientRect();
-    const box = dialogRef.current.getBoundingClientRect();
+    const box = layoutSize(dialogRef.current);
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const next = floatingPosition(anchor, box, viewport, placement);
+    const side = floatingSide(next.placement);
     setPos((prev) =>
-      prev && prev.left === next.left && prev.top === next.top
+      prev && prev.left === next.left && prev.top === next.top && prev.side === side
         ? prev
-        : { left: next.left, top: next.top },
+        : { left: next.left, top: next.top, side },
     );
   }, [placement]);
 
@@ -146,6 +149,7 @@ export function Popover({
       aria-label={label}
       tabIndex={-1}
       className={cx(styles.popover, className)}
+      data-side={pos?.side}
       style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
       onKeyDown={onDialogKeyDown}
       data-ui-overlay=""

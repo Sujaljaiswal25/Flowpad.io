@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { floatingPosition } from "./lib/floating-position";
+import { floatingPosition, floatingSide, layoutSize } from "./lib/floating-position";
 import { firstFocusable, lastFocusable, nextMenuIndex, nextRadioIndex } from "./lib/menu-nav";
 import { runMenuSelection } from "./lib/menu-select";
 import { cx, overlayProps } from "./lib/overlay";
@@ -114,7 +114,9 @@ export function Menu({
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const [openState, setOpenState] = useState<FocusOnOpen | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; side: "top" | "bottom" } | null>(
+    null,
+  );
   // Point mode: open while `at` is a point, always focusing the menu itself.
   const pointMode = at !== undefined;
   const open: FocusOnOpen | null = pointMode ? (at ? "menu" : null) : openState;
@@ -152,13 +154,14 @@ export function Menu({
     } else {
       return;
     }
-    const box = menuRef.current.getBoundingClientRect();
+    const box = layoutSize(menuRef.current);
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const next = floatingPosition(anchor, box, viewport, placement);
+    const side = floatingSide(next.placement);
     setPos((prev) =>
-      prev && prev.left === next.left && prev.top === next.top
+      prev && prev.left === next.left && prev.top === next.top && prev.side === side
         ? prev
-        : { left: next.left, top: next.top },
+        : { left: next.left, top: next.top, side },
     );
   }, [placement, atX, atY]);
 
@@ -268,6 +271,7 @@ export function Menu({
       aria-label={pointMode ? label : undefined}
       tabIndex={-1}
       className={styles.menu}
+      data-side={pos?.side}
       style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
       onKeyDown={onMenuKeyDown}
       {...(keepCanvasFocus ? { "data-ui-overlay": "" } : {})}

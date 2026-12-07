@@ -7,19 +7,38 @@ import {
   toastDuration,
 } from "./toast-queue";
 
-const ok = (source: string, text = source) => ({ source, text, error: false });
-const err = (source: string, text = source) => ({ source, text, error: true });
+const ok = (source: string, text = source) => ({ source, text, tone: "success" as const });
+const err = (source: string, text = source) => ({ source, text, tone: "error" as const });
+const info = (source: string, text = source) => ({ source, text, tone: "info" as const });
 
 describe("toastDuration", () => {
-  it("success 2.5 s, error 6 s", () => {
+  it("success and info 2.5 s, error 6 s", () => {
     expect(SUCCESS_TOAST_MS).toBe(2500);
     expect(ERROR_TOAST_MS).toBe(6000);
-    expect(toastDuration({ error: false })).toBe(2500);
-    expect(toastDuration({ error: true })).toBe(6000);
+    expect(toastDuration({ tone: "success" })).toBe(2500);
+    expect(toastDuration({ tone: "info" })).toBe(2500);
+    expect(toastDuration({ tone: "error" })).toBe(6000);
   });
 });
 
 describe("createToastQueue", () => {
+  it("keeps the info tone (notices that are neither success nor error)", () => {
+    const queue = createToastQueue();
+    queue.push(info("conflict", "View only"));
+    expect(queue.current()).toMatchObject({ tone: "info" });
+  });
+
+  it("hasSource tells a StatusMessage whether its toast is still queued", () => {
+    const queue = createToastQueue();
+    const a = queue.push(ok("a"));
+    queue.push(ok("b"));
+    expect(queue.hasSource("a")).toBe(true);
+    expect(queue.hasSource("b")).toBe(true);
+    queue.dismiss(a.id);
+    expect(queue.hasSource("a")).toBe(false);
+    expect(queue.hasSource("missing")).toBe(false);
+  });
+
   it("is empty at first", () => {
     const queue = createToastQueue();
     expect(queue.current()).toBeNull();
@@ -32,7 +51,7 @@ describe("createToastQueue", () => {
     queue.push(err("hint", "View only"));
     expect(queue.current()).toEqual(a);
     queue.dismiss(a.id);
-    expect(queue.current()).toMatchObject({ source: "hint", text: "View only", error: true });
+    expect(queue.current()).toMatchObject({ source: "hint", text: "View only", tone: "error" });
     queue.dismiss(queue.current()!.id);
     expect(queue.current()).toBeNull();
   });
@@ -51,7 +70,7 @@ describe("createToastQueue", () => {
     queue.push(ok("hint", "hint"));
     queue.push(err("menu", "second"));
     expect(queue.size()).toBe(2);
-    expect(queue.current()).toMatchObject({ source: "menu", text: "second", error: true });
+    expect(queue.current()).toMatchObject({ source: "menu", text: "second", tone: "error" });
   });
 
   it("dismissSource removes that source's toast, visible or waiting", () => {

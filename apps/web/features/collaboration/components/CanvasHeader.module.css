@@ -73,6 +73,22 @@
   border: 0;
 }
 
+/* Offline (U8): the pill sits on its own row just under the header, right-aligned, at every
+   width. In the header the whole sentence would push the title under the top toolbar (at
+   768 px it already reaches it) or be truncated on a phone; there it wraps instead. */
+.header > .statusOffline {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw - var(--ed-left, 16px) - var(--ed-right, 16px));
+  box-shadow: var(--shadow-md);
+}
+
+.statusOffline > [role="status"] {
+  white-space: normal;
+}
+
 /* A saved status on a phone: the dot alone. The text stays in the DOM (role=status). */
 .statusQuiet > [role="status"] {
   position: absolute;

@@ -29,3 +29,34 @@
 .tooltip[hidden] {
   display: none;
 }
+
+/* Opening (U8): fade and slide 8px from the trigger side, with a slight scale. It starts
+   once the box is placed (data-side), and the placement measures layout sizes, so the
+   transform never moves the box; left and top place it, never transform. Opening only:
+   closing unmounts at once, so focus return is unchanged. */
+.tooltip[data-side] {
+  animation: tooltip-in var(--duration-fast) var(--ease-out) backwards;
+}
+
+.tooltip[data-side="bottom"] {
+  --float-from: -8px;
+  transform-origin: top center;
+}
+
+.tooltip[data-side="top"] {
+  --float-from: 8px;
+  transform-origin: bottom center;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--float-from)) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip[data-side] {
+    animation: none;
+  }
+}

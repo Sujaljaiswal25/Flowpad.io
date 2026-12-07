@@ -98,7 +98,11 @@ export function CanvasHeader({
         </span>
         {/* The one status region of the header; the dot follows the delayed status. */}
         <SaveStatus
-          className={cx(styles.status, quiet && styles.statusQuiet)}
+          className={cx(
+            styles.status,
+            quiet && styles.statusQuiet,
+            tone === "offline" && styles.statusOffline,
+          )}
           label={STATUS_LABELS[status]}
           tone={tone}
           dotTitle={quiet ? STATUS_LABELS[status] : undefined}

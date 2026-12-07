@@ -66,3 +66,17 @@ export function floatingPosition(
     placement: actual,
   };
 }
+
+/**
+ * The floating box's layout size. Unlike getBoundingClientRect it ignores transforms, so the
+ * opening animation (a slide and a slight scale, U8) never changes where the box is placed,
+ * also when a scroll or resize places it again mid-animation.
+ */
+export function layoutSize(element: HTMLElement): Size {
+  return { width: element.offsetWidth, height: element.offsetHeight };
+}
+
+/** The side of the trigger a placement ends up on: the opening animation comes from there. */
+export function floatingSide(placement: FloatingPlacement): "top" | "bottom" {
+  return placement.startsWith("top") ? "top" : "bottom";
+}

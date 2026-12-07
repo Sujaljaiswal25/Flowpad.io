@@ -206,3 +206,34 @@
   box-shadow: var(--shadow-sm);
   color: var(--text);
 }
+
+/* Opening (U8): fade and slide 8px from the trigger side, with a slight scale. It starts
+   once the box is placed (data-side), and the placement measures layout sizes, so the
+   transform never moves the box; left and top place it, never transform. Opening only:
+   closing unmounts at once, so focus return is unchanged. */
+.menu[data-side] {
+  animation: menu-in var(--duration-base) var(--ease-out) backwards;
+}
+
+.menu[data-side="bottom"] {
+  --float-from: -8px;
+  transform-origin: top center;
+}
+
+.menu[data-side="top"] {
+  --float-from: 8px;
+  transform-origin: bottom center;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--float-from)) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu[data-side] {
+    animation: none;
+  }
+}

@@ -41,7 +41,10 @@ apps/
                           404 unless IS_DEV); (auth)/signin,
                           (auth)/signup; (app)/layout.tsx (SessionProvider + SessionGate),
                           (app)/(shell)/layout.tsx (AppShell) with (shell)/dashboard, (shell)/settings, (app)/canvas/[id] (CanvasEditorPage),
-                          (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard)
+                          (app)/join/[token] (JoinPage), (app)/join (redirects to dashboard);
+                          not-found, error and global-error (U8: ErrorScreen, digest only, nothing logged;
+                          global-error has its own html and theme script), icons/light.svg + icons/dark.svg
+                          (favicons, force-static) and apple-icon.tsx (180 px PNG at build time)
     proxy.ts              Next 16 proxy (formerly middleware): cookie-presence check only,
                           Referrer-Policy no-referrer on /join, /signin, /signup
     features/landing/     components/: LandingNav (the only client part: skip link, section links,
@@ -91,7 +94,8 @@ apps/
                           sync/: ws-adapter.ts (WsAdapter, chunkElements, reconnectDelay),
                           status-label.ts (labels, delayed "Saving…")
     features/workspace/   CanvasContextMenu + context-menu-entries.ts (U6.7: right-click menu, a sibling of the canvas
-                          container, owns its ExportDialog), EditorLoader (dynamic, ssr: false; props: adapter?, header?, account?) -> Editor
+                          container, owns its ExportDialog), CanvasLoading (U8: full-viewport --bg-canvas, spinner, "Loading canvas…"),
+                          EditorLoader (dynamic, ssr: false; props: adapter?, header?, account?) -> Editor
                           (client only; mounts the editable UI only after the first load) -> Canvas;
                           GuestHeader (/draw: SaveStatus "Saved in this browser" / "Could not save in
                           this browser", the AI sign-in hint, Sign in; no session or auth imports)
@@ -123,8 +127,9 @@ apps/
                           Escape closes only it, focus back to the trigger), TextField (label, hint, error, trailing slot),
                           Select (native), Switch (role=switch), SegmentedControl (radios), Kbd,
                           Badge, Avatar, Spinner, Skeleton, SaveStatus (dot + role=status text), theme-menu-entry.tsx
-                          (themeMenuEntry: the Theme menuitemradio row), Logo (mark + APP_NAME); StatusMessage (toast on the shared
-                          queue, same API), Modal (shared focus trap, Escape, scrolling body,
+                          (themeMenuEntry: the Theme menuitemradio row), Logo (mark + APP_NAME); StatusMessage (feeds the shared
+                          queue, renders nothing, same API; info: true for neutral notices), ToastViewport (U8: the one toast
+                          area, root layout, bottom center, always-mounted polite region), ErrorScreen, Modal (shared focus trap, Escape, scrolling body,
                           footer); ThemeProvider, ThemeToggle. keepCanvasFocus = data-ui-overlay
                           plus mousedown preventDefault
     shared/ui/lib/        menu-nav.ts (nextMenuIndex), menu-select.ts (runMenuSelection: close, then
@@ -192,6 +197,8 @@ apps/
                           (sceneSignature), make-thumbnail.ts (320 px PNG, JPEG fallback),
                           editor-idle.ts, measure-thumbnails.ts (dev)
     shared/env-mode.ts    IS_DEV (NODE_ENV only)
+    shared/brand-icons.ts favicon, apple-icon and theme-color colours (copies of tokens.css, checked by
+                          brand-icons.test.ts; on the colour-lint allow-list), brandIconSvg
     shared/theme.ts       canvas colors: getCanvasTheme(theme) (background, grid dot, selection,
                           handles, binding highlight, cursor outline, arrow-label box, image
                           placeholder), EXPORT_BACKGROUND (always light), JPEG_MATTE (data),
@@ -418,7 +425,7 @@ Phase 5: AI text-to-diagram (see `docs/PLAN.md` section 10). Update this section
 - Now: 5.7 prompt test set (not started).
 - Not in this phase: 5.8 follow-up prompts and more diagram types (after v1), follow mode and comments (after v1), polish and launch (phase 6).
 
-UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). U6.4 done: editor header pill, main menu on the Menu primitive (with the account entries), guest header, share and members dialogs and problem panels on the primitives. U6.5 done: keyboard shortcuts dialog (`ShortcutsDialog`, opened by `?`, the main menu item and a bottom-right button; Mac symbols; viewers see only what they can use). U6.6 done: responsive editor layout under 768 px (toolbar scrolling at the bottom, zoom and undo above it, style panel as a bottom sheet, shrunk header, 44 px targets, safe-area insets through the `--ed-*` variables of `Editor.module.css`, `viewport-fit=cover` on `/draw` and `/canvas/[id]` only). Known gap: from 768 to about 1010 px the desktop toolbar and the header overlap (open question). U6.7 done: canvas context menu (right-click on a selected element: selection menu; elsewhere: canvas menu; the tools still ignore right-click). U7 done: toolbar "Insert image" button, full `src` check in the element schema, image cap on paste, duplicate, Alt-drag and import, guest storage-full toast, crossed-out broken image (the rest came with 1.14b). Next: U8.
+UI track (`docs/UI-PLAN.md`, a separate track next to `docs/PLAN.md`): U0 (audit `docs/UI-AUDIT.md` with decisions D1 to D10, tokens, base styles, guards, screenshot script), U1 (theme cookie and provider, canvas dark mode, tokenized chrome) and U2 done: shared UI primitives in `shared/ui/` with a dev gallery at `/dev/ui` (`scripts/ui-shots.ts --pages gallery`). Screens adopt the primitives from U3 on; only Modal and StatusMessage were restyled in place. U3.1 and U3.2 done: landing page at `/` and privacy page at `/privacy` (`features/landing`). U4 done: sign in and sign up redesign (`AuthShell`). U5.1 done: app shell and user menu (`features/shell`, route group `(app)/(shell)`). U5.2 done: dashboard redesign. U5.3 done: settings page (`/settings` protected in the route rules and proxy matcher, Settings item in the user menu). U6.1 to U6.3 done: editor toolbar, zoom and undo controls (U6.1); style panel redesign, Popover primitive in `shared/ui` (U6.2); corner and arrowhead controls, `applyStyle` now 11 fields, rounded-outline hit-testing (U6.3). U6.4 done: editor header pill, main menu on the Menu primitive (with the account entries), guest header, share and members dialogs and problem panels on the primitives. U6.5 done: keyboard shortcuts dialog (`ShortcutsDialog`, opened by `?`, the main menu item and a bottom-right button; Mac symbols; viewers see only what they can use). U6.6 done: responsive editor layout under 768 px (toolbar scrolling at the bottom, zoom and undo above it, style panel as a bottom sheet, shrunk header, 44 px targets, safe-area insets through the `--ed-*` variables of `Editor.module.css`, `viewport-fit=cover` on `/draw` and `/canvas/[id]` only). Known gap: from 768 to about 1010 px the desktop toolbar and the header overlap (open question). U6.7 done: canvas context menu (right-click on a selected element: selection menu; elsewhere: canvas menu; the tools still ignore right-click). U7 done: toolbar "Insert image" button, full `src` check in the element schema, image cap on paste, duplicate, Alt-drag and import, guest storage-full toast, crossed-out broken image (the rest came with 1.14b). U8 done: one toast area (`ToastViewport` in the root layout, all `StatusMessage`s feed it; conflict and View-only notices use the neutral info tone), not-found, error and global-error pages, `CanvasLoading`, offline status as a warning pill under the header, opening motion for menus, popovers, tooltips, dialogs and toasts plus a 120 ms button press (all off with reduced motion, `reduced-motion.test.ts`), light and dark favicons, apple-touch-icon and theme-color per scheme. TODO(fonts): the canvas font stack starts with `Inter`, the same name as the UI web font from next/font, so canvas text can measure and render with the web font (text measurement and SVG parity risk, 0.8 % in the U7 parity run); fix in its own task. Next: U9.
 
 Patterns every change must follow:
 

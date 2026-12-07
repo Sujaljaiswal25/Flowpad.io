@@ -49,7 +49,7 @@ export const nextJsConfig = [
   pluginReactHooks.configs.flat.recommended,
   {
     // Next.js requires default exports from pages and layouts.
-    files: ["app/**/{page,layout}.tsx"],
+    files: ["app/**/{page,layout,error,global-error,not-found,apple-icon}.tsx"],
     rules: {
       "no-restricted-exports": "off",
     },

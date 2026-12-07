@@ -18,7 +18,7 @@ export function ConflictNotice() {
       store.subscribe((state, previous) => {
         // A new object each time, so the hide timer restarts.
         if (state.notice && state.notice !== previous.notice) {
-          setStatus({ text: state.notice.text, error: false });
+          setStatus({ text: state.notice.text, error: false, info: true });
         }
       }),
     [store],

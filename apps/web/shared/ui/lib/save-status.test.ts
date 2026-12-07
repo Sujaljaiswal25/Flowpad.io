@@ -11,10 +11,10 @@ import {
 const ALL: readonly SyncStatus[] = ["connecting", "saving", "saved", "offline"];
 
 describe("saveStatusTone (signed-in header dot)", () => {
-  it("saved green, saving amber, offline and connecting gray", () => {
+  it("saved green, saving amber, connecting gray, offline its own distinct pill", () => {
     expect(saveStatusTone("saved")).toBe("success");
     expect(saveStatusTone("saving")).toBe("warning");
-    expect(saveStatusTone("offline")).toBe("neutral");
+    expect(saveStatusTone("offline")).toBe("offline");
     expect(saveStatusTone("connecting")).toBe("neutral");
   });
 

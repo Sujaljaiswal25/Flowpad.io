@@ -12,7 +12,8 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .icon {
@@ -63,4 +64,15 @@
 
 .secondary:disabled {
   background: var(--bg-subtle);
+}
+
+/* Press (U8): a short scale, 120 ms. A transform only, so nothing around it moves. */
+.button:active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button:active:not(:disabled, [aria-disabled="true"]) {
+    transform: none;
+  }
 }

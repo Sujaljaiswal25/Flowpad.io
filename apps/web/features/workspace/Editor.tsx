@@ -30,6 +30,7 @@ import { MainMenu, type MainMenuAccount } from "@/features/export";
 import { CanvasContextMenu } from "./CanvasContextMenu";
 import { GuestHeader } from "./GuestHeader";
 import styles from "./Editor.module.css";
+import { CanvasLoading } from "./CanvasLoading";
 
 export interface EditorProps {
   /** Where changes go. Defaults to a LocalAdapter (guest canvas in localStorage). */
@@ -72,13 +73,7 @@ export function Editor({ adapter: adapterProp, header, account = null }: EditorP
   return (
     <EditorStoreProvider store={store}>
       <div className={styles.root}>
-        {loaded ? (
-          <EditorBody account={account} />
-        ) : (
-          <p className={styles.loading} role="status">
-            Loading canvas…
-          </p>
-        )}
+        {loaded ? <EditorBody account={account} /> : <CanvasLoading />}
         {/* A guest canvas (no adapter given) gets the guest header around the extra UI. */}
         {adapterProp ? header : <GuestHeader adapter={adapter}>{header}</GuestHeader>}
       </div>

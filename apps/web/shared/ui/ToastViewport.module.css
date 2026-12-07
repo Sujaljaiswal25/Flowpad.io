@@ -1,0 +1,103 @@
+/* Tokens only (rule U1). The one toast area (U8): bottom center, clear of the toolbar (top),
+   the menu and style panel (left) and the zoom controls (bottom left); above overlays and
+   dialogs (--z-toast). --toast-bottom is raised by Editor.module.css on phones. The centering
+   transform is on the area; the animations are on the toast, so they never fight. */
+.viewport {
+  position: fixed;
+  bottom: var(--toast-bottom, max(var(--space-4), env(safe-area-inset-bottom)));
+  left: 50%;
+  z-index: var(--z-toast);
+  display: grid;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* The live region and the fading copy share one grid cell. */
+.slot {
+  grid-area: 1 / 1;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--success);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-heading);
+  pointer-events: auto;
+  animation: toast-in var(--duration-base) var(--ease-out) backwards;
+}
+
+.info {
+  border-left-color: var(--text-faint);
+}
+
+.error {
+  border-color: var(--danger-border);
+  border-left-color: var(--danger);
+  background: var(--danger-subtle);
+}
+
+.icon {
+  flex: none;
+  color: var(--success);
+}
+
+.info .icon {
+  color: var(--text-muted);
+}
+
+.error .icon {
+  color: var(--danger);
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dismiss {
+  margin-right: calc(-1 * var(--space-1));
+}
+
+/* A toast nothing replaced: fades out, then it is removed (LEAVE_MS). */
+.leaving {
+  pointer-events: none;
+  animation: toast-out 150ms var(--ease-out) forwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .leaving {
+    animation: none;
+  }
+}

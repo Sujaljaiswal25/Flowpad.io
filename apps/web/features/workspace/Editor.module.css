@@ -9,9 +9,15 @@
   --ed-right: max(var(--space-4), env(safe-area-inset-right));
   --ed-bottom: max(var(--space-4), env(safe-area-inset-bottom));
   --ed-left: max(var(--space-4), env(safe-area-inset-left));
-  /* Where the zoom cluster sits, and where a toast (StatusMessage) sits. */
+  /* Where the zoom cluster sits. */
   --stack-bottom: var(--ed-bottom);
-  --toast-bottom: var(--ed-bottom);
+}
+
+/* The one toast area (ToastViewport, root layout) sits outside .root, so its offset is set on
+   <html> while the editor is shown: above the inset, and on phones above the toolbar and the
+   zoom cluster (the same numbers as --stack-bottom below). */
+:global(html):has(.root) {
+  --toast-bottom: max(var(--space-4), env(safe-area-inset-bottom));
 }
 
 /* Under 768 px (COMPACT_MAX_WIDTH): the toolbar is a 54 px pill at the bottom, the zoom
@@ -19,17 +25,11 @@
 @media (max-width: 767px) {
   .root {
     --stack-bottom: calc(var(--ed-bottom) + 54px + var(--space-2));
-    --toast-bottom: calc(var(--stack-bottom) + 54px + var(--space-2));
   }
-}
 
-.loading {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font:
-    400 14px/1.4 system-ui,
-    sans-serif;
-  color: var(--text-faint);
+  :global(html):has(.root) {
+    --toast-bottom: calc(
+      max(var(--space-4), env(safe-area-inset-bottom)) + 2 * (54px + var(--space-2))
+    );
+  }
 }

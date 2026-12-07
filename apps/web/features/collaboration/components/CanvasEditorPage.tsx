@@ -7,6 +7,7 @@ import { api } from "@/shared/api/api-client";
 import styles from "@/shared/ui/AuthForm.module.css";
 import { useSession } from "@/features/auth";
 import { Button } from "@/shared/ui/Button";
+import { CanvasLoading } from "@/features/workspace";
 import { CanvasProblem } from "./CanvasProblem";
 import { CanvasSession } from "./CanvasSession";
 
@@ -74,11 +75,7 @@ export function CanvasEditorPage({ canvasId }: { canvasId: string }) {
     );
   }
   if (state.status === "loading") {
-    return (
-      <main className={styles.page}>
-        <p role="status">Loading canvas…</p>
-      </main>
-    );
+    return <CanvasLoading />;
   }
   return <CanvasSession canvasId={canvasId} title={state.title} role={state.role} />;
 }

@@ -18,7 +18,7 @@ import type {
   ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { floatingPosition } from "./lib/floating-position";
+import { floatingPosition, floatingSide, layoutSize } from "./lib/floating-position";
 import { overlayProps } from "./lib/overlay";
 import { useHydrated } from "./lib/use-hydrated";
 import { KbdCombo } from "./Kbd";
@@ -68,7 +68,9 @@ export function Tooltip({
   const touched = useRef(false);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; side: "top" | "bottom" } | null>(
+    null,
+  );
 
   const hide = useCallback(() => {
     clearTimeout(timer.current);
@@ -111,10 +113,10 @@ export function Tooltip({
   useLayoutEffect(() => {
     if (!open || !anchorRef.current || !tipRef.current) return;
     const anchor = anchorRef.current.getBoundingClientRect();
-    const tip = tipRef.current.getBoundingClientRect();
+    const tip = layoutSize(tipRef.current);
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const next = floatingPosition(anchor, tip, viewport, placement);
-    setPos({ left: next.left, top: next.top });
+    setPos({ left: next.left, top: next.top, side: floatingSide(next.placement) });
   }, [open, placement]);
 
   const onPointerEnter = (event: PointerEvent) => {
@@ -164,6 +166,7 @@ export function Tooltip({
             id={id}
             role="tooltip"
             className={styles.tooltip}
+            data-side={pos?.side}
             hidden={!open}
             aria-hidden={labelOnly ? true : undefined}
             style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}

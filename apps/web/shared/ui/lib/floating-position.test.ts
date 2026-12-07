@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FLOATING_GAP, FLOATING_MARGIN, floatingPosition } from "./floating-position";
+import { floatingSide } from "./floating-position";
 
 const VIEW = { width: 1000, height: 800 };
 const MENU = { width: 200, height: 160 };
@@ -71,5 +72,21 @@ describe("floatingPosition", () => {
     const pos = floatingPosition(at(500, 400), huge, VIEW, "bottom-start");
     expect(pos.left).toBe(FLOATING_MARGIN);
     expect(pos.top).toBe(FLOATING_MARGIN);
+  });
+});
+
+describe("floatingSide (where the opening animation comes from)", () => {
+  it("is the side the box ends up on, after flipping", () => {
+    expect(floatingSide("bottom-start")).toBe("bottom");
+    expect(floatingSide("bottom")).toBe("bottom");
+    expect(floatingSide("top-end")).toBe("top");
+    expect(floatingSide("top")).toBe("top");
+    const flipped = floatingPosition(
+      { left: 10, top: 590, width: 20, height: 20 },
+      { width: 100, height: 200 },
+      { width: 800, height: 620 },
+      "bottom-start",
+    );
+    expect(floatingSide(flipped.placement)).toBe("top");
   });
 });

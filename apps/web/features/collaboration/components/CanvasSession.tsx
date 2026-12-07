@@ -63,7 +63,7 @@ export function CanvasSession({
 
   useEffect(() => {
     const offNotice = adapter.subscribeNotice((text, kind) =>
-      setNotice({ text, error: kind === "error" }),
+      setNotice({ text, error: kind === "error", info: kind === "info" }),
     );
     const offFatal = adapter.subscribeFatal((stopped) => {
       // While leaving, our own 4403 is expected: no "No access" panel.

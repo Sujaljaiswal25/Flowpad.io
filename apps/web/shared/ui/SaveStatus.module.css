@@ -33,3 +33,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Offline (U8): a warning-tinted pill (--text on --warning-subtle passes 4.5:1), the icon in
+   --warning. The text stays exactly the same. */
+.status[data-tone="offline"] {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-pill);
+  background: var(--warning-subtle);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.icon {
+  flex: none;
+  color: var(--warning);
+}

@@ -42,17 +42,23 @@ function applyDocumentTheme() {
   document.documentElement.setAttribute("data-theme", resolved);
 }
 
-/** <meta name="theme-color"> follows --bg-app of the theme currently applied. */
+/**
+ * <meta name="theme-color"> follows --bg-app of the theme currently applied. The layout has
+ * one per system scheme (media); all of them get the applied colour, so a cookie preference
+ * that differs from the system wins.
+ */
 function applyThemeColorMeta() {
   const color = getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim();
   if (!color) return;
-  let meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (!meta) {
-    meta = document.createElement("meta");
+  const metas = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length === 0) {
+    const meta = document.createElement("meta");
     meta.name = "theme-color";
+    meta.content = color;
     document.head.appendChild(meta);
+    return;
   }
-  meta.content = color;
+  for (const meta of metas) meta.content = color;
 }
 
 /**

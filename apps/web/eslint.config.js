@@ -20,6 +20,7 @@ export default [
     ignores: [
       "shared/styles/**",
       "shared/theme.ts",
+      "shared/brand-icons.ts",
       "features/editor/lib/style-options.ts",
       "features/editor/lib/stress-scene.ts",
       "features/devtools/**",

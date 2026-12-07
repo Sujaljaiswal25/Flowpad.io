@@ -18,7 +18,7 @@ export function ReadOnlyHint() {
       store.subscribe((state, previous) => {
         // A new object each time, so the hide timer restarts.
         if (state.readOnlyHints !== previous.readOnlyHints) {
-          setStatus({ text: "View only", error: false });
+          setStatus({ text: "View only", error: false, info: true });
         }
       }),
     [store],
