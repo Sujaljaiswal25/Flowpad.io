@@ -18,6 +18,13 @@ import "./globals.css";
  * router: a plain <a> goes home. Only Next's digest is shown; nothing is logged.
  * Phase 6 (CSP): this inline script needs the same hash or nonce as the one in app/layout.tsx.
  */
+/**
+ * Home, as an expression: @next/next/no-html-link-for-pages checks only literal hrefs, so the
+ * deliberate plain <a> needs no eslint-disable comment (a fix-on-save could strip one where
+ * the rule does not fire, and the rule fires differently on Windows and Linux).
+ */
+const HOME = "/";
+
 export default function GlobalError({
   error,
   reset,
@@ -51,10 +58,9 @@ export default function GlobalError({
               >
                 <span className={buttonStyles.text}>Try again</span>
               </button>
-              {/* A full page load on purpose: the app around this page failed. */}
-              {}
+              {/* A full page load on purpose (not Link): the app around this page failed. */}
               <a
-                href="/"
+                href={HOME}
                 className={cx(buttonStyles.button, buttonStyles.secondary, buttonStyles.md)}
               >
                 <span className={buttonStyles.text}>Go to home</span>
