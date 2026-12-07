@@ -1,6 +1,6 @@
 "use client";
 
-import { IMAGE_MIME_TYPES, MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
+import { MAX_SCENE_ELEMENTS, serializeScene } from "@repo/common";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import {
@@ -15,7 +15,6 @@ import {
   UserPlus,
 } from "lucide-react";
 import {
-  insertImageFiles,
   isTypingTarget,
   shortcutAction,
   selectHasContent,
@@ -29,6 +28,8 @@ import {
   useEditorStore,
   useEditorStoreApi,
   type Size,
+  IMAGE_CAP_REFUSED,
+  useImagePicker,
 } from "@/features/editor";
 import { copiedMessage, copyPng } from "../lib/copy-png";
 import { downloadBlob, exportFileName } from "../lib/download";
@@ -52,6 +53,7 @@ const NOT_IMPORTED: Record<Exclude<ImportResult, "imported">, string> = {
   busy: "Finish the current action on the canvas first, then try again.",
   empty: "The file has no elements to import.",
   tooMany: `Adding these would go over ${MAX_SCENE_ELEMENTS.toLocaleString("en-US")} elements. Use Replace, or delete some first.`,
+  tooManyImages: IMAGE_CAP_REFUSED,
   readOnly: "You can only view this canvas.",
 };
 
@@ -89,7 +91,7 @@ export function MainMenu({
   const [copying, setCopying] = useState(false);
   // Held in state (callback refs), so the menu entries built during render read no refs.
   const [fileInput, setFileInput] = useState<HTMLInputElement | null>(null);
-  const [imageInput, setImageInput] = useState<HTMLInputElement | null>(null);
+  const images = useImagePicker((text) => setStatus({ text, error: true }));
   /** Bumped on every pick and on close, so a late read of an old file is ignored. */
   const readId = useRef(0);
   const dialogOpen = importState !== null || exportOpen;
@@ -106,21 +108,6 @@ export function MainMenu({
     if (!store.getState().canEdit) return;
     store.getState().endTextEdit();
     fileInput?.click();
-  };
-
-  const pickImages = () => {
-    if (!store.getState().canEdit) return;
-    // Text being typed is saved first; an open edit would make the insert wait.
-    store.getState().endTextEdit();
-    imageInput?.click();
-  };
-
-  const onImages = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    // Cleared so picking the same files again fires change again.
-    event.target.value = "";
-    const message = await insertImageFiles(store, files, null);
-    if (message) setStatus({ text: message, error: true });
   };
 
   const openExport = () => {
@@ -235,7 +222,7 @@ export function MainMenu({
     },
     actions: {
       openFile: pickFile,
-      insertImage: pickImages,
+      insertImage: images.pick,
       saveFile: save,
       exportImage: openExport,
       copyPng: () => void copyAsPng(),
@@ -276,18 +263,7 @@ export function MainMenu({
           aria-hidden="true"
           onChange={(event) => void onFile(event)}
         />
-        {canEdit && (
-          <input
-            ref={setImageInput}
-            type="file"
-            accept={IMAGE_MIME_TYPES.join(",")}
-            multiple
-            className={styles.input}
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(event) => void onImages(event)}
-          />
-        )}
+        {canEdit && <input {...images.inputProps} className={styles.input} />}
       </div>
       <StatusMessage status={status} onDismiss={dismissStatus} />
       {exportOpen && <ExportDialog onClose={closeExport} />}

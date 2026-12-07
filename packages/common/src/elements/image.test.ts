@@ -5,12 +5,11 @@ import { ELEMENT_LIMITS } from "./element.js";
 import { MAX_SCENE_FILE_BYTES, parseScene, serializeScene } from "../io/scene-file.js";
 import { MAX_CANVAS_BYTES } from "../sync/ws-messages.js";
 import {
-  IMAGE_HEAD_CHARS,
   IMAGE_SRC_TARGET_LENGTH,
   MAX_IMAGES_PER_CANVAS,
   checkImageDataUri,
+  exceedsImageCap,
   imageSlotsLeft,
-  imageSrcHeadValid,
   imageTypeFromBytes,
   liveImageCount,
   placeImage,
@@ -65,35 +64,7 @@ describe("imageTypeFromBytes", () => {
   });
 });
 
-describe("imageSrcHeadValid (the cheap schema check)", () => {
-  it.each([png, jpeg, gif, webp])("accepts %#", (src) => {
-    expect(imageSrcHeadValid(src)).toBe(true);
-  });
-
-  it("rejects other schemes, types and parameters", () => {
-    expect(imageSrcHeadValid("javascript:alert(1)")).toBe(false);
-    expect(imageSrcHeadValid("https://example.com/a.png")).toBe(false);
-    expect(imageSrcHeadValid(uri("svg+xml", ascii("<svg></svg>")))).toBe(false);
-    expect(imageSrcHeadValid(png.replace("data:image/png;", "data:image/png;charset=x;"))).toBe(
-      false,
-    );
-    expect(imageSrcHeadValid(png.replace("data:image/png", "DATA:image/png"))).toBe(false);
-    expect(imageSrcHeadValid("")).toBe(false);
-  });
-
-  it("rejects a prefix that does not match the bytes (a renamed file)", () => {
-    expect(imageSrcHeadValid(uri("png", [...JPEG, ...filler(20)]))).toBe(false);
-    expect(imageSrcHeadValid(uri("gif", [...PNG, ...filler(20)]))).toBe(false);
-  });
-
-  it("only looks at the first base64 characters", () => {
-    const head = png.slice(0, png.indexOf(",") + 1 + IMAGE_HEAD_CHARS);
-    expect(imageSrcHeadValid(`${head}!!!not base64!!!`)).toBe(true);
-    expect(imageSrcHeadValid(png.slice(0, png.indexOf(",") + 5))).toBe(false);
-  });
-});
-
-describe("checkImageDataUri (full check for insert and render)", () => {
+describe("checkImageDataUri (the schema check, also run on insert and render)", () => {
   it.each([
     [png, "image/png"],
     [jpeg, "image/jpeg"],
@@ -119,7 +90,21 @@ describe("checkImageDataUri (full check for insert and render)", () => {
     for (const src of [none, one, two]) expect(checkImageDataUri(src).ok).toBe(true);
   });
 
+  it("rejects other schemes and prefixes", () => {
+    for (const src of [
+      "",
+      "javascript:alert(1)",
+      "https://example.com/a.png",
+      png.replace("data:image/png;", "data:image/png;charset=x;"),
+      png.replace("data:image/png", "DATA:image/png"),
+      png.slice(0, png.indexOf(",") + 5), // too short to hold a signature
+    ]) {
+      expect(checkImageDataUri(src).ok).toBe(false);
+    }
+  });
+
   it("rejects a renamed file and other types", () => {
+    expect(checkImageDataUri(uri("gif", [...PNG, ...filler(20)])).ok).toBe(false);
     expect(checkImageDataUri(uri("png", [...JPEG, ...filler(20)])).ok).toBe(false);
     expect(checkImageDataUri(uri("svg+xml", ascii("<svg onload=alert(1)>"))).ok).toBe(false);
     expect(checkImageDataUri("data:text/html;base64,PHNjcmlwdD4=").ok).toBe(false);
@@ -228,6 +213,31 @@ describe("image count", () => {
     expect(imageSlotsLeft(scene, 5)).toBe(3);
     expect(imageSlotsLeft(scene, 2)).toBe(0);
     expect(imageSlotsLeft(scene, 1)).toBe(0);
+  });
+});
+
+describe("exceedsImageCap", () => {
+  const image = (input: Partial<CanvasElement> = {}) =>
+    createElement({ type: "image", src: png, ...input } as never) as CanvasElement;
+  const rect = () => createElement({ type: "rectangle" });
+  const two = [image(), image()];
+
+  it("allows up to the cap exactly and refuses one more", () => {
+    expect(exceedsImageCap(two, [image()], 3)).toBe(false);
+    expect(exceedsImageCap(two, [image(), image()], 3)).toBe(true);
+    expect(exceedsImageCap([], [image(), image(), image()], 2)).toBe(true);
+  });
+
+  it("counts live images only, on both sides", () => {
+    const tombstone = image({ isDeleted: true });
+    expect(exceedsImageCap([image(), tombstone, rect()], [image(), tombstone, rect()], 2)).toBe(
+      false,
+    );
+  });
+
+  it("never refuses elements without images, even on a canvas already over the cap", () => {
+    expect(exceedsImageCap([image(), image(), image()], [rect()], 2)).toBe(false);
+    expect(exceedsImageCap([image(), image(), image()], [], 2)).toBe(false);
   });
 });
 

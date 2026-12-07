@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { canvasElementSchema } from "../elements/element.js";
 import type { CanvasElement } from "../elements/element.js";
-import { checkImageDataUri } from "../elements/image.js";
 
 // JSON scene files (PRD EXP-2, EXP-3; LLD 9). Imported files are untrusted: size limit,
 // envelope check, every element validated on its own, invalid ones dropped and counted.
@@ -81,10 +80,6 @@ function hasSaneGeometry(el: CanvasElement): boolean {
   return el.points.every(([x, y]) => sane(x) && sane(y));
 }
 
-/** An import inserts: an image's src gets the full check, not only the schema's head check. */
-const hasValidSrc = (el: CanvasElement) =>
-  el.type !== "image" || el.src === undefined || checkImageDataUri(el.src).ok;
-
 const fail = (error: string): ParseSceneResult => ({ elements: [], dropped: 0, error });
 
 const formatCount = (n: number) => n.toLocaleString("en-US");
@@ -114,7 +109,7 @@ export function parseScene(text: string): ParseSceneResult {
   let dropped = 0;
   for (const candidate of raw) {
     const result = canvasElementSchema.safeParse(candidate);
-    if (!result.success || !hasSaneGeometry(result.data) || !hasValidSrc(result.data)) dropped++;
+    if (!result.success || !hasSaneGeometry(result.data)) dropped++;
     else if (!result.data.isDeleted) elements.push(result.data);
   }
   if (elements.length > MAX_SCENE_ELEMENTS) {

@@ -21,6 +21,9 @@ export function saveStatusTone(status: SyncStatus): SaveStatusTone {
 
 export const GUEST_SAVED = "Saved in this browser";
 export const GUEST_SAVE_FAILED = "Could not save in this browser";
+/** The toast when the write failed because the browser's quota is used up. */
+export const GUEST_STORAGE_FULL =
+  "Browser storage is full. Sign in to save bigger canvases or remove an image.";
 
 /** Guests on /draw (localStorage): offline means the browser storage could not be written. */
 export function guestSaveStatus(status: SyncStatus): {

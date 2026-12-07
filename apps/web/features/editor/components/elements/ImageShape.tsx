@@ -2,7 +2,7 @@
 
 import type { CanvasElement } from "@repo/common";
 import { useCallback, useSyncExternalStore } from "react";
-import { Image, Rect } from "react-konva";
+import { Group, Image, Line, Rect } from "react-konva";
 import { getCanvasTheme } from "@/shared/theme";
 import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 import { imageCache } from "../../lib/images/image-cache";
@@ -10,11 +10,11 @@ import { imageCache } from "../../lib/images/image-cache";
 /**
  * An image element (LLD 8.4): the decoded bitmap from the module cache (keyed by src, so a
  * culled node that comes back draws at once), stretched to the box like the SVG export.
- * While decoding, or when the src is invalid or broken, a placeholder box. The decode state
- * is in the cache, not in this component; ElementNode's memo (id, version, versionNonce)
+ * While decoding, a placeholder box; when the src is invalid or does not decode, the box is
+ * crossed out. The decode state is in the cache, not in this component; ElementNode's memo (id, version, versionNonce)
  * is unaffected because only this component re-renders when the decode finishes.
  * Theme (rule U2): image PIXELS are never recolored, in any theme; only the placeholder box
- * follows the render theme. TODO(U7): revisit if images get a dark-mode treatment.
+ * follows the render theme.
  */
 export function ImageShape({
   element,
@@ -40,15 +40,23 @@ export function ImageShape({
       />
     );
   }
+  const colors = getCanvasTheme(theme);
+  const { width, height } = element;
+  const outline = {
+    stroke: colors.imagePlaceholderStroke,
+    strokeWidth: 1,
+    strokeScaleEnabled: false,
+    perfectDrawEnabled: false,
+  };
+  const box = (
+    <Rect width={width} height={height} fill={colors.imagePlaceholderFill} {...outline} />
+  );
+  if (entry.status === "loading") return box;
   return (
-    <Rect
-      width={element.width}
-      height={element.height}
-      fill={getCanvasTheme(theme).imagePlaceholderFill}
-      stroke={getCanvasTheme(theme).imagePlaceholderStroke}
-      strokeWidth={1}
-      strokeScaleEnabled={false}
-      perfectDrawEnabled={false}
-    />
+    <Group>
+      {box}
+      <Line points={[0, 0, width, height]} {...outline} />
+      <Line points={[width, 0, 0, height]} {...outline} />
+    </Group>
   );
 }

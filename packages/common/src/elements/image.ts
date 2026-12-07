@@ -21,8 +21,8 @@ export const MAX_IMAGES_PER_CANVAS = 20;
 export const MAX_IMAGES_PER_GUEST_CANVAS = 5;
 /** An inserted image is never larger than this (scene units, longer side). */
 export const IMAGE_MAX_DISPLAY_SIZE = 800;
-/** Base64 characters the schema decodes: 18 bytes, enough for every signature (WebP: 12). */
-export const IMAGE_HEAD_CHARS = 24;
+/** Base64 characters decoded for the signature: 18 bytes, enough for all (WebP: 12). */
+const IMAGE_HEAD_CHARS = 24;
 
 const PREFIX = /^data:image\/(png|jpeg|webp|gif);base64,/;
 const BASE64_BODY = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -81,22 +81,15 @@ function headType(src: string): { mimeType: ImageMimeType; payloadStart: number 
   return { mimeType, payloadStart };
 }
 
-/**
- * The cheap check the element schema runs on every `src`: an allowed prefix, and the first
- * IMAGE_HEAD_CHARS base64 characters decode to that type's signature. The schema caps the
- * length; the rest of the payload is checked by checkImageDataUri (insert, import, render).
- */
-export function imageSrcHeadValid(src: string): boolean {
-  return headType(src) !== null;
-}
-
 export type ImageSrcCheck =
   { ok: true; mimeType: ImageMimeType } | { ok: false; error: "tooLarge" | "invalid" };
 
 /**
- * The full check before an image is inserted or decoded: the length limit, the prefix and
- * signature (imageSrcHeadValid), and strict base64 for the whole payload (whole quads,
- * padding only at the end).
+ * The one check of an image `src`, run by the element schema (so on every WS message, stored
+ * element, import and paste) and again before an image is inserted, decoded or serialized:
+ * the length limit, an allowed prefix, a matching signature, and strict base64 for the whole
+ * payload (whole quads, padding only at the end). Linear in the length; never decodes more
+ * than the first IMAGE_HEAD_CHARS characters.
  */
 export function checkImageDataUri(src: string): ImageSrcCheck {
   if (src.length > ELEMENT_LIMITS.maxImageSrcLength) return { ok: false, error: "tooLarge" };
@@ -143,6 +136,19 @@ export function liveImageCount(elements: Iterable<CanvasElement>): number {
   let count = 0;
   for (const element of elements) if (element.type === "image" && !element.isDeleted) count++;
   return count;
+}
+
+/**
+ * Whether adding `incoming` to `existing` would put more than `cap` live images on the canvas.
+ * Elements without images are never refused, even on a canvas already over the cap.
+ */
+export function exceedsImageCap(
+  existing: Iterable<CanvasElement>,
+  incoming: Iterable<CanvasElement>,
+  cap: number,
+): boolean {
+  const added = liveImageCount(incoming);
+  return added > 0 && liveImageCount(existing) + added > cap;
 }
 
 /** How many more images fit under `cap` (never negative). */

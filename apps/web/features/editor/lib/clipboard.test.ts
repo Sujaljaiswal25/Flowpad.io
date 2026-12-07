@@ -109,3 +109,18 @@ describe("ClipboardMemory (in-memory fallback and paste offsets)", () => {
     expect(memory.text).toBe("A");
   });
 });
+
+describe("image elements on the clipboard", () => {
+  const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+  const image = createElement({ type: "image", id: "i", src, width: 10, height: 10 });
+
+  it("keeps the src through copy and paste (also into another canvas)", () => {
+    expect(parseClipboard(serializeClipboard([image]))).toEqual([image]);
+  });
+
+  it("drops an image whose src is not strict base64 and keeps the rest", () => {
+    const bad = { ...image, id: "bad", src: `${src}!!!!` };
+    const text = serializeClipboard([bad, rect("ok")]);
+    expect(parseClipboard(text)?.map((el) => el.id)).toEqual(["ok"]);
+  });
+});

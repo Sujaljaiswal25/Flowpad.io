@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { SyncStatus } from "@/shared/sync/sync-adapter";
-import { GUEST_SAVE_FAILED, GUEST_SAVED, guestSaveStatus, saveStatusTone } from "./save-status";
+import {
+  GUEST_SAVE_FAILED,
+  GUEST_SAVED,
+  GUEST_STORAGE_FULL,
+  guestSaveStatus,
+  saveStatusTone,
+} from "./save-status";
 
 const ALL: readonly SyncStatus[] = ["connecting", "saving", "saved", "offline"];
 
@@ -36,5 +42,13 @@ describe("guestSaveStatus (/draw, the browser's localStorage)", () => {
       alert: true,
     });
     expect(GUEST_SAVE_FAILED).toBe("Could not save in this browser");
+  });
+});
+
+describe("the storage-full message", () => {
+  it("says what happened and what to do", () => {
+    expect(GUEST_STORAGE_FULL).toBe(
+      "Browser storage is full. Sign in to save bigger canvases or remove an image.",
+    );
   });
 });

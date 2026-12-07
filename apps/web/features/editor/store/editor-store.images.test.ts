@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SyncAdapter } from "@/shared/sync/sync-adapter";
 import { fakeMeasure } from "@/shared/test/fake-measure";
 import { insertImageFiles } from "../lib/images/insert-image-files";
+import { IMAGE_CAP_REFUSED } from "../lib/images/insert-images";
 import type { LoadImageResult } from "../lib/images/load-image";
 import { createEditorStore } from "./editor-store";
 import type { EditorStoreApi } from "./editor-store";
@@ -213,5 +214,101 @@ describe("insertImageFiles", () => {
     expect(await insertImageFiles(store, [file("a")], null, load)).toBeNull();
     expect(load).not.toHaveBeenCalled();
     expect(store.getState().readOnlyHints).toBe(before + 1);
+  });
+});
+
+describe("the image cap on copies (paste, duplicate, Alt-drag, import)", () => {
+  const rect = (id: string) => createElement({ type: "rectangle", id, width: 10, height: 10 });
+  /** Two live images (one deleted) and a rectangle, with a cap of 2: no image slot left. */
+  const full = () =>
+    setup([existingImage("a"), existingImage("b"), existingImage("gone", true), rect("r")], {
+      maxImages: 2,
+    });
+  const select = (store: EditorStoreApi, ids: string[]) =>
+    store.setState({ selectedIds: new Set(ids) });
+
+  const expectRefused = (store: EditorStoreApi, sent: CanvasElement[][]) => {
+    expect(sent).toHaveLength(0);
+    expect(liveImages(store)).toHaveLength(2);
+    expect(store.getState().history.undoStack).toHaveLength(0);
+    expect(store.getState().historyGroup).toBeNull();
+    expect(store.getState().activeIds.size).toBe(0);
+  };
+
+  it("says what guests and signed-in users can have", () => {
+    expect(IMAGE_CAP_REFUSED).toContain("Guests can have 5");
+    expect(IMAGE_CAP_REFUSED).toContain("signed-in users 20");
+  });
+
+  it("refuses a paste of the whole selection, not only its images", () => {
+    const { store, sent } = full();
+    const source = [existingImage("x"), rect("y")];
+    expect(store.getState().pasteIntoScene(source, { x: 0, y: 0 })).toBe(false);
+    expectRefused(store, sent);
+    expect(store.getState().elements.size).toBe(4);
+    expect(store.getState().notice?.text).toBe(IMAGE_CAP_REFUSED);
+  });
+
+  it("refuses duplicate", () => {
+    const { store, sent } = full();
+    select(store, ["a"]);
+    expect(store.getState().duplicateSelected()).toBe(false);
+    expectRefused(store, sent);
+    expect(store.getState().notice?.text).toBe(IMAGE_CAP_REFUSED);
+  });
+
+  it("counts live images only: a tombstone leaves its slot free", () => {
+    const { store } = setup([existingImage("a"), existingImage("gone", true)], { maxImages: 2 });
+    select(store, ["a"]);
+    expect(store.getState().duplicateSelected()).toBe(true);
+    expect(liveImages(store)).toHaveLength(2);
+  });
+
+  it("still copies elements without images on a full canvas", () => {
+    const { store } = full();
+    select(store, ["r"]);
+    expect(store.getState().duplicateSelected()).toBe(true);
+    expect(store.getState().notice).toBeNull();
+  });
+
+  it("cancels a refused Alt-drag cleanly: no move, no activeIds, no open history group", () => {
+    const { store, sent } = full();
+    select(store, ["a", "r"]);
+    store.getState().beginMove(["a", "r"], { duplicate: true });
+    expect(store.getState().move).toBeNull();
+    expect(store.getState().isBusy()).toBe(false);
+    expect(store.getState().notice?.text).toBe(IMAGE_CAP_REFUSED);
+    // The rest of the pointer gesture does nothing: the originals never move.
+    store.getState().updateMove({ dx: 50, dy: 50 });
+    store.getState().endMove();
+    expectRefused(store, sent);
+    expect([...store.getState().selectedIds]).toEqual(["a", "r"]);
+    expect(store.getState().elements.get("a")?.x).toBe(0);
+  });
+
+  it("a plain move of images on a full canvas still works", () => {
+    const { store } = full();
+    store.getState().beginMove(["a"]);
+    store.getState().updateMove({ dx: 5, dy: 0 });
+    store.getState().endMove();
+    expect(store.getState().elements.get("a")?.x).toBe(5);
+  });
+
+  it("refuses an import that adds past the cap", () => {
+    const { store, sent } = full();
+    expect(store.getState().importScene([existingImage("x")], "add", { x: 0, y: 0 })).toBe(
+      "tooManyImages",
+    );
+    expectRefused(store, sent);
+  });
+
+  it("counts only the file on Replace, since the old elements are removed", () => {
+    const { store } = full();
+    const two = [existingImage("x"), existingImage("y")];
+    expect(store.getState().importScene(two, "replace", { x: 0, y: 0 })).toBe("imported");
+    expect(liveImages(store)).toHaveLength(2);
+    const three = [...two, existingImage("z")];
+    expect(store.getState().importScene(three, "replace", { x: 0, y: 0 })).toBe("tooManyImages");
+    expect(liveImages(store)).toHaveLength(2);
   });
 });

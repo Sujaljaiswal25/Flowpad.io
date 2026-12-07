@@ -10,6 +10,12 @@ export const AUTOSAVE_DELAY_MS = 500;
 
 const storedSceneSchema = z.object({ version: z.literal(1), elements: z.array(z.unknown()) });
 
+/** The DOMException names of a full storage (the second one is older Firefox). */
+const QUOTA_ERRORS = new Set(["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"]);
+
+const isQuotaError = (error: unknown) =>
+  error instanceof DOMException && QUOTA_ERRORS.has(error.name);
+
 type SceneStorage = Pick<Storage, "getItem" | "setItem">;
 type LifecycleDocument = EventTarget & { readonly visibilityState: DocumentVisibilityState };
 
@@ -28,6 +34,9 @@ export class LocalAdapter implements SyncAdapter {
   private readonly statusListeners = new Set<(status: SyncStatus) => void>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private currentStatus: SyncStatus = "saved";
+  private readonly storageFullListeners = new Set<() => void>();
+  /** Listeners were told the storage is full; reset by the next successful save. */
+  private storageFullReported = false;
 
   constructor(options: LocalAdapterOptions = {}) {
     this.storage = options.storage ?? window.localStorage;
@@ -67,6 +76,11 @@ export class LocalAdapter implements SyncAdapter {
     return () => this.statusListeners.delete(listener);
   }
 
+  subscribeStorageFull(listener: () => void): () => void {
+    this.storageFullListeners.add(listener);
+    return () => this.storageFullListeners.delete(listener);
+  }
+
   dispose(): void {
     this.flush();
     this.window.removeEventListener("pagehide", this.flush);
@@ -85,12 +99,20 @@ export class LocalAdapter implements SyncAdapter {
     try {
       const scene = { version: 1, elements: [...this.scene.values()] };
       this.storage.setItem(GUEST_SCENE_KEY, JSON.stringify(scene));
+      this.storageFullReported = false;
       this.setStatus("saved");
     } catch (error) {
       console.warn("Could not save the guest scene to localStorage.", error);
       this.setStatus("offline");
+      if (isQuotaError(error)) this.reportStorageFull();
     }
   };
+
+  private reportStorageFull(): void {
+    if (this.storageFullReported) return;
+    this.storageFullReported = true;
+    for (const listener of this.storageFullListeners) listener();
+  }
 
   private readStoredScene(): CanvasElement[] {
     let raw: string | null;

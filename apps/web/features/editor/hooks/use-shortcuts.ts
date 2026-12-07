@@ -72,7 +72,8 @@ export function useShortcuts(): { spaceHeld: boolean } {
         action.type === "ungroup"
       ) {
         // Ctrl+D (bookmark), Cmd+[ (back) and Ctrl+G (find) keep their browser meaning
-        // unless the editor actually did something.
+        // unless the editor actually did something (a refusal with a notice counts).
+        const noticeBefore = state.notice;
         const acted =
           action.type === "duplicate"
             ? state.duplicateSelected()
@@ -81,7 +82,7 @@ export function useShortcuts(): { spaceHeld: boolean } {
               : action.type === "group"
                 ? state.groupSelected()
                 : state.ungroupSelected();
-        if (acted) event.preventDefault();
+        if (acted || store.getState().notice !== noticeBefore) event.preventDefault();
         return;
       }
       if (action.type === "undo" || action.type === "redo") {

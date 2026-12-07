@@ -33,6 +33,7 @@ import {
   MAX_SCENE_ELEMENTS,
   checkImageDataUri,
   createElement,
+  exceedsImageCap,
   imageSlotsLeft,
   nextZIndex,
   placeImages,
@@ -46,7 +47,7 @@ import { createStore } from "zustand/vanilla";
 import { PASTE_OFFSET_PX } from "../lib/clipboard";
 import { finishDraft, isDrawTool, startDraft, updateDraft } from "../lib/draw-tool";
 import { MAX_GENERATED_ELEMENTS, insertViewport, placeDiagram } from "../lib/insert-diagram";
-import { imagePlacement, viewCenter } from "../lib/images/insert-images";
+import { IMAGE_CAP_REFUSED, imagePlacement, viewCenter } from "../lib/images/insert-images";
 import { erasableAlong } from "../lib/eraser";
 import { visibleInZOrder } from "../lib/element-props";
 import type { MoveOffset } from "../lib/element-props";
@@ -497,7 +498,7 @@ export interface InsertGeneratedResult {
 }
 
 export type ImportMode = "replace" | "add";
-export type ImportResult = "imported" | "busy" | "empty" | "tooMany" | "readOnly";
+export type ImportResult = "imported" | "busy" | "empty" | "tooMany" | "tooManyImages" | "readOnly";
 
 const REORDER = {
   front: bringToFront,
@@ -1103,6 +1104,11 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
           // Alt-drag: the copies are created inside the move's history group, so creation
           // plus the final position is ONE undo step (and a cancel leaves none).
           const selectionBefore = [...get().selectedIds];
+          // Refused before the history group opens: there is no move to clean up.
+          if (exceedsImageCap(elements.values(), moving, get().imageCap)) {
+            get().showNotice(IMAGE_CAP_REFUSED);
+            return;
+          }
           get().beginHistoryGroup();
           const copies = pasteElements(moving, { x: 0, y: 0 }, elements.values());
           get().commit(copies, { history: true });
@@ -1395,6 +1401,10 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         if (busy() || readOnly()) return false;
         const pasted = pasteElements(source, offset, get().elements.values());
         if (pasted.length === 0) return false;
+        if (exceedsImageCap(get().elements.values(), pasted, get().imageCap)) {
+          get().showNotice(IMAGE_CAP_REFUSED);
+          return false;
+        }
         get().commit(pasted, { history: true });
         set({
           selectedIds: new Set(pasted.map((el) => el.id)),
@@ -1442,6 +1452,8 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         const live = [...elements.values()].filter((el) => !el.isDeleted);
         const total = pasted.length + (mode === "add" ? live.length : 0);
         if (total > MAX_SCENE_ELEMENTS) return "tooMany";
+        const staying = mode === "add" ? live : [];
+        if (exceedsImageCap(staying, pasted, get().imageCap)) return "tooManyImages";
         const removed = mode === "replace" ? live.map((el) => ({ ...el, isDeleted: true })) : [];
         get().commit([...removed, ...pasted], { history: true });
         set({

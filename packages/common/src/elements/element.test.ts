@@ -181,7 +181,7 @@ describe("canvasElementSchema: image src", () => {
   const image = (src: unknown) => canvasElementSchema.safeParse({ ...validByType.image, src });
   const prefix = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg";
 
-  it("checks the prefix and the signature in the first base64 characters", () => {
+  it("checks the prefix and the signature", () => {
     expect(image(PNG_SRC).success).toBe(true);
     expect(image("data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUg==").success).toBe(false);
     expect(image("data:image/svg+xml;base64,PHN2Zz4=").success).toBe(false);
@@ -196,9 +196,19 @@ describe("canvasElementSchema: image src", () => {
     expect(canvasElementSchema.safeParse(withoutSrc).success).toBe(true);
   });
 
+  it("rejects anything that is not strict base64, anywhere in the payload", () => {
+    for (const body of ["!!!!", "AA A", "A=AA", "AAAAA", "A===", "<svg"]) {
+      expect(image(PNG_SRC.slice(0, -2) + "AA" + body).success).toBe(false);
+    }
+  });
+
   it("caps the length", () => {
     const max = ELEMENT_LIMITS.maxImageSrcLength;
-    expect(image(prefix + "A".repeat(max - prefix.length)).success).toBe(true);
-    expect(image(prefix + "A".repeat(max - prefix.length + 1)).success).toBe(false);
+    // The longest payload of whole base64 quads that is at most `total` characters.
+    const sized = (total: number) =>
+      prefix + "A".repeat(Math.floor((total - 22) / 4) * 4 - (prefix.length - 22));
+    expect(image(sized(max)).success).toBe(true);
+    expect(sized(max + 4).length).toBeGreaterThan(max);
+    expect(image(sized(max + 4)).success).toBe(false);
   });
 });

@@ -7,11 +7,13 @@ import type { SyncAdapter, SyncStatus } from "@/shared/sync/sync-adapter";
 class MemoryStorage {
   readonly data = new Map<string, string>();
   failWrites = false;
+  /** The DOMException name of a failed write. */
+  errorName = "QuotaExceededError";
   getItem(key: string): string | null {
     return this.data.get(key) ?? null;
   }
   setItem(key: string, value: string): void {
-    if (this.failWrites) throw new Error("QuotaExceededError");
+    if (this.failWrites) throw new DOMException("write failed", this.errorName);
     this.data.set(key, value);
   }
 }
@@ -79,6 +81,15 @@ describe("LocalAdapter.load", () => {
       elements: [good, bad, { nonsense: true }],
     }).adapter.load();
     expect(loaded).toEqual([good]);
+  });
+
+  it("drops a stored image with a bad src and keeps the other elements", async () => {
+    const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+    const good = createElement({ type: "image", src });
+    const bad = { ...createElement({ type: "image", src }), src: `${src}!!!!` };
+    const other = rect();
+    const loaded = await setup({ version: 1, elements: [good, bad, other] }).adapter.load();
+    expect(loaded).toEqual([good, other]);
   });
 
   it("drops tombstones", async () => {
@@ -216,6 +227,56 @@ describe("LocalAdapter status", () => {
     vi.runAllTimers();
     expect(adapter.status).toBe("offline");
     expect(console.warn).toHaveBeenCalled();
+  });
+});
+
+describe("LocalAdapter storage full", () => {
+  async function full(errorName?: string) {
+    const { adapter, storage } = setup();
+    await adapter.load();
+    const listener = vi.fn();
+    const unsubscribe = adapter.subscribeStorageFull(listener);
+    storage.failWrites = true;
+    if (errorName) storage.errorName = errorName;
+    const edit = () => {
+      adapter.sendElements([rect()]);
+      vi.runAllTimers();
+    };
+    return { adapter, storage, listener, unsubscribe, edit };
+  }
+
+  it.each(["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"])("reports %s", async (name) => {
+    const { listener, edit, adapter } = await full(name);
+    edit();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(adapter.status).toBe("offline");
+  });
+
+  it("reports once, not on every edit, until a save succeeds again", async () => {
+    const { listener, edit, storage } = await full();
+    edit();
+    edit();
+    edit();
+    expect(listener).toHaveBeenCalledTimes(1);
+    storage.failWrites = false;
+    edit();
+    storage.failWrites = true;
+    edit();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("says nothing about storage being full for another write error", async () => {
+    const { listener, edit, adapter } = await full("SecurityError");
+    edit();
+    expect(listener).not.toHaveBeenCalled();
+    expect(adapter.status).toBe("offline");
+  });
+
+  it("stops after unsubscribe", async () => {
+    const { listener, edit, unsubscribe } = await full();
+    unsubscribe();
+    edit();
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 

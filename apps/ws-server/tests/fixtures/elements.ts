@@ -40,6 +40,7 @@ export const MALICIOUS_SRCS = [
   `data:image/svg+xml;base64,${Buffer.from('<svg onload="alert(1)"/>').toString("base64")}`,
   `data:image/png;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0]).toString("base64")}`,
   `${PNG_SRC}${"A".repeat(500_000)}`,
+  `${PNG_SRC}!!!!`, // a valid head, then a body that is not base64
 ];
 
 /** A valid image element for tests. */

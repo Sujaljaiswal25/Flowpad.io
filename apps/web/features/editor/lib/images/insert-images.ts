@@ -49,6 +49,11 @@ export const INSERT_REFUSED = {
   tooMany: `The canvas is full (${MAX_SCENE_ELEMENTS.toLocaleString("en-US")} elements).`,
 } as const;
 
+/** A paste, duplicate, Alt-drag or import refused as a whole by the image cap. */
+export const IMAGE_CAP_REFUSED =
+  `Nothing was added: that would go over the image limit. Guests can have ` +
+  `${MAX_IMAGES_PER_GUEST_CANVAS} images per canvas, signed-in users ${MAX_IMAGES_PER_CANVAS}.`;
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The message when nothing more fits under `cap`, with a sign-in hint on guest canvases. */

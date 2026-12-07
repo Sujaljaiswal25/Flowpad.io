@@ -57,6 +57,11 @@ export interface SyncAdapter {
   readonly status: SyncStatus;
   /** Returns an unsubscribe function. */
   subscribeStatus(listener: (status: SyncStatus) => void): () => void;
+  /**
+   * Guests only: the browser's storage is full. Called once, then not again until a save has
+   * succeeded. Returns an unsubscribe function.
+   */
+  subscribeStorageFull?(listener: () => void): () => void;
   /** Flushes pending work and releases listeners. */
   dispose(): void;
 }
