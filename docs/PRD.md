@@ -198,18 +198,19 @@ The editor is the core of the product, so this is the largest feature.
 
 **Summary:** Users can invite others to a canvas and work on it together in real time.
 
-| ID     | Requirement                                                                                                                                                 | Priority |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| COL-1  | Create a canvas and invite people by shareable link (email invites come after v1); opening a link requires an account, so guests are sent to sign in first. | P0       |
-| COL-2  | Roles: **Owner**, **Editor**, **Viewer**. Viewers cannot change anything; this is enforced on the server, not just in the UI.                               | P0       |
-| COL-3  | Real-time sync of element create, update and delete across all connected users.                                                                             | P0       |
-| COL-4  | Live cursors with the user's name and colour.                                                                                                               | P0       |
-| COL-5  | Presence list showing who is online in the canvas.                                                                                                          | P0       |
-| COL-6  | Conflict handling when two users edit the same element at once (see 6.3).                                                                                   | P0       |
-| COL-7  | Reconnection: if the connection drops, the client reconnects and syncs missed changes.                                                                      | P0       |
-| COL-8  | Follow mode (follow another user's viewport).                                                                                                               | P2       |
-| COL-9  | Comments pinned on the canvas.                                                                                                                              | P2       |
-| COL-10 | Link-sharing settings: off, view only, or can edit. Owner can revoke access at any time.                                                                    | P0       |
+| ID     | Requirement                                                                                                                                                                                                                                                      | Priority |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| COL-1  | Create a canvas and invite people by shareable link (email invites come after v1); opening a link requires an account, so guests are sent to sign in first.                                                                                                      | P0       |
+| COL-2  | Roles: **Owner**, **Editor**, **Viewer**. Viewers cannot change anything; this is enforced on the server, not just in the UI.                                                                                                                                    | P0       |
+| COL-3  | Real-time sync of element create, update and delete across all connected users.                                                                                                                                                                                  | P0       |
+| COL-4  | Live cursors with the user's name and colour.                                                                                                                                                                                                                    | P0       |
+| COL-5  | Presence list showing who is online in the canvas.                                                                                                                                                                                                               | P0       |
+| COL-6  | Conflict handling when two users edit the same element at once (see 6.3).                                                                                                                                                                                        | P0       |
+| COL-7  | Reconnection: if the connection drops, the client reconnects and syncs missed changes.                                                                                                                                                                           | P0       |
+| COL-8  | Follow mode (follow another user's viewport).                                                                                                                                                                                                                    | P2       |
+| COL-9  | Comments pinned on the canvas.                                                                                                                                                                                                                                   | P2       |
+| COL-11 | Laser pointer (`K`): a trail that fades out about 1 s after it is drawn, for pointing during a call or presentation. Never saved, never in undo or export. Guests and viewers can use it; in a shared canvas the others see it in the pointer's presence colour. | P1       |
+| COL-10 | Link-sharing settings: off, view only, or can edit. Owner can revoke access at any time.                                                                                                                                                                         | P0       |
 
 **Acceptance criteria:**
 

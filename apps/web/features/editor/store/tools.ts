@@ -11,6 +11,7 @@ export const TOOLS = [
   "text",
   "image",
   "eraser",
+  "laser",
 ] as const;
 
 export type Tool = (typeof TOOLS)[number];
@@ -29,10 +30,14 @@ export const TOOLBAR_TOOLS = [
   "freedraw",
   "text",
   "eraser",
+  "laser",
 ] as const satisfies readonly Tool[];
 
-/** The only tools a VIEWER can pick (read-only, PRD COL-2): select and pan. */
-export const VIEWER_TOOLS = ["selection", "hand"] as const satisfies readonly Tool[];
+/**
+ * The only tools a VIEWER can pick (read-only, PRD COL-2): select, pan and the laser pointer,
+ * which never changes the scene (PRD COL-11).
+ */
+export const VIEWER_TOOLS = ["selection", "hand", "laser"] as const satisfies readonly Tool[];
 
 export function isViewerTool(tool: Tool): boolean {
   return (VIEWER_TOOLS as readonly Tool[]).includes(tool);

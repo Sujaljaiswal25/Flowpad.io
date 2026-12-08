@@ -62,6 +62,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { key: "t", display: "T", label: "Text", action: { type: "tool", tool: "text" } },
   { key: "p", display: "P", label: "Draw (freehand)", action: { type: "tool", tool: "freedraw" } },
   { key: "e", display: "E", label: "Eraser", action: { type: "tool", tool: "eraser" } },
+  { key: "k", display: "K", label: "Laser pointer", action: { type: "tool", tool: "laser" } },
   { key: "q", display: "Q", label: "Keep the tool active (lock)", action: { type: "toggleLock" } },
   {
     key: "escape",
@@ -244,7 +245,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * Whether a shortcut is available. A viewer (canEdit false) keeps only what changes nothing:
- * select and hand, Escape, Space to pan, copy, save to file and the help dialog (PRD COL-2).
+ * select, hand and laser, Escape, Space to pan, copy, save to file and the help dialog (PRD
+ * COL-2, COL-11).
  */
 export function shortcutAllowed(action: ShortcutAction, canEdit: boolean): boolean {
   if (canEdit) return true;

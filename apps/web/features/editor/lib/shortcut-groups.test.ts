@@ -35,13 +35,14 @@ describe("every SHORTCUTS entry is in the help", () => {
   });
 
   it("fails for a new entry whose action is not assigned to a group", () => {
+    // J: a key no real shortcut uses, so its id cannot collide with one.
     const forgotten: Shortcut = {
-      key: "k",
-      display: "K",
+      key: "j",
+      display: "J",
       label: "Forgotten",
       action: { type: "forgotten" } as unknown as ShortcutAction,
     };
-    expect(missingFromHelp([...SHORTCUTS, forgotten])).toEqual(["k"]);
+    expect(missingFromHelp([...SHORTCUTS, forgotten])).toEqual(["j"]);
   });
 
   it("assigns every action type used in SHORTCUTS to one of the groups", () => {
@@ -89,7 +90,9 @@ describe("shortcutGroups", () => {
 
   it("gives a viewer only the shortcuts shortcutAllowed lets through", () => {
     const allowed = SHORTCUTS.filter((s) => shortcutAllowed(s.action, false)).map(shortcutId);
-    expect(allowed.sort()).toEqual(["v", "h", "escape", "space", "mod+c", "mod+s", "?"].sort());
+    expect(allowed.sort()).toEqual(
+      ["v", "h", "k", "escape", "space", "mod+c", "mod+s", "?"].sort(),
+    );
     expect(shortcutCombos(shortcutGroups(false)).sort()).toEqual(allowed.sort());
   });
 

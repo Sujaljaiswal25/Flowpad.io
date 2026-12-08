@@ -14,9 +14,9 @@ describe("effectiveRole", () => {
 });
 
 describe("toolbarTools", () => {
-  it("all toolbar tools for editors, only select and hand for viewers", () => {
+  it("all toolbar tools for editors, only select, hand and laser for viewers", () => {
     expect(toolbarTools(true)).toEqual(TOOLBAR_TOOLS);
-    expect(toolbarTools(false)).toEqual(["selection", "hand"]);
+    expect(toolbarTools(false)).toEqual(["selection", "hand", "laser"]);
   });
 });
 
@@ -64,7 +64,7 @@ describe("canvasCursor", () => {
       { moving: true },
       { duplicating: true },
     ];
-    for (const tool of TOOLS) {
+    for (const tool of TOOLS.filter((t) => t !== "laser")) {
       for (const state of states) {
         const cursor = canvasCursor({ ...idle, ...state, tool, canEdit: false });
         expect(["default", "grab"]).toContain(cursor);
@@ -74,5 +74,14 @@ describe("canvasCursor", () => {
     expect(canvasCursor({ ...idle, tool: "selection", canEdit: false, panning: true })).toBe(
       "grabbing",
     );
+  });
+
+  it("the laser pointer shows a crosshair for editors and viewers; panning still wins", () => {
+    for (const canEdit of [true, false]) {
+      expect(canvasCursor({ ...idle, tool: "laser", canEdit })).toBe("crosshair");
+      expect(canvasCursor({ ...idle, tool: "laser", canEdit, hovering: true })).toBe("crosshair");
+      expect(canvasCursor({ ...idle, tool: "laser", canEdit, spaceHeld: true })).toBe("grab");
+      expect(canvasCursor({ ...idle, tool: "laser", canEdit, panning: true })).toBe("grabbing");
+    }
   });
 });

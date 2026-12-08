@@ -34,6 +34,7 @@ describe("shortcutAction", () => {
     ["t", "text"],
     ["p", "freedraw"],
     ["e", "eraser"],
+    ["k", "laser"],
   ] as const)("%s selects the %s tool", (k, tool) => {
     expect(shortcutAction(key({ key: k }))).toEqual({ type: "tool", tool });
     expect(shortcutAction(key({ key: k.toUpperCase() }))).toEqual({ type: "tool", tool });
@@ -320,9 +321,13 @@ describe("shortcutAllowed (per role)", () => {
     for (const action of allActions()) expect(shortcutAllowed(action, true)).toBe(true);
   });
 
-  it("a viewer keeps only select, hand, Escape, pan, copy, save and help", () => {
+  it("a viewer keeps only select, hand, laser, Escape, pan, copy, save and help", () => {
     const allowed = SHORTCUTS.filter((s) => shortcutAllowed(s.action, false)).map((s) => s.display);
-    expect(allowed).toEqual(["V", "H", "Esc", "Space", "Ctrl/Cmd+C", "Ctrl/Cmd+S", "?"]);
+    expect(allowed).toEqual(["V", "H", "K", "Esc", "Space", "Ctrl/Cmd+C", "Ctrl/Cmd+S", "?"]);
+  });
+
+  it("a viewer can pick the laser pointer: it changes nothing", () => {
+    expect(shortcutAllowed({ type: "tool", tool: "laser" }, false)).toBe(true);
   });
 
   it.each([

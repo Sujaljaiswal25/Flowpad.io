@@ -27,7 +27,7 @@ export function Toolbar() {
   const tool = useEditorStore((state) => state.tool);
   const locked = useEditorStore((state) => state.toolLocked);
   const canEdit = useEditorStore((state) => state.canEdit);
-  // A viewer gets only select and hand: the others are not rendered (not focusable).
+  // A viewer gets only select, hand and laser: the others are not rendered (not focusable).
   const tools = toolbarTools(canEdit);
   const barRef = useRef<HTMLDivElement>(null);
   const [imageStatus, setImageStatus] = useState<Status | null>(null);

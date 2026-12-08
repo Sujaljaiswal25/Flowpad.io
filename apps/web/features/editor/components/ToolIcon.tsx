@@ -19,6 +19,14 @@ const PATHS: Partial<Record<Tool, React.ReactNode>> = {
   eraser: (
     <path d="M8 16.5h8.5M3.9 12.6l7.6-7.6a1.6 1.6 0 0 1 2.3 0l2.2 2.2a1.6 1.6 0 0 1 0 2.3L9.8 15.7a2.6 2.6 0 0 1-3.6 0l-2.3-2.3a.6.6 0 0 1 0-.8zM7.6 8.9l4.5 4.5" />
   ),
+  // A pointer pen with light rays at its tip.
+  laser: (
+    <>
+      <path d="M9.1 9.1 3.1 15.1a1.3 1.3 0 0 0 1.8 1.8l6-6z" />
+      <circle cx="12.4" cy="7.6" r="1.5" />
+      <path d="M12.4 2.8v1.4M17.2 7.6h-1.4M15.8 4.2l-1 1M9 4.2l1 1M15.8 11l-1-1" />
+    </>
+  ),
 };
 
 export function ToolIcon({ tool }: { tool: Tool }) {

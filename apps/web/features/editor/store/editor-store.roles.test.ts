@@ -340,9 +340,9 @@ describe("role and canEdit", () => {
 });
 
 describe("viewer tools", () => {
-  it("only select and hand can be picked; the others are ignored", () => {
+  it("only select, hand and laser can be picked; the others are ignored", () => {
     const { store } = viewerStore();
-    expect(VIEWER_TOOLS).toEqual(["selection", "hand"]);
+    expect(VIEWER_TOOLS).toEqual(["selection", "hand", "laser"]);
     store.getState().selectTool("rectangle");
     expect(store.getState().tool).toBe("selection");
     store.getState().lockTool("eraser");
@@ -351,6 +351,15 @@ describe("viewer tools", () => {
     expect(store.getState().tool).toBe("selection");
     store.getState().selectTool("hand");
     expect(store.getState().tool).toBe("hand");
+    store.getState().selectTool("laser");
+    expect(store.getState().tool).toBe("laser");
+  });
+
+  it("a downgrade to VIEWER keeps the laser pointer (it changes nothing)", () => {
+    const { store } = setup();
+    store.getState().selectTool("laser");
+    store.getState().setRole("VIEWER");
+    expect(store.getState().tool).toBe("laser");
   });
 
   it("an upgrade to EDITOR brings the draw tools back", () => {

@@ -63,6 +63,10 @@ describe.each(["light", "dark"] as const)("getCanvasTheme(%s)", (theme) => {
     }
   });
 
+  it("keeps the laser pointer trail visible on the canvas (>= 3:1)", () => {
+    expect(contrastRatio(colors.laser, colors.canvasBackground)).toBeGreaterThanOrEqual(3);
+  });
+
   it("puts the arrow label on the canvas background", () => {
     expect(colors.arrowLabelBackground).toBe(colors.canvasBackground);
   });

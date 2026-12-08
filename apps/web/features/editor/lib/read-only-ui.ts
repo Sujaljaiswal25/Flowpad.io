@@ -14,7 +14,7 @@ export function effectiveRole(pageRole: Role, liveRole: Role | null): Role {
   return liveRole ?? pageRole;
 }
 
-/** Toolbar buttons: a viewer gets only select and hand (the others are not rendered). */
+/** Toolbar buttons: a viewer gets only select, hand and laser (the others are not rendered). */
 export function toolbarTools(canEdit: boolean): readonly Tool[] {
   return canEdit ? TOOLBAR_TOOLS : TOOLBAR_TOOLS.filter(isViewerTool);
 }
@@ -47,11 +47,15 @@ export interface CursorInput {
   altHeld: boolean;
 }
 
-/** The canvas CSS cursor. A viewer only ever sees default or the pan cursors. */
+/**
+ * The canvas CSS cursor. A viewer only ever sees default, the pan cursors or the laser
+ * pointer's crosshair (the laser changes nothing, so viewers have it too).
+ */
 export function canvasCursor(input: CursorInput): string {
   const { tool, canEdit } = input;
   if (input.panning) return "grabbing";
   if (input.spaceHeld || tool === "hand") return "grab";
+  if (tool === "laser") return "crosshair";
   if (!canEdit) return "default";
   if (isDrawTool(tool) || tool === "eraser") return "crosshair";
   if (tool === "text") return "text";

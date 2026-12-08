@@ -21,6 +21,7 @@ describe("isDrawTool", () => {
     expect(isDrawTool("rectangle")).toBe(true);
     expect(isDrawTool("selection")).toBe(false);
     expect(isDrawTool("hand")).toBe(false);
+    expect(isDrawTool("laser")).toBe(false);
   });
 });
 

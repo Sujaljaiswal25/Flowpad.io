@@ -739,7 +739,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
 
     /** A VIEWER: every action that changes elements does nothing (commit too). */
     const readOnly = () => !get().canEdit;
-    /** A viewer may only pick select and hand. */
+    /** A viewer may only pick the VIEWER_TOOLS (select, hand, laser). */
     const toolAllowed = (tool: Tool) => get().canEdit || isViewerTool(tool);
 
     /** Selected live elements, grown to whole groups. */

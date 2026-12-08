@@ -3,11 +3,12 @@
 import { readableTextColor } from "@repo/common";
 import Konva from "konva";
 import { memo, useEffect, useMemo, useRef } from "react";
-import { Group, Label, Layer, Line, Tag, Text } from "react-konva";
+import { Group, Label, Line, Tag, Text } from "react-konva";
 import { CURSOR_FADE_MS, clampCursorPoint } from "../lib/cursor-expiry";
 import { cursorLabel } from "../lib/cursor-label";
 import { createCursorSweeper } from "../lib/cursor-sweeper";
 import { viewBounds } from "../lib/culling";
+import { prefersReducedMotion } from "../lib/reduced-motion";
 import { useEditorStore, useEditorStoreApi } from "../store/editor-store-context";
 import { getCanvasTheme } from "@/shared/theme";
 import { useRenderTheme } from "../lib/render-theme";
@@ -17,11 +18,9 @@ import type { Size } from "../hooks/use-container-size";
 const ARROW_POINTS = [0, 0, 0, 17, 4.5, 13, 7.5, 20, 10.5, 18.8, 7.6, 12, 13, 12];
 const LABEL_FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
- * Other users' pointers (PRD COL-4) in the overlay layer, which never listens. Each cursor
+ * Other users' pointers (PRD COL-4), rendered inside the overlay layer (Canvas), which never
+ * listens and also holds the laser trails underneath. Each cursor
  * is drawn at its scene point but scaled by 1 / zoom, so it keeps its size on screen. Only
  * users present in the room and inside the view are drawn (no edge indicators). Cursor
  * traffic only touches `remoteCursors`, so the scene layer never re-renders for it.
@@ -40,7 +39,7 @@ export function RemoteCursors({ size }: { size: Size }) {
   const inverse = 1 / viewport.scale;
 
   return (
-    <Layer name="overlay" listening={false}>
+    <>
       {[...cursors].map(([userId, cursor]) => {
         const user = collaborators.get(userId);
         if (!user) return null;
@@ -59,7 +58,7 @@ export function RemoteCursors({ size }: { size: Size }) {
           />
         );
       })}
-    </Layer>
+    </>
   );
 }
 

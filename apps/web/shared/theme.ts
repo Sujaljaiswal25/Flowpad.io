@@ -34,6 +34,8 @@ export interface CanvasTheme {
   eraserPreviewOpacity: number;
   /** Outline around remote cursor arrows, so any user color stands out. */
   cursorOutline: string;
+  /** This user's laser pointer trail (other users' trails use their presence color). */
+  laser: string;
   /** Box behind arrow labels that hides the line (the canvas background). */
   arrowLabelBackground: string;
   /** An image that is still decoding or failed: a box with a thin outline. */
@@ -53,6 +55,7 @@ const LIGHT: CanvasTheme = {
   handleStroke: "#0f766e",
   eraserPreviewOpacity: ERASE_PREVIEW_OPACITY,
   cursorOutline: "#ffffff",
+  laser: "#e03131",
   arrowLabelBackground: "#ffffff",
   imagePlaceholderFill: "#f1f3f5",
   imagePlaceholderStroke: "#ced4da",
@@ -70,6 +73,7 @@ const DARK: CanvasTheme = {
   handleStroke: "#2dd4bf",
   eraserPreviewOpacity: ERASE_PREVIEW_OPACITY,
   cursorOutline: "#121212",
+  laser: "#ff6b6b",
   arrowLabelBackground: "#121212",
   imagePlaceholderFill: "#27272a",
   imagePlaceholderStroke: "#3f3f46",

@@ -200,17 +200,19 @@ a canvas, or where a message is not validated. Do not edit files.
 
 **Goal:** several signed-in users edit one canvas at the same time.
 
-| #   | Task                                                                                               | Priority | Done when                                       |
-| --- | -------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- |
-| 4.1 | Presence messages and online list (COL-5)                                                          | P0       | Join and leave show up live                     |
-| 4.2 | Live cursors with name and color (COL-4)                                                           | P0       | Smooth at about 20 updates per second           |
-| 4.3 | Share links: create, list, revoke, and the `/join/[token]` flow (COL-1, COL-10)                    | P0       | Link needs an account; revoked links return 410 |
-| 4.4 | Roles: viewer read-only in the UI and on the server (COL-2)                                        | P0       | A viewer's edit message is rejected             |
-| 4.5 | Members list, change role, remove, plus internal notify endpoints (COL-2)                          | P0       | Removed user is disconnected at once            |
-| 4.6 | Conflict polish: `activeIds`, server corrections, throttled live drag (COL-6)                      | P0       | No flicker when two users drag                  |
-| 4.7 | Reconnect hardening (COL-7)                                                                        | P0       | Offline edits merge after reconnect             |
-| 4.8 | **Convergence test script:** N simulated clients make random edits and all end with the same scene | P0       | Script passes over many runs                    |
-| 4.9 | Follow mode and comments (COL-8, COL-9)                                                            | P2       | After v1                                        |
+| #     | Task                                                                                                  | Priority | Done when                                       |
+| ----- | ----------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- |
+| 4.1   | Presence messages and online list (COL-5)                                                             | P0       | Join and leave show up live                     |
+| 4.2   | Live cursors with name and color (COL-4)                                                              | P0       | Smooth at about 20 updates per second           |
+| 4.3   | Share links: create, list, revoke, and the `/join/[token]` flow (COL-1, COL-10)                       | P0       | Link needs an account; revoked links return 410 |
+| 4.4   | Roles: viewer read-only in the UI and on the server (COL-2)                                           | P0       | A viewer's edit message is rejected             |
+| 4.5   | Members list, change role, remove, plus internal notify endpoints (COL-2)                             | P0       | Removed user is disconnected at once            |
+| 4.6   | Conflict polish: `activeIds`, server corrections, throttled live drag (COL-6)                         | P0       | No flicker when two users drag                  |
+| 4.7   | Reconnect hardening (COL-7)                                                                           | P0       | Offline edits merge after reconnect             |
+| 4.8   | **Convergence test script:** N simulated clients make random edits and all end with the same scene    | P0       | Script passes over many runs                    |
+| 4.9   | Follow mode and comments (COL-8, COL-9)                                                               | P2       | After v1                                        |
+| 4.10a | Laser pointer, local (COL-11): tool `K`, fading trail in the overlay layer, viewers too               | P1       | Trail fades in 1 s; nothing committed           |
+| 4.10b | Laser pointer, shared (COL-11): `laser` flag on the cursor messages, remote trails in presence colour | P1       | A second user sees the trail live               |
 
 **AI tip:** task 4.8 is the best quality investment in the whole plan. Have the AI write the script, then run it hundreds of times. It finds sync bugs that manual testing never will.
 
