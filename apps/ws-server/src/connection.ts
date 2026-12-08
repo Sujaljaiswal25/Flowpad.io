@@ -175,10 +175,11 @@ export function handleConnection({
         return;
       }
       // Cursors are allowed for viewers and are ignored silently before the join.
-      case "cursor_move":
-        if (state === "joined" && room)
-          room.broadcastCursor(client, message.payload.x, message.payload.y);
+      case "cursor_move": {
+        const { x, y, laser } = message.payload;
+        if (state === "joined" && room) room.broadcastCursor(client, x, y, laser === true);
         return;
+      }
       case "cursor_leave":
         if (state === "joined" && room) room.cursorLeft(client);
         return;

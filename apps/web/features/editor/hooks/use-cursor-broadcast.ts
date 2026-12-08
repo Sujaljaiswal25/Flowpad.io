@@ -13,7 +13,10 @@ import { startsOnOverlay } from "./use-draw-tool";
  * also while drawing or dragging (the container holds pointer capture then, even over the
  * toolbar); moves over overlay UI inside the container (the text editor) do not. Leaving
  * the canvas, a window blur and a touch lift send the leave signal. A wheel pan or zoom
- * re-sends the last pointer position, since the scene moved under a still pointer.
+ * re-sends the last pointer position, since the scene moved under a still pointer. The laser
+ * pointer going down or up (`laserActive`) re-sends it too, carrying the new flag (PRD
+ * COL-11); a press only records the position (a touch has no move before it), and the laser
+ * tool's listener runs after this one, so the flag goes out with the pressed point.
  */
 export function useCursorBroadcast(containerRef: RefObject<HTMLDivElement | null>) {
   const store = useEditorStoreApi();
@@ -39,20 +42,26 @@ export function useCursorBroadcast(containerRef: RefObject<HTMLDivElement | null
       pointer = toContainerPoint(event, container.getBoundingClientRect());
       send();
     };
+    const onPointerDown = (event: PointerEvent) => {
+      if (startsOnOverlay(event.target)) return;
+      pointer = toContainerPoint(event, container.getBoundingClientRect());
+    };
     const onPointerUp = (event: PointerEvent) => {
       if (event.pointerType === "touch") leave();
     };
 
     container.addEventListener("pointermove", onPointerMove, { passive: true });
+    container.addEventListener("pointerdown", onPointerDown, { passive: true });
     container.addEventListener("pointerup", onPointerUp);
     container.addEventListener("pointerleave", leave);
     container.addEventListener("pointercancel", leave);
     window.addEventListener("blur", leave);
     const unsubscribe = store.subscribe((state, prev) => {
-      if (state.viewport !== prev.viewport) send();
+      if (state.viewport !== prev.viewport || state.laserActive !== prev.laserActive) send();
     });
     return () => {
       container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("pointerleave", leave);
       container.removeEventListener("pointercancel", leave);

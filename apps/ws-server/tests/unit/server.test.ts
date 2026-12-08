@@ -203,6 +203,26 @@ describe("ws server (integration, fake store)", () => {
     expect(viewer.messages.some((m) => m.type === "error")).toBe(false);
   });
 
+  it("relays a viewer's laser pointer to the others: laser true while down, absent after", async () => {
+    const editor = connect(await signTicket("editor"));
+    const viewer = connect(await signTicket("viewer"));
+    join(editor);
+    await editor.next("room_state");
+    join(viewer);
+    await viewer.next("room_state");
+
+    viewer.send({ type: "cursor_move", payload: { x: 1, y: 2, laser: true } });
+    expect((await editor.next("cursor_update")).payload).toEqual({
+      userId: "viewer",
+      x: 1,
+      y: 2,
+      laser: true,
+    });
+    viewer.send({ type: "cursor_move", payload: { x: 3, y: 4, laser: false } });
+    expect((await editor.next("cursor_update")).payload).toEqual({ userId: "viewer", x: 3, y: 4 });
+    expect(viewer.messages.some((m) => m.type === "error")).toBe(false);
+  });
+
   it("ignores cursors before the join, silently and without a violation", async () => {
     const early = connect(await signTicket("editor"));
     const other = connect(await signTicket("viewer"));

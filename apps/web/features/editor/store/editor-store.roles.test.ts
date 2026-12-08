@@ -107,6 +107,7 @@ const CLASSIFICATION: Record<ActionName, "edit" | "readOnly"> = {
   clearRemoteCursors: "readOnly",
   sweepRemoteCursors: "readOnly",
   sendCursor: "readOnly",
+  setLaserActive: "readOnly",
   setTool: "readOnly",
   selectTool: "readOnly",
   lockTool: "readOnly",

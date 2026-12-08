@@ -65,6 +65,32 @@ describe("room cursors", () => {
     ]);
   });
 
+  it("relays the laser flag only while the laser is down (PRD COL-11)", () => {
+    const r = room();
+    const alice = createFakeClient("alice");
+    const viewer = createFakeClient("vera", "VIEWER");
+    r.addClient(alice);
+    r.addClient(viewer);
+    r.broadcastCursor(viewer, 1, 2, true);
+    r.broadcastCursor(viewer, 3, 4, false);
+    r.broadcastCursor(viewer, 5, 6);
+    expect(alice.ofType("cursor_update").map((m) => m.payload)).toEqual([
+      { userId: "vera", x: 1, y: 2, laser: true },
+      { userId: "vera", x: 3, y: 4 },
+      { userId: "vera", x: 5, y: 6 },
+    ]);
+  });
+
+  it("drops an out-of-range laser point like any cursor", () => {
+    const r = room();
+    const alice = createFakeClient("alice");
+    const bob = createFakeClient("bob");
+    r.addClient(alice);
+    r.addClient(bob);
+    r.broadcastCursor(alice, 10_000_001, 0, true);
+    expect(bob.ofType("cursor_update")).toEqual([]);
+  });
+
   it("broadcasts nothing when no one else is in the room", () => {
     const r = room();
     const tab1 = createFakeClient("alice");

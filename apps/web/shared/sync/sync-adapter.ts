@@ -22,6 +22,8 @@ export interface RemoteCursor {
   lastSeen: number;
   /** No update for CURSOR_STALE_MS: drawn fading out, removed soon after. */
   stale: boolean;
+  /** Set (true) only while that user's laser pointer is down (PRD COL-11). */
+  laser?: true;
 }
 
 export type RemoteCursors = ReadonlyMap<string, RemoteCursor>;
@@ -52,8 +54,11 @@ export interface SyncAdapter {
   load(): Promise<CanvasElement[]>;
   /** Committed elements (already bumped), including tombstones. */
   sendElements(elements: CanvasElement[]): void;
-  /** This user's pointer in scene coordinates, or null when it left the canvas. */
-  sendCursor?(point: Point | null): void;
+  /**
+   * This user's pointer in scene coordinates, or null when it left the canvas. `laser`: the
+   * laser pointer is down, so the others draw its trail (PRD COL-11).
+   */
+  sendCursor?(point: Point | null, laser?: boolean): void;
   readonly status: SyncStatus;
   /** Returns an unsubscribe function. */
   subscribeStatus(listener: (status: SyncStatus) => void): () => void;

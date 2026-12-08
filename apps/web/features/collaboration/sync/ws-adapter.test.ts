@@ -1055,6 +1055,45 @@ describe("cursors: sending", () => {
     ]);
   });
 
+  it("sends the laser flag, and every change of it at once, outside the throttle (COL-11)", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor({ x: 1, y: 1 });
+    adapter.sendCursor({ x: 2, y: 2 }, true); // laser down: at once
+    adapter.sendCursor({ x: 3, y: 3 }, true); // pending (throttled)
+    adapter.sendCursor({ x: 4, y: 4 }, false); // laser up: at once, the pending point dropped
+    expect(cursorMessages(last())).toEqual([
+      { type: "cursor_move", payload: { x: 1, y: 1 } },
+      { type: "cursor_move", payload: { x: 2, y: 2, laser: true } },
+      { type: "cursor_move", payload: { x: 4, y: 4 } },
+    ]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cursorMessages(last())).toHaveLength(3);
+  });
+
+  it("throttles laser points like any pointer while the flag stays the same", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor({ x: 1, y: 1 }, true);
+    adapter.sendCursor({ x: 2, y: 2 }, true);
+    adapter.sendCursor({ x: 3, y: 3 }, true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cursorMessages(last())).toEqual([
+      { type: "cursor_move", payload: { x: 1, y: 1, laser: true } },
+      { type: "cursor_move", payload: { x: 3, y: 3, laser: true } },
+    ]);
+  });
+
+  it("cursor_leave ends the laser: the next laser point goes out at once", async () => {
+    const { adapter } = await loaded();
+    adapter.sendCursor({ x: 1, y: 1 }, true);
+    adapter.sendCursor(null);
+    adapter.sendCursor({ x: 2, y: 2 }, true);
+    expect(cursorMessages(last())).toEqual([
+      { type: "cursor_move", payload: { x: 1, y: 1, laser: true } },
+      { type: "cursor_leave", payload: {} },
+      { type: "cursor_move", payload: { x: 2, y: 2, laser: true } },
+    ]);
+  });
+
   it("sends no cursor_leave when no cursor was shown", async () => {
     const { adapter } = await loaded();
     adapter.sendCursor(null);
@@ -1117,6 +1156,19 @@ describe("cursors: receiving", () => {
       lastSeen: Date.now() - 16,
       stale: false,
     });
+  });
+
+  it("marks the remote cursor while that user's laser is down, and only then", async () => {
+    const { store } = await present();
+    last().receive({
+      type: "cursor_update",
+      payload: { userId: "u-asha", x: 1, y: 1, laser: true },
+    });
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().remoteCursors.get("u-asha")).toMatchObject({ x: 1, laser: true });
+    last().receive(cursorUpdate(2));
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.getState().remoteCursors.get("u-asha")).not.toHaveProperty("laser");
   });
 
   it("removes the cursor at once on cursor_left, also dropping a queued point", async () => {

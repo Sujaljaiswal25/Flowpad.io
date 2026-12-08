@@ -51,6 +51,22 @@ describe("createThrottle", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("runNow runs at once, drops a pending call and starts a new interval", () => {
+    const run = vi.fn();
+    const throttle = createThrottle(run, 50);
+    throttle.call();
+    vi.advanceTimersByTime(30);
+    throttle.call(); // pending, due at 50
+    throttle.runNow();
+    expect(run).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(40); // 70: the pending call was dropped
+    expect(run).toHaveBeenCalledTimes(2);
+    throttle.call(); // 70: still inside the interval that runNow started at 30
+    expect(run).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(10); // 80
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it("cancel drops a pending call", () => {
     const run = vi.fn();
     const throttle = createThrottle(run, 50);

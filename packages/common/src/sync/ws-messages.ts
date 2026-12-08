@@ -71,8 +71,9 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     "elements_update",
     z.object({ elements: z.array(canvasElementSchema).max(WS_MAX_ELEMENTS_PER_MESSAGE) }),
   ),
-  // Scene coordinates; zod numbers are always finite.
-  message("cursor_move", z.object({ x: z.number(), y: z.number() })),
+  // Scene coordinates; zod numbers are always finite. `laser`: the laser pointer is down
+  // (PRD COL-11), so the others draw a fading trail along these points; absent is false.
+  message("cursor_move", z.object({ x: z.number(), y: z.number(), laser: z.boolean().optional() })),
   /** The pointer left the canvas (or the window lost focus): the others hide the cursor. */
   message("cursor_leave", z.object({})),
 ]);
@@ -100,7 +101,16 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     "elements_update",
     z.object({ from: z.string(), elements: z.array(canvasElementSchema) }),
   ),
-  message("cursor_update", z.object({ userId: z.string(), x: z.number(), y: z.number() })),
+  /** `laser` is present (true) only while that user's laser pointer is down. */
+  message(
+    "cursor_update",
+    z.object({
+      userId: z.string(),
+      x: z.number(),
+      y: z.number(),
+      laser: z.boolean().optional(),
+    }),
+  ),
   message("cursor_left", z.object({ userId: z.string() })),
   message("user_joined", roomUserSchema),
   message("user_left", z.object({ userId: z.string() })),

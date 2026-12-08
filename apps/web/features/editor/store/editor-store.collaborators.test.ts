@@ -109,11 +109,41 @@ describe("remote cursors in the store", () => {
     const { elements, history, localCommits } = store.getState();
     store.getState().sendCursor({ x: 1, y: 2 });
     store.getState().sendCursor(null);
-    expect(adapter.sendCursor.mock.calls).toEqual([[{ x: 1, y: 2 }], [null]]);
+    expect(adapter.sendCursor.mock.calls).toEqual([
+      [{ x: 1, y: 2 }, false],
+      [null, false],
+    ]);
     expect(adapter.sendElements).not.toHaveBeenCalled();
     expect(store.getState().elements).toBe(elements);
     expect(store.getState().history).toBe(history);
     expect(store.getState().localCommits).toBe(localCommits);
+  });
+
+  it("sendCursor carries the laser flag while the laser is down, never with a leave", () => {
+    const { store, adapter } = setupWithAdapter(scene());
+    expect(store.getState().laserActive).toBe(false);
+    store.getState().setLaserActive(true);
+    store.getState().sendCursor({ x: 1, y: 2 });
+    store.getState().sendCursor(null);
+    store.getState().setLaserActive(false);
+    store.getState().sendCursor({ x: 3, y: 4 });
+    expect(adapter.sendCursor.mock.calls).toEqual([
+      [{ x: 1, y: 2 }, true],
+      [null, false],
+      [{ x: 3, y: 4 }, false],
+    ]);
+  });
+
+  it("setLaserActive touches nothing else: no commit, history or scene inputs", () => {
+    const { store, adapter } = setupWithAdapter(scene());
+    const before = sceneInputs(store.getState(), ["a", "b"]);
+    const { history } = store.getState();
+    store.getState().setLaserActive(true);
+    store.getState().setLaserActive(true);
+    expect(adapter.sendElements).not.toHaveBeenCalled();
+    expect(store.getState().history).toBe(history);
+    const after = sceneInputs(store.getState(), ["a", "b"]);
+    after.forEach((value, i) => expect(Object.is(value, before[i]), `input ${i}`).toBe(true));
   });
 
   it("sendCursor is safe with an adapter that has no cursors", () => {

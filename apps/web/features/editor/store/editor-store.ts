@@ -243,6 +243,11 @@ export interface EditorState {
   collaborators: Collaborators;
   /** Other users' pointers (overlay layer only). Never committed, never in history. */
   remoteCursors: RemoteCursors;
+  /**
+   * This user's laser pointer is down (PRD COL-11): sendCursor tells the others, who draw
+   * its trail. Set only by the laser tool; never committed, never in history.
+   */
+  laserActive: boolean;
   /** True after the first hydrate. With `waitForLoad`, commits are ignored until then. */
   loaded: boolean;
   /**
@@ -314,8 +319,13 @@ export interface EditorActions {
   clearRemoteCursors(): void;
   /** Marks silent cursors stale and drops faded ones (cursor-expiry.ts). */
   sweepRemoteCursors(now: number): void;
-  /** This user's pointer, straight to the adapter (null: left the canvas). Nothing else. */
+  /**
+   * This user's pointer, straight to the adapter (null: left the canvas), with the laser flag
+   * while `laserActive`. Nothing else.
+   */
   sendCursor(point: Point | null): void;
+  /** The laser tool's pointer went down (true) or up (false). Nothing else. */
+  setLaserActive(active: boolean): void;
   setTool(tool: Tool): void;
   /** Toolbar click or shortcut: select the tool and clear the lock. */
   selectTool(tool: Tool): void;
@@ -790,6 +800,7 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
       readOnlyHints: 0,
       collaborators: new Map(),
       remoteCursors: new Map(),
+      laserActive: false,
       loaded: false,
       localCommits: 0,
       notice: null,
@@ -979,7 +990,10 @@ export function createEditorStore(adapter: SyncAdapter, storeOptions: EditorStor
         const next = sweepCursors(current, now);
         if (next !== current) set({ remoteCursors: next });
       },
-      sendCursor: (point) => adapter.sendCursor?.(point),
+      sendCursor: (point) => adapter.sendCursor?.(point, point !== null && get().laserActive),
+      setLaserActive: (active) => {
+        if (get().laserActive !== active) set({ laserActive: active });
+      },
       setTool: (tool) => {
         if (toolAllowed(tool)) set({ tool });
       },

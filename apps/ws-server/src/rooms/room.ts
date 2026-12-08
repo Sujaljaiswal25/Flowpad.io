@@ -176,11 +176,13 @@ export function createRoom({
 
     /**
      * A cursor (role already irrelevant: viewers may point too). Never stored and never
-     * marks the room dirty. Out-of-range coordinates are dropped silently.
+     * marks the room dirty. Out-of-range coordinates are dropped silently. `laser`: the
+     * sender's laser pointer is down (PRD COL-11); relayed as `laser: true`, else left out.
      */
-    broadcastCursor(client: RoomClient, x: number, y: number) {
+    broadcastCursor(client: RoomClient, x: number, y: number, laser = false) {
       if (!clients.has(client) || !isCursorInRange(x, y)) return;
-      sendToOtherUsers(client, { type: "cursor_update", payload: { userId: client.userId, x, y } });
+      const payload = { userId: client.userId, x, y, ...(laser ? { laser: true } : {}) };
+      sendToOtherUsers(client, { type: "cursor_update", payload });
     },
 
     /** The sender's pointer left the canvas: the others hide its cursor. */

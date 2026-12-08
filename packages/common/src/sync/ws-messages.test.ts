@@ -181,6 +181,32 @@ describe("cursor messages", () => {
     });
   });
 
+  it("cursor_move may carry the laser flag (PRD COL-11); without it the pointer is plain", () => {
+    for (const laser of [true, false]) {
+      const message = { type: "cursor_move", payload: { x: 1, y: 2, laser } };
+      expect(parseClientMessage(JSON.stringify(message))).toEqual({ success: true, message });
+    }
+    const plain = parseClientMessage('{"type":"cursor_move","payload":{"x":1,"y":2}}');
+    expect(plain).toEqual({
+      success: true,
+      message: { type: "cursor_move", payload: { x: 1, y: 2 } },
+    });
+  });
+
+  it("rejects a laser flag that is not a boolean", () => {
+    for (const laser of ["true", 1, null]) {
+      const message = { type: "cursor_move", payload: { x: 1, y: 2, laser } };
+      expect(clientMessageSchema.safeParse(message).success).toBe(false);
+    }
+  });
+
+  it("cursor_update relays the laser flag to the others", () => {
+    const update = { type: "cursor_update", payload: { userId: "u1", x: 1, y: 2, laser: true } };
+    expect(serverMessageSchema.parse(update)).toEqual(update);
+    const bad = { type: "cursor_update", payload: { userId: "u1", x: 1, y: 2, laser: "yes" } };
+    expect(serverMessageSchema.safeParse(bad).success).toBe(false);
+  });
+
   it("isCursorInRange keeps about +-10 million scene units", () => {
     expect(CURSOR_COORD_LIMIT).toBe(10_000_000);
     expect(isCursorInRange(0, 0)).toBe(true);

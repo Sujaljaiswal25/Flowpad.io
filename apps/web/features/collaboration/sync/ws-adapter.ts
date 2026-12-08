@@ -192,6 +192,10 @@ export class WsAdapter implements SyncAdapter {
   private readonly cursorThrottle: Throttle;
   /** The latest local point not sent yet. */
   private pendingCursor: Point | null = null;
+  /** The laser flag that goes with `pendingCursor`. */
+  private pendingLaser = false;
+  /** The laser flag of the last cursor_move sent (false after a cursor_leave). */
+  private sentLaser = false;
   /** A cursor_move went out since the last cursor_leave (on this connection). */
   private cursorShown = false;
   private sink: SyncSink | null = null;
@@ -319,27 +323,37 @@ export class WsAdapter implements SyncAdapter {
 
   /**
    * This user's pointer (scene coordinates), throttled; null when it left the canvas. Only
-   * while joined: nothing is queued for later. Never touches the element queue.
+   * while joined: nothing is queued for later. Never touches the element queue. `laser`:
+   * the laser pointer is down (PRD COL-11). A change of that flag is a stroke boundary for
+   * the others, so it goes out at once instead of waiting for (or being merged by) the
+   * throttle, and the next interval starts from it; that costs at most one extra message per
+   * press or release.
    */
-  sendCursor(point: Point | null): void {
+  sendCursor(point: Point | null, laser = false): void {
     if (point === null) {
       this.cursorThrottle.cancel();
       this.pendingCursor = null;
       if (this.cursorShown && this.joined) this.send({ type: "cursor_leave", payload: {} });
       this.cursorShown = false;
+      this.sentLaser = false;
       return;
     }
     if (!this.joined) return;
     this.pendingCursor = point;
-    this.cursorThrottle.call();
+    this.pendingLaser = laser;
+    if (laser !== this.sentLaser) this.cursorThrottle.runNow();
+    else this.cursorThrottle.call();
   }
 
   private readonly sendPendingCursor = (): void => {
     const point = this.pendingCursor;
     this.pendingCursor = null;
     if (!point || !this.joined) return;
-    this.send({ type: "cursor_move", payload: { x: point.x, y: point.y } });
+    const laser = this.pendingLaser;
+    const payload = { x: point.x, y: point.y, ...(laser ? { laser: true } : {}) };
+    this.send({ type: "cursor_move", payload });
     this.cursorShown = true;
+    this.sentLaser = laser;
   };
 
   subscribeStatus(listener: (status: SyncStatus) => void): () => void {
@@ -633,8 +647,9 @@ export class WsAdapter implements SyncAdapter {
         return this.setCollaborators(next);
       }
       case "cursor_update": {
-        const { userId, x, y } = message.payload;
-        this.cursorBatcher.push(userId, { x, y, lastSeen: this.now(), stale: false });
+        const { userId, x, y, laser } = message.payload;
+        const cursor = { x, y, lastSeen: this.now(), stale: false };
+        this.cursorBatcher.push(userId, laser ? { ...cursor, laser: true } : cursor);
         return;
       }
       case "cursor_left":
@@ -717,6 +732,8 @@ export class WsAdapter implements SyncAdapter {
     this.sink?.clearCursors();
     this.cursorThrottle.cancel();
     this.pendingCursor = null;
+    this.pendingLaser = false;
+    this.sentLaser = false;
     this.cursorShown = false;
   }
 

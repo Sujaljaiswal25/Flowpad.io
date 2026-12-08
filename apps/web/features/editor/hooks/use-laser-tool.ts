@@ -13,10 +13,11 @@ const PRIMARY_BUTTON = 0;
 
 /**
  * Pointer handling for the laser pointer (LLD 8.5 item 8): dragging draws a trail that fades
- * out a moment later. The points go only to `trails`, never to the store, commit or history.
- * Letting go, pointercancel, a window blur or another tool (a shortcut, Escape, a role
- * change) end the stroke, which then fades out. Panning stops the event first, so a pan
- * never draws. Viewers may use it: it changes nothing.
+ * out a moment later. The points go only to `trails`, never to commit or history; the store
+ * only learns that the laser is down (`laserActive`), so the cursor broadcast tells the
+ * others, who draw the trail too. Letting go, pointercancel, a window blur or another tool
+ * (a shortcut, Escape, a role change) end the stroke, which then fades out. Panning stops
+ * the event first, so a pan never draws. Viewers may use it: it changes nothing.
  */
 export function useLaserTool(
   containerRef: RefObject<HTMLElement | null>,
@@ -43,6 +44,7 @@ export function useLaserTool(
       if (container.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
       pointerId = null;
       trails.end(LOCAL_LASER_KEY, laserClock());
+      store.getState().setLaserActive(false);
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -53,6 +55,7 @@ export function useLaserTool(
       pointerId = event.pointerId;
       container.setPointerCapture(event.pointerId);
       draw(event);
+      store.getState().setLaserActive(true);
     };
 
     const onPointerMove = (event: PointerEvent) => {

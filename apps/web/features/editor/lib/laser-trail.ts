@@ -1,9 +1,11 @@
 import type { Point } from "@repo/common";
+import type { RemoteCursors } from "@/shared/sync/sync-adapter";
 
 // The laser pointer's trail (PRD COL-11, LLD 8.5 item 8): a stroke that fades out a moment
 // after it is drawn. Never an element: never committed, never in history, never exported.
 // Points are scene coordinates (the trail stays on the drawing when the view pans); widths
 // are screen px (the renderer divides by the zoom). Pure: the clock and zoom are passed in.
+// Other users' trails come from their cursors (followRemoteCursors), keyed by user id.
 
 /** A point fades out over this long after it was drawn (ms). */
 export const LASER_DECAY_MS = 1000;
@@ -15,6 +17,11 @@ export const LASER_MIN_STEP_PX = 1;
 export const LASER_MAX_POINTS = 1000;
 /** The key of this user's own trail (remote trails use the user id). */
 export const LOCAL_LASER_KEY = "local";
+/**
+ * Remote points arrive about 20 times per second (the cursor throttle), so remote strokes
+ * are drawn as a curve through them with this many pieces between two points.
+ */
+export const LASER_SMOOTH_STEPS = 4;
 
 /** The one clock for laser points and their fading (monotonic, ms). */
 export const laserClock = (): number => performance.now();
@@ -49,6 +56,8 @@ export interface LaserTrails {
   add(key: string, point: Point, now: number, zoom: number): void;
   /** The pointer let go: the open stroke of `key` fades out like the rest. */
   end(key: string, now: number): void;
+  /** Whether `key` has an open stroke (its pointer is still down). */
+  isDrawing(key: string): boolean;
   /** Drops what has faded. True while something is left to draw. */
   prune(now: number): boolean;
   /** What to draw now: one entry per stroke that has something to show, oldest first. */
@@ -87,6 +96,65 @@ export function laserSegments(
     if (width > 0) segments.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, width });
   }
   return segments;
+}
+
+/**
+ * A uniform Catmull-Rom curve through the points (the end points are repeated as their own
+ * neighbours): it passes through every point, with `steps` pieces between two of them. The
+ * time is interpolated linearly, so the taper stays smooth.
+ */
+export function smoothLaserPoints(points: readonly LaserPoint[], steps: number): LaserPoint[] {
+  if (points.length < 2) return points.map((p) => ({ ...p }));
+  const result: LaserPoint[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p1 = points[i]!;
+    const p2 = points[i + 1]!;
+    const p0 = points[i - 1] ?? p1;
+    const p3 = points[i + 2] ?? p2;
+    result.push({ ...p1 });
+    for (let s = 1; s < steps; s++) {
+      const u = s / steps;
+      const curve = (a: number, b: number, c: number, d: number) =>
+        0.5 *
+        (2 * b +
+          (c - a) * u +
+          (2 * a - 5 * b + 4 * c - d) * u * u +
+          (3 * b - a - 3 * c + d) * u * u * u);
+      result.push({
+        x: curve(p0.x, p1.x, p2.x, p3.x),
+        y: curve(p0.y, p1.y, p2.y, p3.y),
+        t: p1.t + (p2.t - p1.t) * u,
+      });
+    }
+  }
+  result.push({ ...points.at(-1)! });
+  return result;
+}
+
+/**
+ * Feeds other users' cursors (the store's `remoteCursors`, before and after a change) into
+ * the trails, keyed by user id. A cursor with `laser` adds a point; the first one without it
+ * adds its point (the end may have been throttled away) and ends the stroke; a cursor that
+ * went away (cursor_left, user_left, a dropped connection) ends it too. Unchanged cursors,
+ * and cursors only marked stale by the sweeper, carry no new point.
+ */
+export function followRemoteCursors(
+  trails: LaserTrails,
+  prev: RemoteCursors,
+  next: RemoteCursors,
+  now: number,
+  zoom: number,
+): void {
+  for (const [userId, cursor] of next) {
+    if (cursor === prev.get(userId) || cursor.stale) continue;
+    if (cursor.laser) {
+      trails.add(userId, cursor, now, zoom);
+    } else if (trails.isDrawing(userId)) {
+      trails.add(userId, cursor, now, zoom);
+      trails.end(userId, now);
+    }
+  }
+  for (const userId of prev.keys()) if (!next.has(userId)) trails.end(userId, now);
 }
 
 /** Whether a stroke has gone for good (it is then removed). */
@@ -143,6 +211,11 @@ export function createLaserTrails(options: { reducedMotion?: () => boolean } = {
       if (list.length === 0) strokes.delete(key);
     },
 
+    isDrawing(key) {
+      const last = strokes.get(key)?.at(-1);
+      return !!last && last.endedAt === null;
+    },
+
     prune(now) {
       let visible = false;
       for (const [key, list] of strokes) {
@@ -158,8 +231,12 @@ export function createLaserTrails(options: { reducedMotion?: () => boolean } = {
     segments(now) {
       const result: { key: string; segments: LaserSegment[] }[] = [];
       for (const [key, list] of strokes) {
+        const remote = key !== LOCAL_LASER_KEY;
         for (const stroke of list) {
-          const segments = laserSegments(stroke.points, now, stroke.still);
+          const points = remote
+            ? smoothLaserPoints(stroke.points, LASER_SMOOTH_STEPS)
+            : stroke.points;
+          const segments = laserSegments(points, now, stroke.still);
           if (segments.length > 0) result.push({ key, segments });
         }
       }
