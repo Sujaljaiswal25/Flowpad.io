@@ -182,8 +182,15 @@ function AiPanelCard({ canvasId, open, onClose }: AiPanelProps) {
       event.preventDefault();
       void send(prompt);
     } else if (event.key === "Escape") {
-      onClose();
+      closeFromKeyboard();
     }
+  };
+
+  // Closed from the keyboard (Escape, or Enter/Space on the close button): focus goes back to
+  // the AI button (U9), not to the page. A mouse close leaves focus alone (overlay rule).
+  const closeFromKeyboard = () => {
+    onClose();
+    document.querySelector<HTMLElement>(`[aria-controls="${AI_PANEL_ID}"]`)?.focus();
   };
 
   const retry = () => {
@@ -208,7 +215,7 @@ function AiPanelCard({ canvasId, open, onClose }: AiPanelProps) {
           className={styles.close}
           aria-label="Close AI panel"
           onMouseDown={keepFocus}
-          onClick={onClose}
+          onClick={(event) => (event.detail === 0 ? closeFromKeyboard() : onClose())}
         >
           &times;
         </button>

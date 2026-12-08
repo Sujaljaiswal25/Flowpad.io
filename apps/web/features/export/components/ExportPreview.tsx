@@ -80,7 +80,7 @@ export function ExportPreview({ elements, background, padding, onSvgBytes }: Exp
           </p>
         ) : url ? (
           // eslint-disable-next-line @next/next/no-img-element -- a blob: URL of our own SVG; next/image cannot load or optimize it
-          <img className={styles.image} src={url} alt="Preview of the exported image" />
+          <img className={styles.image} src={url} alt="Export preview" />
         ) : null}
       </div>
     </figure>

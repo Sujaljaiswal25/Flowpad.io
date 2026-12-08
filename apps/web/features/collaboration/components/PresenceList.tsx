@@ -37,10 +37,12 @@ export function PresenceList({ maxAvatars }: { maxAvatars?: number }) {
         <Avatar key={entry.userId} entry={entry} />
       ))}
       {view.hidden.length > 0 && (
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- mousedown only keeps canvas focus
         <span
           className={`${styles.avatar} ${styles.more}`}
           role="img"
           aria-label={`${view.hidden.length} more: ${overflowText}`}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users can reveal the names tooltip; aria-label already gives them
           tabIndex={0}
           onMouseDown={keepFocus}
         >
@@ -57,11 +59,13 @@ export function PresenceList({ maxAvatars }: { maxAvatars?: number }) {
 function Avatar({ entry }: { entry: PresenceEntry }) {
   const tooltip = entry.isSelf ? `${entry.name.trim() || "You"} (you)` : entry.label;
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- mousedown only keeps canvas focus
     <span
       className={styles.avatar}
       style={{ backgroundColor: entry.color, color: readableTextColor(entry.color) }}
       role="img"
       aria-label={tooltip}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users can reveal the name tooltip; aria-label already gives the name
       tabIndex={0}
       onMouseDown={keepFocus}
     >

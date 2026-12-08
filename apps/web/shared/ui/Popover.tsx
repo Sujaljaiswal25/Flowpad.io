@@ -142,6 +142,7 @@ export function Popover({
   };
 
   const dialog = (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog's keydown handles Escape and keeps keys from the canvas shortcuts
     <div
       ref={dialogRef}
       id={dialogId}

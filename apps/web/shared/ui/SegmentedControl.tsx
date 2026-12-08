@@ -62,6 +62,7 @@ export function SegmentedControl<T extends string>({
       {...(keepCanvasFocus ? { "data-ui-overlay": "" } : {})}
     >
       {options.map((option) => (
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the label wraps a native radio that handles the keyboard; the label click only skips focusing it over the canvas
         <label
           key={option.value}
           className={cx(styles.option, option.iconOnly && styles.iconOnly)}

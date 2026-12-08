@@ -1,6 +1,6 @@
 // Times the dashboard thumbnail on the dense 1,000-element scene and checks that 20 in a row
 // leave no Konva stages, canvases or DOM nodes behind (task 3.7). Development only; needs
-// `pnpm dev` (the DevTools are dev-only) and Chrome.
+// `pnpm dev` (the DevTools are dev-only, shown with ?devtools) and Chrome.
 // Run from apps/web: npx tsx scripts/measure-thumbnail.ts [http://localhost:3000]
 import { chromium } from "playwright-core";
 
@@ -10,7 +10,7 @@ async function main() {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await page.goto(`${WEB}/draw`);
+    await page.goto(`${WEB}/draw?devtools`);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await page.getByRole("button", { name: "Clear scene" }).click();

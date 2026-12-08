@@ -204,6 +204,7 @@ export function MembersList({
               variant="secondary"
               size="sm"
               // The confirmation just opened: focus the safe choice.
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves to the safe choice of a confirmation the user just opened
               autoFocus
               onClick={() => setConfirming(null)}
             >

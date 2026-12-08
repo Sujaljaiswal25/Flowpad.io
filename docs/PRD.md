@@ -145,7 +145,7 @@ The editor is the core of the product, so this is the largest feature.
 | ---- | ------------------------------------------------------------------------------------------------------ | -------- |
 | ED-1 | Tools: selection, hand (pan), rectangle, diamond, ellipse, line, arrow, freehand pencil, text, eraser. | P0       |
 | ED-2 | Hand-drawn (sketchy) look as an optional style; v1 ships with clean shapes only.                       | P2       |
-| ED-3 | Image insert (upload or paste).                                                                        | P1       |
+| ED-3 | Image insert (upload or paste). **Status: done** (1.14b, U7; checked in U9).                           | P1       |
 | ED-4 | Frames or sections to group content.                                                                   | P2       |
 
 **Element manipulation**
@@ -174,19 +174,19 @@ The editor is the core of the product, so this is the largest feature.
 | ----- | ---------------------------------------------------------------------------------------- | -------- |
 | ED-15 | Stroke colour, fill colour, stroke width, stroke style (solid, dashed, dotted), opacity. | P0       |
 | ED-16 | Text options: font family, size, alignment.                                              | P0       |
-| ED-17 | Rounded corners and arrowhead options.                                                   | P1       |
+| ED-17 | Rounded corners and arrowhead options. **Status: done** (U6.3; checked in U9).           | P1       |
 
 **Canvas and productivity**
 
-| ID    | Requirement                                                                                       | Priority |
-| ----- | ------------------------------------------------------------------------------------------------- | -------- |
-| ED-18 | Infinite canvas with pan (space-drag, middle mouse, hand tool) and zoom (scroll, pinch, buttons). | P0       |
-| ED-19 | Undo and redo (Ctrl/Cmd+Z, Shift+Z) with a sensible history.                                      | P0       |
-| ED-20 | Keyboard shortcuts for all main tools, with a shortcuts help dialog.                              | P0       |
-| ED-21 | Autosave to the backend (debounced) with a visible "saved" status.                                | P0       |
-| ED-22 | Dark and light theme.                                                                             | P1       |
-| ED-23 | Library of reusable shapes or templates.                                                          | P2       |
-| ED-24 | Touch and stylus support (pinch zoom, pressure for freehand).                                     | P2       |
+| ID    | Requirement                                                                                                                         | Priority |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| ED-18 | Infinite canvas with pan (space-drag, middle mouse, hand tool) and zoom (scroll, pinch, buttons).                                   | P0       |
+| ED-19 | Undo and redo (Ctrl/Cmd+Z, Shift+Z) with a sensible history.                                                                        | P0       |
+| ED-20 | Keyboard shortcuts for all main tools, with a shortcuts help dialog. **Status: done** (U6.5; keyboard pass in U9).                  | P0       |
+| ED-21 | Autosave to the backend (debounced) with a visible "saved" status.                                                                  | P0       |
+| ED-22 | Dark and light theme. **Status: open** (built in U1; U9 found 4 of 10 remote cursor colours under 3:1 on the dark canvas, LLD 7.4). | P1       |
+| ED-23 | Library of reusable shapes or templates.                                                                                            | P2       |
+| ED-24 | Touch and stylus support (pinch zoom, pressure for freehand).                                                                       | P2       |
 
 **Acceptance criteria:**
 

@@ -127,6 +127,7 @@ export function CanvasCard({
             aria-label="Canvas title"
             value={draft}
             maxLength={CANVAS_TITLE_MAX}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the rename field appears because the user chose Rename; focus belongs in it
             autoFocus
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => setDraft(event.target.value)}

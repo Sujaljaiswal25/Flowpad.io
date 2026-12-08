@@ -86,6 +86,7 @@ export function ThemeToggle({ variant, overlay = false, className }: ThemeToggle
       {THEMES.map((theme) => {
         const Icon = ICONS[theme];
         return (
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the label wraps a native radio that handles the keyboard; the label click only skips focusing it over the canvas
           <label
             key={theme}
             className={styles.option}

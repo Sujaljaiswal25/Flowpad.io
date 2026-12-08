@@ -147,6 +147,7 @@ export function Tooltip({
   });
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- events bubble from the trigger inside (the real control); the wrapper only watches them to show or hide the tip
     <span
       ref={anchorRef}
       className={styles.anchor}

@@ -2,6 +2,8 @@
 
 **l****oc****Version:** 0.1 (Draft) · **Date:** October 13, 2026 · **Based on:** PRD v0.2 and LLD v0.1
 
+**UI track:** the UI and UX work (theme, primitives, landing, auth, dashboard, settings, editor chrome, images, states, accessibility) is planned separately in [`UI-PLAN.md`](UI-PLAN.md) (tasks U0 to U9), next to the phases below; `CLAUDE.md` "Current phase" says where it stands.
+
 ## 1. Goal and Assumptions
 
 Ship v1 fast without losing quality by building in thin, shippable phases, doing the riskiest work early, and using an AI coding assistant (for example Claude Code) with strict guardrails.

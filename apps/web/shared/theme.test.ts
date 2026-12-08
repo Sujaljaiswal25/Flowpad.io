@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { contrastRatio } from "@repo/common";
+import { PRESENCE_COLORS, contrastRatio, readableTextColor } from "@repo/common";
 import { describe, expect, it } from "vitest";
 import { EXPORT_BACKGROUND, JPEG_MATTE, getCanvasTheme } from "./theme";
 
@@ -73,5 +73,19 @@ describe("export and data constants", () => {
     expect(EXPORT_BACKGROUND).toBe(getCanvasTheme("light").canvasBackground);
     expect(EXPORT_BACKGROUND).toBe("#ffffff");
     expect(JPEG_MATTE).toBe("#ffffff");
+  });
+});
+
+// Remote cursor labels (U9): the name is drawn in readableTextColor on a tag filled with the
+// presence colour, so the text must read on the tag in either theme.
+describe("remote cursor labels", () => {
+  it.each(PRESENCE_COLORS)("label text on %s has contrast >= 4.5", (color) => {
+    expect(contrastRatio(readableTextColor(color), color)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(PRESENCE_COLORS)("cursor %s is visible on the light canvas (>= 3:1)", (color) => {
+    expect(contrastRatio(color, getCanvasTheme("light").canvasBackground)).toBeGreaterThanOrEqual(
+      3,
+    );
   });
 });

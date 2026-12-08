@@ -649,6 +649,12 @@ The server refuses viewer edits (6.6); the client never offers one.
 - The editor never talks to the WebSocket directly. It calls `commit(changedElements)`, which updates the store, pushes history, and hands the changes to the adapter.
 - **Remote and batch updates** go through a `FrameBatcher` (`lib/sync/frame-batcher.ts`: one copy per id, the one `shouldAccept` prefers) into the store's `applyRemoteElements` at most once per animation frame: winners are stored as given (no bump, no history, not sent back) in one store update, and elements in `activeIds` are skipped. The WsAdapter feeds it. Remote updates never call `commit`, never recompute bound arrows, never push history and are never sent back.
 
+### 7.4 Theme, chrome and accessibility (UI track, `docs/UI-PLAN.md`)
+
+- **Theme:** the preference (light, dark or system) is the cookie `theme`, never localStorage. The root layout reads it on the server and an inline script resolves `system` before paint, so there is no flash; `ThemeProvider` (`shared/ui`) applies `data-theme` on `<html>`, follows the system setting while on `system`, and keeps every `theme-color` meta in step. UI colors come only from the CSS variables in `shared/styles/tokens.css` (light and dark sets); code that draws the canvas takes its colors from `getCanvasTheme(theme)` (`shared/theme.ts`, values in 8.2). The toggle is the segmented `ThemeToggle` (landing, auth, settings) and the Theme `menuitemradio` row (user menu, editor main menu).
+- **Chrome:** every screen is built from the primitives in `shared/ui/` (Button, IconButton with a required `aria-label`, Tooltip, Menu, Popover, Modal, TextField, Select, Switch, SegmentedControl, Badge, Avatar, Spinner, Skeleton, SaveStatus, ToastViewport, ErrorScreen). Editor chrome floats over the canvas (`data-ui-overlay`, explicit `--z-*` layers), described in 7.2 (header, main menu, style panel, phone layout, toasts, motion).
+- **Accessibility (U9):** `eslint-plugin-jsx-a11y` (flat `recommended`) runs in the shared Next.js ESLint config; any disable is line-level with a reason. Public pages have a banner, a `main`, navigation and a footer landmark and one `h1`; the editor screen (`/draw`, `/canvas/[id]`) is one `main` labelled "Drawing canvas". Tab order follows the screen: in the editor the main menu (top left), the toolbar, the header (top right), then the zoom, undo and help controls (the header is rendered after the toolbar in the DOM for this). `Modal` traps focus, closes on Escape and returns focus to its opener; menus and popovers return focus to their trigger after keyboard use; the AI panel is non-modal and returns focus to the AI button when closed from the keyboard. Focus rings use `--focus-ring`. Contrast is checked by unit tests: token pairs in both themes (`tokens.test.ts`), canvas selection, handles and binding highlight at least 3:1 on both canvas backgrounds and cursor label text at least 4.5:1 on its tag (`theme.test.ts`). Open: 4 of the 10 presence colours (red, grape, violet, gray) are under 3:1 on the dark canvas `#121212` and the dark cursor outline equals the background, so those cursors are faint in dark mode (label text stays readable).
+
 ## 8. Konva Rendering Approach
 
 ### 8.1 Principle
@@ -666,6 +672,23 @@ Konva needs the browser canvas, so the editor component is loaded with `dynamic(
 | Overlay layer     | Remote cursors, snap guides                             | `listening={false}` so it never steals events. Remote cursors (`RemoteCursors`): an arrow in the user's color with a name label (text color from `readableTextColor`), scaled by `1 / zoom` so they keep their size on screen; only users in `collaborators` and inside the view are drawn (no edge indicators), no smoothing |
 
 The dot grid is a CSS background on the container (scaled with zoom), not Konva nodes.
+
+**Per-theme canvas values** (`getCanvasTheme`, `shared/theme.ts`; the background and grid dot equal `--bg-canvas` and `--canvas-grid-dot` in tokens.css, checked by `theme.test.ts`):
+
+| Value                        | Light                      | Dark                      |
+| ---------------------------- | -------------------------- | ------------------------- |
+| Canvas background            | `#ffffff`                  | `#121212`                 |
+| Grid dot                     | `#d0d4dc`                  | `#34343a`                 |
+| Selection, binding highlight | `#0f766e`                  | `#2dd4bf`                 |
+| Selection box fill           | `rgba(15, 118, 110, 0.08)` | `rgba(45, 212, 191, 0.1)` |
+| Handle and anchor fill       | `#ffffff`                  | `#121212`                 |
+| Handle and anchor stroke     | `#0f766e`                  | `#2dd4bf`                 |
+| Remote cursor outline        | `#ffffff`                  | `#121212`                 |
+| Arrow label box              | canvas background          | canvas background         |
+| Image placeholder fill       | `#f1f3f5`                  | `#27272a`                 |
+| Image placeholder stroke     | `#ced4da`                  | `#3f3f46`                 |
+
+Element colors are data: renderers map them only at draw time with `themeColor(color, theme)` from `RenderThemeContext` (default light); image pixels are never recolored. Exports and thumbnails always render light (9).
 
 ### 8.3 Viewport and coordinates
 
@@ -801,7 +824,7 @@ Konva has no text input of its own; its documentation (Editable Text) places an 
 - **Pointer input is coalesced** to one store update per animation frame for moves and pans (`frame-coalescer.ts`); the last value is flushed before the gesture ends. The Transformer finds its nodes with one pass over the scene layer's children (never `findOne` per id).
 - Remote and batch updates are applied once per animation frame (7.2, `FrameBatcher`).
 - Interaction layer separation means dragging or drawing redraws only a few nodes.
-- **Measuring:** DevTools (development only, not in production bundles) inserts 1,000 elements, "dense" (3,000 x 2,000, a few hundred on screen) or "spread" (20,000 x 20,000), from `stress-scene.ts`. `apps/web/scripts/measure-commit.ts` times `commit()` in that scene (target under about 5 ms). Measure fps on the production build (`next build` + `next start`).
+- **Measuring:** DevTools (development only, not in production bundles; shown only with `?devtools` in the URL, e.g. `/draw?devtools`) inserts 1,000 elements, "dense" (3,000 x 2,000, a few hundred on screen) or "spread" (20,000 x 20,000), from `stress-scene.ts`. `apps/web/scripts/measure-commit.ts` times `commit()` in that scene (target under about 5 ms). Measure fps on the production build (`next build` + `next start`).
 - **Known performance limits** (production build, measured in task 1.13). Both fixes are deferred until real usage shows a need:
   - All 1,000 elements visible at once (zoomed out): about 22 fps at 4x CPU throttling, because Konva redraws every element each frame. Possible fix: cache the scene layer as a bitmap while panning or zooming.
   - Undo after moving 300 elements: about 0.3 s at normal speed, mostly the Transformer re-measuring 300 nodes. Possible fix: a lighter Transformer (one bounding box, no per-node measuring) for big selections.
@@ -831,7 +854,7 @@ Konva has no text input of its own; its documentation (Editable Text) places an 
 - **Loading** (`load-image.ts`): files over 25 MB are refused before decoding; the type comes from the file signature, not its name or MIME type (only PNG, JPEG, WebP, GIF). Decoded with `createImageBitmap(file, { imageOrientation: "from-image" })` (EXIF orientation applied); over 50 megapixels is refused before anything is drawn. PNG and WebP that already fit (`IMAGE_SRC_TARGET_LENGTH`, 300,000 characters; the schema allows 500,000) and are at most 2048 px are kept byte for byte. Everything else is drawn at most 2048 px on the longer side and re-encoded until it fits: per size step (1, 0.75, 0.5, 0.35, 0.25) PNG first for PNG and GIF sources, then WebP 0.9/0.8/0.7, then JPEG 0.85/0.7 drawn on white (so transparency does not turn black); WebP is skipped once the browser returns another type for it. JPEG is always redrawn (orientation). Errors are friendly ("Only PNG, JPEG, WebP and GIF images can be inserted.", too large, damaged, cannot be made small enough).
 - **Animated GIFs show the first frame only:** a GIF is always re-encoded at insert (to a still PNG, WebP or JPEG), and `createImageBitmap` decodes only the first frame anyway.
 - **Rendering** (`ImageShape.tsx`): reads `imageCache` (`image-cache.ts`, a module cache keyed by `src`) through `useSyncExternalStore`, so only the image node re-renders when its decode finishes and `ElementNode`'s memo (`id`, `version`, `versionNonce`) is unchanged; a culled node that comes back draws at once. The cache decodes only a `src` that passes `checkImageDataUri` (a remote element can never make the client fetch a URL), decodes each `src` once, and keeps at most 40 idle entries (the oldest unused bitmaps are closed). Selection hit-testing treats an image like a filled rectangle (inside its rotated box plus tolerance). The Transformer keeps the ratio (8.5 item 5).
-- **Known limits:** a decoded 2048 px bitmap takes about 16 MB, so 20 large images can use a few hundred MB of memory. A broken image (valid header, damaged body) is a placeholder on the canvas and left out of PNG exports, but still written to SVG (the serializer cannot decode).
+- **Known limits:** a decoded 2048 px bitmap takes about 16 MB, so 20 large images can use a few hundred MB of memory. A broken image (valid header, damaged body) is a crossed-out placeholder on the canvas (per-theme placeholder colors, 8.2) and left out of PNG exports, but still written to SVG (the serializer cannot decode).
 
 ## 9. Export and Import
 

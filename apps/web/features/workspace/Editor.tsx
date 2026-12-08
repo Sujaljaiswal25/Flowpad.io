@@ -52,6 +52,8 @@ export function Editor({ adapter: adapterProp, header, account = null }: EditorP
     return { adapter, store: createEditorStore(adapter, { waitForLoad: true, maxImages }) };
   });
   const loaded = useStore(store, (state) => state.loaded);
+  // A guest canvas (no adapter given) gets the guest header around the extra UI.
+  const headerNode = adapterProp ? header : <GuestHeader adapter={adapter}>{header}</GuestHeader>;
 
   useEffect(() => {
     let cancelled = false;
@@ -72,17 +74,23 @@ export function Editor({ adapter: adapterProp, header, account = null }: EditorP
 
   return (
     <EditorStoreProvider store={store}>
-      <div className={styles.root}>
-        {loaded ? <EditorBody account={account} /> : <CanvasLoading />}
-        {/* A guest canvas (no adapter given) gets the guest header around the extra UI. */}
-        {adapterProp ? header : <GuestHeader adapter={adapter}>{header}</GuestHeader>}
-      </div>
+      {/* The editor screen is the page's main landmark (U9); its header floats inside it. */}
+      <main className={styles.root} aria-label="Drawing canvas">
+        {loaded ? (
+          <EditorBody account={account} header={headerNode} />
+        ) : (
+          <>
+            <CanvasLoading />
+            {headerNode}
+          </>
+        )}
+      </main>
     </EditorStoreProvider>
   );
 }
 
 /** The editable UI, mounted once the scene is loaded (the container is measured from then). */
-function EditorBody({ account }: { account: MainMenuAccount }) {
+function EditorBody({ account, header }: { account: MainMenuAccount; header: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const size = useContainerSize(containerRef);
   const canEdit = useEditorStore((state) => state.canEdit);
@@ -90,6 +98,11 @@ function EditorBody({ account }: { account: MainMenuAccount }) {
   // One shortcuts dialog for the ? key, the main menu item and the bottom-right button.
   const help = useShortcutsHelp();
   useHelpShortcut(help.show);
+  // The stress and measuring tools stay off the canvas unless the URL asks for them
+  // (/draw?devtools, used by the measure scripts). Never in a production build.
+  const [devTools] = useState(
+    () => IS_DEV && new URLSearchParams(window.location.search).has("devtools"),
+  );
   // The store knows the canvas size for actions started outside it (the AI insert).
   const { width, height } = size;
   useEffect(() => {
@@ -101,13 +114,16 @@ function EditorBody({ account }: { account: MainMenuAccount }) {
       <Canvas containerRef={containerRef} size={size} />
       <MainMenu size={size} account={account} onShowShortcuts={help.show} />
       <Toolbar />
+      {/* In the DOM after the toolbar (U9): Tab follows the screen, main menu (top left),
+          tools (top center), header (top right), then the bottom controls. */}
+      {header}
       {canEdit ? <StylePanel /> : <ReadOnlyHint />}
       <ConflictNotice />
       <ZoomControls size={size} />
       <CanvasContextMenu containerRef={containerRef} />
       <HelpButton onOpen={help.show} />
       {help.open && <ShortcutsDialog onClose={help.close} />}
-      {IS_DEV && canEdit && <DevTools />}
+      {devTools && canEdit && <DevTools />}
     </>
   );
 }

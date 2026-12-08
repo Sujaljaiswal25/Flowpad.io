@@ -81,7 +81,9 @@ export function Modal({
   return (
     // A press on the backdrop must not move focus out of the dialog (to the page, where keys
     // would reach the canvas shortcuts).
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- mousedown only keeps focus in the dialog; the backdrop does nothing on click
     <div className={styles.backdrop} data-ui-overlay="" onMouseDown={keepFocus}>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog's keydown is its focus trap and Escape */}
       <div
         ref={dialogRef}
         className={className ? `${styles.dialog} ${className}` : styles.dialog}

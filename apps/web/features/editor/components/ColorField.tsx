@@ -68,6 +68,7 @@ export function ColorField({ field, label, options, value, onPick }: ColorFieldP
 
   return (
     <div className={styles.colorRow}>
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex (WAI-ARIA radio group): the checked radio takes focus, not the group */}
       <div
         ref={groupRef}
         className={styles.swatches}

@@ -2,6 +2,9 @@ import { globalIgnores } from "eslint/config";
 import pluginReactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import pluginNext from "@next/eslint-plugin-next";
+// eslint-plugin-jsx-a11y 6.10.2 declares eslint ^9 as its peer; it is checked to run on
+// eslint 10 (pnpm lint passes, the rules report). Revisit when a release lists eslint 10.
+import pluginJsxA11y from "eslint-plugin-jsx-a11y";
 import { config as baseConfig } from "./base.js";
 
 /**
@@ -47,6 +50,7 @@ export const nextJsConfig = [
     },
   },
   pluginReactHooks.configs.flat.recommended,
+  pluginJsxA11y.flatConfigs.recommended,
   {
     // Next.js requires default exports from pages and layouts.
     files: ["app/**/{page,layout,error,global-error,not-found,apple-icon}.tsx"],
