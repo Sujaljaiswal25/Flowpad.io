@@ -34,7 +34,7 @@ export const viewport: Viewport = {
   ],
 };
 
-// Theme (UI-PLAN U1.1): the static inline script sets data-theme before the first paint
+// Theme (LLD 7.4): the static inline script sets data-theme before the first paint
 // from the "theme" cookie, so cookies() is never read here and pages stay static.
 // suppressHydrationWarning: <html> gets data-theme on the client only.
 export default function RootLayout({

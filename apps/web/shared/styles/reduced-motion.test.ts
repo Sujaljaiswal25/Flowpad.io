@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Motion rule (UI-PLAN 4.2, U8): with prefers-reduced-motion every animation is off.
+// Motion rule (LLD 7.4, U8): with prefers-reduced-motion every animation is off.
 // globals.css shortens every animation and transition to 0.01 ms; on top of that each CSS
 // file that defines @keyframes must switch its animations off itself, so nothing depends on
 // the global rule alone and nothing is left half-way (fill modes).

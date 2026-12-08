@@ -30,6 +30,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # Docs still match the code: paths, links, LLD/PRD/rule/task references (CLAUDE.md).
+      - run: pnpm docs:check
 
   integration:
     runs-on: ubuntu-latest

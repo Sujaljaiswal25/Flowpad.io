@@ -14,7 +14,7 @@
   height: auto;
 }
 
-/* Same look as the canvas dark mode (UI-PLAN 4.3): the exported SVG stays light data.
+/* Same look as the canvas dark mode (LLD 7.4): the exported SVG stays light data.
    The SVG's white background becomes about the dark --bg-canvas. */
 :global([data-theme="dark"]) .image {
   filter: invert(0.93) hue-rotate(180deg);

@@ -79,7 +79,7 @@ const DARK: CanvasTheme = {
   imagePlaceholderStroke: "#3f3f46",
 };
 
-/** Canvas chrome colors for the theme the canvas is drawn in (UI-PLAN 4.3). */
+/** Canvas chrome colors for the theme the canvas is drawn in (LLD 7.4). */
 export function getCanvasTheme(theme: ResolvedTheme): CanvasTheme {
   return theme === "dark" ? DARK : LIGHT;
 }

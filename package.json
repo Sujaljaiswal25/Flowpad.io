@@ -9,6 +9,7 @@
     "test": "turbo run test",
     "test:integration": "turbo run test:integration",
     "test:convergence": "pnpm --filter ws-server test:convergence",
+    "docs:check": "node scripts/check-docs.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:generate": "turbo run db:generate",

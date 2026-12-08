@@ -3,7 +3,7 @@ import type { ResolvedTheme } from "@/shared/ui/lib/theme-cookie";
 // Rule U2: element colours are data. A theme only maps them at draw time, here. Exports,
 // SVG, thumbnails and JSON never call this (export/lib/svg.test.ts guards it).
 //
-// Dark = the CSS filter `invert(93%) hue-rotate(180deg)` (UI-PLAN D5) as plain sRGB maths:
+// Dark = the CSS filter `invert(93%) hue-rotate(180deg)` (LLD 7.4) as plain sRGB maths:
 // black strokes turn light, white turns into the dark canvas gray (#121212), and colours
 // keep their hue. Alpha is never touched. Anything we cannot read is returned unchanged.
 

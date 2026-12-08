@@ -1,8 +1,15 @@
-# Excalidraw Clone
+# Flowpad
 
 Whiteboard with real-time collaboration and AI text-to-diagram. Monorepo with a Next.js
 frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket server
-(`apps/ws-server`). See `docs/` for the PRD, LLD and plan.
+(`apps/ws-server`).
+
+| Doc                                | What it covers                                   |
+| ---------------------------------- | ------------------------------------------------ |
+| [docs/PRD.md](docs/PRD.md)         | What we build and why                            |
+| [docs/LLD.md](docs/LLD.md)         | How it is built                                  |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What is done and what comes next                 |
+| [CLAUDE.md](CLAUDE.md)             | Conventions and rules (for AI agents and humans) |
 
 ## Requirements
 
@@ -70,5 +77,6 @@ pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm docs:check
 pnpm format
 ```

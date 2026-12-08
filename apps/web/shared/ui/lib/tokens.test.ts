@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { contrastRatio } from "@repo/common";
 import { describe, expect, it } from "vitest";
 
-// Contrast and palette rules for the colour tokens (docs/UI-PLAN.md 4.1). Reads the real
+// Contrast and palette rules for the colour tokens (docs/LLD.md 7.4). Reads the real
 // tokens.css, so a token edit that breaks a rule fails here.
 
 const css = readFileSync(

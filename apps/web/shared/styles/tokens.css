@@ -1,5 +1,5 @@
 /*
- * Design tokens (docs/UI-PLAN.md section 4). The ONLY place UI colours are written.
+ * Design tokens (docs/LLD.md 7.4). The ONLY place UI colours are written.
  * Components use var(--token); canvas colours used from code live in shared/theme.ts.
  * Light is the fallback when <html> has no data-theme. Contrast and palette rules are
  * checked by shared/ui/lib/tokens.test.ts.
@@ -65,7 +65,7 @@
   --border-input: #71717a;
   --text: #fafafa;
   --text-muted: #a1a1aa;
-  /* UI-PLAN had #8b8b95 (4.42:1 on --bg-subtle); raised to pass 4.5:1. */
+  /* The first draft had #8b8b95 (4.42:1 on --bg-subtle); raised to pass 4.5:1. */
   --text-faint: #8f8f99;
   --accent: #2dd4bf;
   --accent-hover: #5eead4;

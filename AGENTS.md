@@ -1,3 +1,9 @@
+# AGENTS.md
+
+Project instructions for every AI agent are in [CLAUDE.md](CLAUDE.md): read it first. Design docs are in `docs/` (PRD, LLD, ROADMAP).
+
+The block below is managed by Turborepo; leave it as it is.
+
 <!-- BEGIN:turborepo-agent-rules -->
 
 # This is NOT the Turborepo you know

@@ -4,7 +4,7 @@ import ErrorPage from "./error";
 import GlobalError from "./global-error";
 import NotFound from "./not-found";
 
-// The error pages (U8, PRD 6.3): brand and a way back; never the raw message or the stack,
+// The error pages (U8, task 6.3): brand and a way back; never the raw message or the stack,
 // at most Next's digest as a reference.
 
 const secret = Object.assign(new Error("db password=hunter2 at query()"), {

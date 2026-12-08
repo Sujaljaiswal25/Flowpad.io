@@ -1,4 +1,4 @@
-// UI screenshots for the UI track (docs/UI-PLAN.md U0.3). Development tooling, not part of
+// UI screenshots (LLD 7.4, task U0). Development tooling, not part of
 // the app, pnpm test or CI. Needs `pnpm dev` (web, HTTP and WS servers, database) and an
 // installed Chrome (playwright-core never downloads browsers). Run from apps/web:
 //

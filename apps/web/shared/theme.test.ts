@@ -4,7 +4,7 @@ import { PRESENCE_COLORS, contrastRatio, readableTextColor } from "@repo/common"
 import { describe, expect, it } from "vitest";
 import { EXPORT_BACKGROUND, JPEG_MATTE, getCanvasTheme } from "./theme";
 
-// Canvas chrome colours (UI-PLAN 4.3): visible on both canvas backgrounds, teal (never
+// Canvas chrome colours (LLD 7.4): visible on both canvas backgrounds, teal (never
 // purple), and the canvas background and grid dot agree with tokens.css.
 
 const css = readFileSync(

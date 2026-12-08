@@ -31,7 +31,7 @@ function setup(initial: CanvasElement[] = []) {
 const rect = (props: Partial<CanvasElement> = {}) =>
   createElement({ type: "rectangle", id: "X", x: 0, y: 0, width: 100, height: 100, ...props });
 
-describe("convergence findings (docs/convergence-findings.md)", () => {
+describe("convergence findings F1 and F2 (LLD 12)", () => {
   it("F1: a gesture's release bumps above the remote version it held back", () => {
     const x = rect();
     const a = setup([x]);

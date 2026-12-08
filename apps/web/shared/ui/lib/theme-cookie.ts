@@ -1,4 +1,4 @@
-// Theme preference (UI-PLAN U1.1, rule U4): stored ONLY in the plain cookie "theme", never
+// Theme preference (LLD 7.4, rule U4): stored ONLY in the plain cookie "theme", never
 // localStorage. Not httpOnly: the inline head script and the client read it.
 
 export const THEMES = ["light", "system", "dark"] as const;
