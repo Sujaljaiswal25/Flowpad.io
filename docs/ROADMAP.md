@@ -15,7 +15,7 @@ Code comments cite task IDs (`task 4.6`, `U6.3`); the [task index](#task-index) 
 | 4. Collaboration               | Done (4.1 to 4.8, 4.10a, 4.10b). 4.9 after v1                            |
 | 5. AI text-to-diagram          | 5.1 to 5.6 done. **5.7 is next.** 5.8 after v1                           |
 | UI track (U0 to U9)            | Done                                                                     |
-| 6. Polish and launch           | Not started                                                              |
+| 6. Polish and launch           | 6.5 started: Docker Compose deploy in `deploy/` (backups still open)     |
 
 ## Next Up
 

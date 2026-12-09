@@ -1,0 +1,20 @@
+# HTTPS (automatic Let's Encrypt certificates) and one origin for the whole app:
+#   /api/v1/*  -> http-server    /ws -> ws-server (WebSocket)    everything else -> web
+#
+# No access log on purpose: URLs carry share tokens (/join/<token>) and WS tickets
+# (/ws?ticket=...), which must never be logged (CLAUDE.md rule 19). Do not add a `log` block.
+
+{$DOMAIN} {
+	handle /api/v1/* {
+		reverse_proxy http-server:4000
+	}
+
+	handle /ws {
+		reverse_proxy ws-server:8080
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}

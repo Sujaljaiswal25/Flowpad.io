@@ -70,6 +70,11 @@ frontend (`apps/web`), an Express API (`apps/http-server`) and a WebSocket serve
    do not paste it into issues. The API servers never log the token; `next start` (production)
    does not print request paths.
 
+## Deploy
+
+One server with Docker Compose (Caddy for HTTPS, the three apps and PostgreSQL): see
+[deploy/README.md](deploy/README.md).
+
 ## Other commands
 
 ```sh

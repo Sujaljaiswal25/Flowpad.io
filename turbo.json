@@ -39,7 +39,8 @@
         "WEB_ORIGIN",
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
-        "AI_DAILY_LIMIT"
+        "AI_DAILY_LIMIT",
+        "TRUST_PROXY"
       ],
       "cache": false,
       "persistent": true

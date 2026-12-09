@@ -14,6 +14,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: envFields.nonEmpty().optional(),
   GEMINI_MODEL: envFields.nonEmpty().default("gemini-3.5-flash"),
   AI_DAILY_LIMIT: envFields.positiveInt(),
+  // Optional: reverse proxies in front of this server (deploy/ runs Caddy: 1). Unset: off.
+  TRUST_PROXY: envFields.positiveInt().optional(),
 });
 
 function loadConfig() {

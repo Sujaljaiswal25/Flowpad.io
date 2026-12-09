@@ -16,6 +16,7 @@ const app = createApp({
   jwtSecret: config.JWT_SECRET,
   secureCookies: config.NODE_ENV === "production",
   aiDailyLimit: config.AI_DAILY_LIMIT,
+  trustProxy: config.TRUST_PROXY,
   // Starts without GEMINI_API_KEY: every generate call then answers 503 AI_UNAVAILABLE.
   geminiClient: createGeminiClient({
     apiKey: config.GEMINI_API_KEY,

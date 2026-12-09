@@ -231,7 +231,7 @@ src/
   - `signup` and `signin`: 10 per minute per IP together.
   - `ws-ticket`: 60 per minute per session user (so many users behind one NAT can all reconnect). `me` and `signout`: 120 per minute per session user (`signout` without a valid session is keyed by IP).
   - A per-IP backstop of 300 per minute over every `/auth` path.
-  - `trust proxy` is off, so the IP key is the socket address. TODO(hosting): set it to the proxy hop count, or every client behind a proxy shares one key.
+  - `trust proxy` comes from `TRUST_PROXY` (section 11). Unset means off: the IP key is the socket address and `X-Forwarded-For` is ignored. Behind a reverse proxy it must be the hop count (`deploy/compose.yml` sets `1` for Caddy), or every client shares the proxy's key.
 - **Logging:** pino and pino-http. Request and response bodies are never logged. Redacted paths: `req.headers.cookie`, `req.headers.authorization`, `res.headers["set-cookie"]`, `password`, `token`, `*.password`, `*.token`, and, as a safety net for AI prompts, `req.body`, `prompt`, `*.prompt`. The request serializer (`redactRequest`) rewrites any URL containing `/share/` (or `/share%2F`, any case) to `/share/[REDACTED]` and drops its `query` and `params`, so a share token never reaches a log line.
 
 ### 5.2 Authentication
@@ -861,11 +861,12 @@ All export and import runs in the browser; there are no export endpoints, and ev
 | `GEMINI_API_KEY`                            | http     | Gemini key (optional: without it AI answers 503)     |
 | `GEMINI_MODEL`                              | http     | Default `gemini-3.5-flash`                           |
 | `AI_DAILY_LIMIT`                            | http     | `15`                                                 |
+| `TRUST_PROXY`                               | http     | Reverse proxy hops in front (optional; unset is off) |
 | `TEST_DATABASE_URL`                         | tests    | Integration test database (optional, see below)      |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` | web      | Server addresses                                     |
 
 - **One `.env` at the repo root**, documented by `.env.example`. Servers load it with Node's `--env-file-if-exists`, the web app with `@next/env` in `next.config.js`, the Prisma CLI with dotenv in `prisma7.config.ts`. In production, variables come from the host.
-- **Validation at start:** each server's `src/config.ts` is the only file that reads `process.env`. It validates its variables with `parseEnv` and `envFields` from `common`, prints every problem (never the values) and exits with code 1. All variables are required except the two public ports, `WS_INTERNAL_HOST`, `GEMINI_MODEL` and `GEMINI_API_KEY`. Rules: ports 1 to 65535; `DATABASE_URL` a `postgres(ql)://` URL; secrets at least 32 characters; `WEB_ORIGIN` and `WS_INTERNAL_URL` http(s) URLs; `AI_DAILY_LIMIT` a positive integer. `NODE_ENV` (`development`, `test`, `production`) is set by tooling.
+- **Validation at start:** each server's `src/config.ts` is the only file that reads `process.env`. It validates its variables with `parseEnv` and `envFields` from `common`, prints every problem (never the values) and exits with code 1. All variables are required except the two public ports, `WS_INTERNAL_HOST`, `GEMINI_MODEL`, `GEMINI_API_KEY` and `TRUST_PROXY`. Rules: ports 1 to 65535; `DATABASE_URL` a `postgres(ql)://` URL; secrets at least 32 characters; `WEB_ORIGIN` and `WS_INTERNAL_URL` http(s) URLs; `AI_DAILY_LIMIT` and `TRUST_PROXY` positive integers. `NODE_ENV` (`development`, `test`, `production`) is set by tooling.
 - **Web uses only `NEXT_PUBLIC_*`**, read in `apps/web/shared/config.ts` as `process.env.NEXT_PUBLIC_X` (so Next.js inlines them). `apps/web/shared/env-mode.ts` reads only `NODE_ENV` (as `IS_DEV`). ESLint blocks any other use.
 - `packages/db` never reads `process.env`; servers call `getPrisma(config.DATABASE_URL)`.
 - `TEST_DATABASE_URL` is read only by `apps/http-server/tests/fixtures/integration/test-env.ts`. It defaults to the docker-compose `postgres-test` service (port 5435). The setup refuses any database whose name does not end in `_test` or that is on the dev port 5434, because it empties every table.
@@ -894,5 +895,5 @@ Unit tests cover what is easy to break and cheap to test: schemas, the merge rul
 - **Text width on the server:** AI layout estimates text size (0.6 × font size per character). If boxes look wrong, move layout to the client where Konva measures real text.
 - **Whole-array saves:** fine for v1; plan a per-element table if canvases grow large.
 - **Single WS instance:** scaling out needs Redis pub/sub.
-- **Hosting:** undecided; it affects cookies, `trust proxy` and the proxy check (search the code for `TODO(hosting)`).
+- **Hosting:** `deploy/` holds a one-server Docker Compose setup (`deploy/README.md`): Caddy serves the web app, `/api/v1` and `/ws` from one origin, which settles the cookie and proxy-check questions of 7.1 and 10 for that setup. Still open: the public URL for `og:image` (`TODO(hosting)`) and automated database backups.
 - **Hardening:** search the code for `TODO(hardening)`: session renewal, unsent edits on a 401, reconnect jitter, AI request cancellation, expired link pruning, canvas create rate limit, concurrent arrow moves.

@@ -70,6 +70,11 @@ export type AppOptions = {
   shareLinkRateLimiter?: RequestHandler;
   /** Defaults to 10 AI generate calls per minute per user. */
   aiGenerateRateLimiter?: RequestHandler;
+  /**
+   * TRUST_PROXY: how many reverse proxies sit in front of the server (Caddy in deploy/ is 1),
+   * so req.ip, the per-IP rate limit key, is the client's address. Undefined: off.
+   */
+  trustProxy?: number;
   /** The server clock (share link expiry, the AI daily counter's UTC day). Tests pin it. */
   now?: () => Date;
   /** Extra routes under /api/v1, mounted before the 404 handler (tests only). */
@@ -95,6 +100,7 @@ export function createApp({
   shareJoinRateLimiter = createShareJoinRateLimiter(),
   shareLinkRateLimiter = createUserRateLimiter({ limit: 20 }),
   aiGenerateRateLimiter = createUserRateLimiter(),
+  trustProxy,
   now = () => new Date(),
   testRoutes,
 }: AppOptions): Express {
@@ -110,9 +116,9 @@ export function createApp({
   const aiService = createAiService({ usageService, geminiClient, layout: aiLayout, logger });
   const app = express();
 
-  // TODO(hosting): off, so req.ip is the socket address and X-Forwarded-For cannot change
-  // the rate limit key. Set it to the proxy hop count once hosting is decided (LLD 10).
-  app.set("trust proxy", false);
+  // LLD 5.1: off unless TRUST_PROXY is set, so without a proxy req.ip is the socket address
+  // and X-Forwarded-For cannot change the rate limit key. Behind a proxy: its hop count.
+  app.set("trust proxy", trustProxy ?? false);
 
   // The request serializer redacts the share token in /share/:token/join (CLAUDE.md rule 19).
   app.use(pinoHttp({ logger, serializers: { req: redactRequest } }));

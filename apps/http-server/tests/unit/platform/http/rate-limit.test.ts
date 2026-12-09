@@ -1,3 +1,4 @@
+import type { Express } from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createJwt } from "../../../../src/platform/auth/jwt.js";
@@ -60,6 +61,29 @@ describe("auth rate limit (signup, signin: strict, per IP)", () => {
   it("the browser can read Retry-After (exposed through CORS)", async () => {
     const res = await request(tinyApp()).get("/api/v1/health").set("Origin", WEB_ORIGIN);
     expect(res.headers["access-control-expose-headers"]).toMatch(/Retry-After/i);
+  });
+});
+
+describe("client IP behind a reverse proxy (TRUST_PROXY)", () => {
+  const signin = (app: Express, forwardedFor: string) =>
+    request(app).post("/api/v1/auth/signin").set("X-Forwarded-For", forwardedFor).send({});
+
+  it("off by default: X-Forwarded-For cannot change the rate limit key", async () => {
+    const app = tinyApp();
+    expect((await signin(app, "203.0.113.1")).status).not.toBe(429);
+    expect((await signin(app, "203.0.113.2")).status).not.toBe(429);
+    expect((await signin(app, "203.0.113.3")).status).toBe(429);
+  });
+
+  it("with one proxy hop, each client address the proxy reports gets its own budget", async () => {
+    const app = buildTestApp({
+      authRateLimiter: createAuthRateLimiter({ limit: 2 }),
+      trustProxy: 1,
+    });
+    expect((await signin(app, "203.0.113.1")).status).not.toBe(429);
+    expect((await signin(app, "203.0.113.1")).status).not.toBe(429);
+    expect((await signin(app, "203.0.113.1")).status).toBe(429);
+    expect((await signin(app, "203.0.113.2")).status).not.toBe(429);
   });
 });
 

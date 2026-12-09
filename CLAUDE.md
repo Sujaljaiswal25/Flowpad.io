@@ -53,6 +53,7 @@ A husky pre-commit hook runs lint-staged (ESLint `--fix` with zero warnings, Pre
 - `apps/ws-server/src/`: `server.ts` (upgrade, auth), `connection.ts`, `rooms/`, `limits/`, `internal/`, `store/`. Sync test harness in `apps/ws-server/convergence/`.
 - `packages/common/src/`: pure TS shared by all apps, no Node or DOM: `elements/`, `geometry/`, `editing/`, `sync/`, `io/`, `ai/`, `api/`.
 - `packages/db/`: Prisma 7 schema, migrations, `getPrisma()`. `packages/config/`: shared tsconfig, ESLint and Prettier presets.
+- `deploy/`: production Docker Compose for one server (Caddy, the three apps, PostgreSQL); the root `Dockerfile` builds every image. Steps in `deploy/README.md`.
 
 **Tests** sit next to the code as `*.test.ts` in `apps/web` and `packages/`. In the two servers they live in `tests/unit/` (mirroring `src/`), `tests/integration/` (`*.int.test.ts`, http-server only) and `tests/fixtures/`.
 

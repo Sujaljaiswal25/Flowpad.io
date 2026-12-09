@@ -1,0 +1,26 @@
+# Keeps secrets, build output and local state out of the Docker build context.
+
+# Secrets: never in an image
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+*.pem
+deploy/
+
+# Dependencies and build output (the image installs and builds its own)
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+packages/db/src/generated
+
+# Local and dev-only files
+.git
+.github
+.husky
+apps/web/ui-shots
+**/.DS_Store
